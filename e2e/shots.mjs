@@ -26,6 +26,8 @@ const jobs = {
   school: () => shot('school-1440x900', 1440, 900, async (p) => { await p.click('text=Suojat'); await p.click('text=Koulun yhteisösuoja'); await p.waitForTimeout(400); }),
   hall: () => shot('hall-1440x900', 1440, 900, async (p) => { await p.click('text=Suojat'); await p.click('text=Kallioon louhittu'); await p.waitForTimeout(400); }),
   challenge: () => shot('challenge-1440x900', 1440, 900, async (p) => { await p.click('nav >> text=Haaste'); await p.waitForTimeout(300); }),
+  fail: () => shot('challenge-rejected-1440x900', 1440, 900, async (p) => { await p.click('nav >> text=Haaste'); await p.locator('.chip', { hasText: 'Yö' }).first().click(); await p.locator('button', { hasText: 'Aktivoi' }).click(); await p.locator('.fail .link').click(); await p.waitForTimeout(200); }),
+  english: () => shot('english-hall-1280x720', 1280, 720, async (p) => { await p.click('text=English'); await p.click('nav >> text=Shelters'); await p.click('text=Underground sports hall'); await p.waitForTimeout(300); await p.locator('.colbtn', { hasText: 'Night' }).click(); await p.hover('[data-testid=stage] [data-cid=HV1]'); }),
   phone: () => shot('phone-390x844', 390, 844, null, { touch: true, dpr: 2 }),
   tablet: () => shot('tablet-820x1180', 820, 1180, null, { touch: true }),
 };

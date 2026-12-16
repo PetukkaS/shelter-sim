@@ -113,7 +113,7 @@ export function LineCard(p: CardProps) {
           {matches.length ? matches.map((m) => <b key={m} className="pill">{layout.modes.find((x) => x.id === m)!.name[lang]}</b>) : <i>{tr(lang, 'noMatch')}</i>}
         </div>
         <div className="tablewrap">
-          <table className="matrix">
+          <table className="matrix" style={layout.modes.length > 3 ? { minWidth: 110 + layout.modes.length * 56 } : undefined}>
             <thead>
               <tr>
                 <th className="corner">{tr(lang, 'element')} · {tr(lang, 'now').toLowerCase()}</th>

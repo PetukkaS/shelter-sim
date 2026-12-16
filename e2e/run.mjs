@@ -205,6 +205,37 @@ await check('invalid imports are rejected safely', async (p) => {
   }
 });
 
+{
+  const ctx = await browser.newContext({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  try {
+    await page.goto(base + '?manualClock');
+    await page.waitForSelector('[data-testid=stage] svg');
+    const box = await page.locator('g.ctl[data-cid=PV1]').boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    assert.equal(await page.locator('g.ctl[data-cid=PV1]').getAttribute('data-state'), 'on', 'tap toggles');
+    const t0 = await page.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform'));
+    const cdp = await ctx.newCDPSession(page);
+    const pts = (d) => [{ x: 400 - d, y: 500, id: 1 }, { x: 400 + d, y: 500, id: 2 }];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts(40) });
+    for (const d of [60, 90, 130, 170]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts(d) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const t1 = await page.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform'));
+    assert.notEqual(t0, t1, 'pinch changes the camera');
+    assert.equal(await page.locator('g.ctl[data-cid=PV1]').getAttribute('data-state'), 'on', 'pinch did not toggle anything');
+    // one-finger drag pans without toggling
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 300, y: 600, id: 1 }] });
+    for (const x of [280, 240, 200, 160]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 600, id: 1 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const t2 = await page.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform'));
+    assert.notEqual(t1, t2, 'drag pans');
+    assert.deepEqual(errs, []);
+    passed++; results.push(['PASS', 'touch: tap, pinch zoom, one-finger pan']);
+  } catch (e) { results.push(['FAIL', 'touch :: ' + String(e.message).split('\n')[0]]); }
+  await ctx.close();
+}
 await browser.close();
 for (const r of results) console.log(r.join('  '));
 console.log(`${passed}/${results.length} browser checks passed`);

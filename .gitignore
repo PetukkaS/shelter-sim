@@ -5,3 +5,4 @@ private/
 *.local
 .DS_Store
 e2e/out
+e2e/out*
