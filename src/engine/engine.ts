@@ -246,7 +246,8 @@ export function mulberry32(seed: number): () => number {
 }
 
 /** True when the challenge would already be complete at the start (no instant wins allowed). */
-export function solvedAtStart(l: Layout, ch: Challenge): boolean {
+export function solvedAtStart(l0: Layout, ch: Challenge): boolean {
+  const l: Layout = l0.challenges.includes(ch) ? l0 : { ...l0, challenges: [...l0.challenges.filter((x) => x.id !== ch.id), ch] };
   const r = startRun(l, ch.id);
   const needsVisit = (ch.milestones ?? []).some((m) => !r.latched[m.id]);
   return goalHolds(l, r, ch) && !needsVisit;

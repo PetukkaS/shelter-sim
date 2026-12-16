@@ -406,7 +406,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
           return (
             <button key={k} className={`ptile ${tool === 'place' && place?.type === 'control' && place.kind === k ? 'on' : ''}`} data-kind={k} title={sp.name[lang]} aria-label={sp.name[lang]}
               onClick={() => { setTool('place'); setPlace({ type: 'control', kind: k }); setGhost(null); }}>
-              <svg viewBox={`${-w / 2} ${-h / 2} ${w} ${h}`} width="52" height="38"><ControlSymbol kind={k} si={1} n={sp.states.length} len={Math.min(sp.w, 100)} lang={lang} stateLabel={sp.states[1]?.label[lang] ?? ''} /></svg>
+              <svg viewBox={k === 'door' ? '-42 -66 84 80' : `${-w / 2} ${-h / 2} ${w} ${h}`} width="52" height="38"><ControlSymbol kind={k} si={1} n={sp.states.length} len={Math.min(sp.w, 100)} lang={lang} stateLabel={sp.states[1]?.label[lang] ?? ''} /></svg>
               <span>{sp.name[lang]}</span>
             </button>
           );
