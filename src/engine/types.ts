@@ -1,0 +1,109 @@
+// Plain, JSON-serialisable model. No React, no DOM, no clock.
+
+export type Lang = 'fi' | 'en';
+export interface L10n { fi: string; en: string }
+
+export type ControlKind =
+  | 'lamp' | 'desklamp' | 'reading' | 'switch' | 'divider' | 'sign' | 'selector'
+  | 'cupboard' | 'bin' | 'chairs' | 'hatch' | 'door' | 'vent' | 'boards';
+
+export type DecorKind =
+  | 'table' | 'shelf' | 'bench' | 'lockers' | 'pillar' | 'goal' | 'court' | 'crates'
+  | 'stairs' | 'sink' | 'rug' | 'bunk' | 'cabinet' | 'stackedChairs' | 'stackedBoards' | 'indicator';
+
+export type FloorKind = 'concrete' | 'wood' | 'court' | 'tile';
+
+export interface StateDef { id: string; label: L10n }
+
+export interface Room {
+  id: string; name: L10n; x: number; y: number; w: number; h: number; floor: FloorKind;
+}
+/** Axis-aligned extra wall segment. */
+export interface Wall { id: string; x1: number; y1: number; x2: number; y2: number }
+/** Gap cut through walls, axis-aligned. (x,y) is the start, len along `dir`. */
+export interface Opening { id: string; x: number; y: number; len: number; dir: 'h' | 'v' }
+export interface Decor {
+  id: string; kind: DecorKind; x: number; y: number; rot: 0 | 90 | 180 | 270; w?: number; h?: number;
+}
+export interface Group { id: string; name: L10n }
+export interface Control {
+  id: string; kind: ControlKind; name: L10n; group: string;
+  x: number; y: number; rot: 0 | 90 | 180 | 270;
+  /** Length/width for extendable symbols (divider, boards). */
+  len?: number;
+  states: StateDef[]; initial: string;
+}
+export interface Mode {
+  id: string; name: L10n;
+  /** control id -> required state id. Missing control = unconstrained. */
+  requires: Record<string, string>;
+}
+
+// Tiny typed predicate vocabulary. Data only, never evaluated as code.
+export type Pred =
+  | { t: 'is'; c: string; s: string | string[] }
+  | { t: 'mode'; m: string }
+  | { t: 'and'; all: Pred[] }
+  | { t: 'or'; any: Pred[] }
+  | { t: 'not'; p: Pred }
+  | { t: 'visited'; c: string; s: string }
+  | { t: 'milestone'; id: string }
+  | { t: 'count'; cs: string[]; s: string; op: '>=' | '<=' | '=='; n: number }
+  | { t: 'same'; a: string; b: string }
+  | { t: 'meter'; id: string; min: number };
+
+export interface Milestone { id: string; label: L10n; when: Pred }
+export interface MeterDef {
+  id: string; label: L10n;
+  /** Units gained per simulated second while `when` (default: challenge goal) holds. */
+  up: number; down: number; max: number;
+  /** Activation threshold. */
+  threshold: number;
+}
+export interface Challenge {
+  id: string; title: L10n;
+  start: Record<string, string>;
+  /** Mode considered active when the challenge starts. */
+  startMode: string | null;
+  target: string;
+  /** Extra requirements beyond the target mode's matrix column (cross-group etc.). */
+  extra?: Pred;
+  milestones?: Milestone[];
+  meter?: MeterDef;
+  hint?: L10n;
+}
+
+export interface Layout {
+  schema: 1;
+  id: string; name: L10n; fictional: boolean; bundled?: boolean;
+  blurb?: L10n;
+  world: { w: number; h: number };
+  rock?: boolean; overview?: boolean;
+  rooms: Room[]; walls: Wall[]; openings: Opening[]; decor: Decor[];
+  groups: Group[]; controls: Control[]; modes: Mode[]; challenges: Challenge[];
+}
+
+export interface Run {
+  states: Record<string, string>;
+  activeMode: string | null;
+  requestedMode: string | null;
+  challengeId: string | null;
+  visited: Record<string, string[]>;
+  latched: Record<string, boolean>;
+  meters: Record<string, number>;
+  acc: number; simMs: number; moves: number;
+  status: 'playing' | 'won';
+  broken: boolean;
+  /** Last control changed, with a counter so the UI can pulse it. */
+  lastChanged: { id: string; n: number } | null;
+  failures: Failure[] | null;
+  attempts: number;
+}
+
+export interface Failure { code: 'no-target' | 'mode' | 'goal' | 'milestone' | 'meter'; text: L10n; detail: L10n[] }
+
+export type Action =
+  | { t: 'set'; c: string; s: string }
+  | { t: 'wait'; ms: number }
+  | { t: 'request'; m: string }
+  | { t: 'activate' };

@@ -1,0 +1,264 @@
+import type { Action, Challenge, Control, Failure, L10n, Layout, Mode, Pred, Run } from './types';
+
+export const STEP_MS = 50;
+
+export const ctl = (l: Layout, id: string): Control | undefined => l.controls.find((c) => c.id === id);
+export const modeOf = (l: Layout, id: string | null): Mode | undefined => (id ? l.modes.find((m) => m.id === id) : undefined);
+export const challengeOf = (l: Layout, run: Pick<Run, 'challengeId'>): Challenge | undefined =>
+  run.challengeId ? l.challenges.find((c) => c.id === run.challengeId) : undefined;
+
+export function stateLabel(c: Control, sid: string): L10n {
+  return c.states.find((s) => s.id === sid)?.label ?? { fi: sid, en: sid };
+}
+
+export function initialStates(l: Layout): Record<string, string> {
+  const o: Record<string, string> = {};
+  for (const c of l.controls) o[c.id] = c.initial;
+  return o;
+}
+
+export function startRun(l: Layout, challengeId: string | null = null): Run {
+  const ch = challengeId ? l.challenges.find((c) => c.id === challengeId) : undefined;
+  const states = { ...initialStates(l), ...(ch?.start ?? {}) };
+  const meters: Record<string, number> = {};
+  if (ch?.meter) meters[ch.meter.id] = 0;
+  const run: Run = {
+    states, activeMode: ch ? ch.startMode : null, requestedMode: null,
+    challengeId: ch ? ch.id : null, visited: {}, latched: {}, meters, acc: 0, simMs: 0, moves: 0,
+    status: 'playing', broken: false, lastChanged: null, failures: null, attempts: 0,
+  };
+  return refresh(l, run);
+}
+
+/** Immediate restart with identical conditions. */
+export const restartRun = (l: Layout, run: Run): Run => startRun(l, run.challengeId);
+
+export function evalPred(l: Layout, run: Run, p: Pred, optimistic = false, depth = 0): boolean {
+  if (depth > 12) return false;
+  const rec = (q: Pred) => evalPred(l, run, q, optimistic, depth + 1);
+  switch (p.t) {
+    case 'is': return Array.isArray(p.s) ? p.s.includes(run.states[p.c]) : run.states[p.c] === p.s;
+    case 'mode': return modeMatches(l, run, p.m);
+    case 'and': return p.all.every(rec);
+    case 'or': return p.any.some(rec);
+    case 'not': return !rec(p.p);
+    case 'visited': return optimistic ? true : !!run.visited[p.c]?.includes(p.s);
+    case 'milestone': return optimistic ? true : !!run.latched[p.id];
+    case 'meter': return optimistic ? true : (run.meters[p.id] ?? 0) >= p.min;
+    case 'count': {
+      const n = p.cs.filter((c) => run.states[c] === p.s).length;
+      return p.op === '>=' ? n >= p.n : p.op === '<=' ? n <= p.n : n === p.n;
+    }
+    case 'same': return run.states[p.a] !== undefined && run.states[p.a] === run.states[p.b];
+  }
+}
+
+export interface Mismatch { c: string; required: string; current: string }
+export function modeMismatches(l: Layout, run: Run, modeId: string): Mismatch[] {
+  const m = modeOf(l, modeId);
+  if (!m) return [];
+  return Object.entries(m.requires)
+    .filter(([c, s]) => run.states[c] !== s)
+    .map(([c, s]) => ({ c, required: s, current: run.states[c] }));
+}
+export const modeMatches = (l: Layout, run: Run, modeId: string): boolean => {
+  const m = modeOf(l, modeId);
+  return !!m && Object.keys(m.requires).length > 0 && modeMismatches(l, run, modeId).length === 0;
+};
+export const matchingModes = (l: Layout, run: Run): string[] => l.modes.filter((m) => modeMatches(l, run, m.id)).map((m) => m.id);
+
+/** Final requirements except milestones and meter. */
+export function goalPred(ch: Challenge): Pred {
+  const parts: Pred[] = [{ t: 'mode', m: ch.target }];
+  if (ch.extra) parts.push(ch.extra);
+  return { t: 'and', all: parts };
+}
+export const goalHolds = (l: Layout, run: Run, ch: Challenge | undefined): boolean => !!ch && evalPred(l, run, goalPred(ch));
+
+/** Update latches and invalidate an active configuration that no longer holds. */
+function refresh(l: Layout, run: Run): Run {
+  const ch = challengeOf(l, run);
+  let latched = run.latched;
+  for (const ms of ch?.milestones ?? []) {
+    if (!latched[ms.id] && evalPred(l, run, ms.when)) latched = { ...latched, [ms.id]: true };
+  }
+  let next: Run = latched === run.latched ? run : { ...run, latched };
+  if (next.activeMode) {
+    const holds = ch && next.activeMode === ch.target ? goalHolds(l, next, ch) : modeMatches(l, next, next.activeMode);
+    if (!holds) next = { ...next, activeMode: null, broken: true };
+  }
+  return next;
+}
+
+export function setState(l: Layout, run: Run, cid: string, sid: string): Run {
+  const c = ctl(l, cid);
+  if (!c || !c.states.some((s) => s.id === sid) || run.states[cid] === sid) return run;
+  const visited = { ...run.visited, [cid]: run.visited[cid]?.includes(sid) ? run.visited[cid] : [...(run.visited[cid] ?? []), sid] };
+  return refresh(l, {
+    ...run, states: { ...run.states, [cid]: sid }, visited, moves: run.moves + 1,
+    lastChanged: { id: cid, n: (run.lastChanged?.n ?? 0) + 1 }, failures: null,
+  });
+}
+
+/** Binary toggle, or next state for multi-state controls. */
+export function cycleState(l: Layout, run: Run, cid: string): Run {
+  const c = ctl(l, cid);
+  if (!c) return run;
+  const i = c.states.findIndex((s) => s.id === run.states[cid]);
+  return setState(l, run, cid, c.states[(i + 1) % c.states.length].id);
+}
+
+/** Choosing a target never touches objects. */
+export const requestMode = (run: Run, m: string | null): Run => ({ ...run, requestedMode: m, failures: null });
+
+export function tick(l: Layout, run: Run, dtMs: number): Run {
+  const ch = challengeOf(l, run);
+  let r = run;
+  let acc = run.acc + Math.max(0, dtMs);
+  if (acc < STEP_MS) return acc === run.acc ? run : { ...run, acc };
+  let simMs = run.simMs;
+  let meters = run.meters;
+  while (acc >= STEP_MS) {
+    acc -= STEP_MS; simMs += STEP_MS;
+    if (ch?.meter) {
+      const m = ch.meter;
+      const cur = meters[m.id] ?? 0;
+      const holds = goalHolds(l, r, ch);
+      const nxt = holds ? Math.min(m.max, cur + (m.up * STEP_MS) / 1000) : Math.max(0, cur - (m.down * STEP_MS) / 1000);
+      if (nxt !== cur) meters = { ...meters, [m.id]: nxt };
+      r = { ...r, meters };
+    }
+  }
+  return refresh(l, { ...r, acc, simMs, meters });
+}
+
+export interface ActivateResult { run: Run; ok: boolean }
+
+export function activate(l: Layout, run: Run): ActivateResult {
+  const ch = challengeOf(l, run);
+  const req = run.requestedMode;
+  const fails: Failure[] = [];
+  if (!req || !modeOf(l, req)) {
+    fails.push({ code: 'no-target', text: { fi: 'Valitse ensin pyydetty tila.', en: 'Choose a requested mode first.' }, detail: [] });
+  } else {
+    const mm = modeMismatches(l, run, req);
+    const mname = modeOf(l, req)!.name;
+    if (!Object.keys(modeOf(l, req)!.requires).length) {
+      fails.push({ code: 'mode', text: { fi: `Tilalle ${mname.fi} ei ole määritelty vaatimuksia.`, en: `Mode ${mname.en} has no requirements defined.` }, detail: [] });
+    }
+    if (mm.length) {
+      fails.push({
+        code: 'mode',
+        text: { fi: `Esineiden tilat eivät vastaa tilaa ${mname.fi}: ${mm.length} ristiriitaa.`, en: `Object states do not match ${mname.en}: ${mm.length} mismatch(es).` },
+        detail: mm.map((x) => {
+          const c = ctl(l, x.c);
+          if (!c) return { fi: x.c, en: x.c };
+          const cur = stateLabel(c, x.current), want = stateLabel(c, x.required);
+          return { fi: `${c.name.fi} (${c.id}): nyt ${cur.fi}, pitäisi olla ${want.fi}`, en: `${c.name.en} (${c.id}): now ${cur.en}, should be ${want.en}` };
+        }),
+      });
+    }
+    if (ch && req === ch.target) {
+      if (ch.extra && !evalPred(l, run, ch.extra)) {
+        fails.push({ code: 'goal', text: { fi: 'Haasteen lisäehto ei täyty.', en: 'The extra requirement is not met.' }, detail: [describePred(l, ch.extra)] });
+      }
+      const missing = (ch.milestones ?? []).filter((m) => !run.latched[m.id]);
+      if (missing.length) {
+        fails.push({
+          code: 'milestone', text: { fi: 'Välitavoite puuttuu.', en: 'An intermediate goal is missing.' },
+          detail: missing.map((m) => ({ fi: `${m.label.fi}: ${describePred(l, m.when).fi}`, en: `${m.label.en}: ${describePred(l, m.when).en}` })),
+        });
+      }
+      if (ch.meter) {
+        const v = run.meters[ch.meter.id] ?? 0;
+        if (v < ch.meter.threshold) {
+          fails.push({
+            code: 'meter',
+            text: { fi: `${ch.meter.label.fi} on ${Math.floor(v)}, tarvitaan ${ch.meter.threshold}.`, en: `${ch.meter.label.en} is ${Math.floor(v)}, ${ch.meter.threshold} needed.` },
+            detail: [{ fi: 'Mittari nousee vain kun lopulliset ehdot täyttyvät, ja laskee kun ne rikkoutuvat.', en: 'The meter rises only while the final conditions hold and falls when they break.' }],
+          });
+        }
+      }
+    }
+  }
+  if (fails.length) return { ok: false, run: { ...run, failures: fails, attempts: run.attempts + 1 } };
+  const won = !!ch && req === ch.target;
+  return { ok: true, run: { ...run, activeMode: req, broken: false, failures: null, status: won ? 'won' : run.status } };
+}
+
+export function describePred(l: Layout, p: Pred): L10n {
+  const nm = (c: string) => ctl(l, c)?.name ?? { fi: c, en: c };
+  const sl = (c: string, s: string) => { const k = ctl(l, c); return k ? stateLabel(k, s) : { fi: s, en: s }; };
+  const both = (f: (x: 'fi' | 'en') => string): L10n => ({ fi: f('fi'), en: f('en') });
+  switch (p.t) {
+    case 'is': { const ss = Array.isArray(p.s) ? p.s : [p.s]; return both((k) => `${nm(p.c)[k]}: ${ss.map((s) => sl(p.c, s)[k]).join(' / ')}`); }
+    case 'mode': return both((k) => `${k === 'fi' ? 'Tila' : 'Mode'} ${modeOf(l, p.m)?.name[k] ?? p.m}`);
+    case 'and': return both((k) => p.all.map((q) => describePred(l, q)[k]).join('; '));
+    case 'or': return both((k) => p.any.map((q) => describePred(l, q)[k]).join(k === 'fi' ? ' tai ' : ' or '));
+    case 'not': return both((k) => `${k === 'fi' ? 'ei' : 'not'} (${describePred(l, p.p)[k]})`);
+    case 'visited': return both((k) => k === 'fi' ? `${nm(p.c).fi} käy asennossa ${sl(p.c, p.s).fi} vähintään kerran` : `${nm(p.c).en} visits ${sl(p.c, p.s).en} at least once`);
+    case 'milestone': return { fi: `välitavoite ${p.id}`, en: `milestone ${p.id}` };
+    case 'meter': return { fi: `mittari ${p.id} vähintään ${p.min}`, en: `meter ${p.id} at least ${p.min}` };
+    case 'count': return both((k) => {
+      const opf = p.op === '>=' ? (k === 'fi' ? 'vähintään' : 'at least') : p.op === '<=' ? (k === 'fi' ? 'enintään' : 'at most') : (k === 'fi' ? 'tasan' : 'exactly');
+      const st = p.cs.length ? sl(p.cs[0], p.s)[k] : p.s;
+      return k === 'fi' ? `${opf} ${p.n} kohteesta [${p.cs.join(', ')}] tilassa ${st}` : `${opf} ${p.n} of [${p.cs.join(', ')}] in state ${st}`;
+    });
+    case 'same': return both((k) => k === 'fi' ? `${nm(p.a).fi} ja ${nm(p.b).fi} samassa tilassa` : `${nm(p.a).en} and ${nm(p.b).en} in the same state`);
+  }
+}
+
+export type Transition = 'none' | 'configuring' | 'settling' | 'ready' | 'active' | 'broken';
+export function transitionOf(l: Layout, run: Run): Transition {
+  const req = run.requestedMode;
+  if (req && run.activeMode === req) return 'active';
+  const ch = challengeOf(l, run);
+  if (req && ch && req === ch.target && goalHolds(l, run, ch)) {
+    if (ch.meter && (run.meters[ch.meter.id] ?? 0) < ch.meter.threshold) return 'settling';
+    return 'ready';
+  }
+  if (req && !ch && modeMatches(l, run, req)) return 'ready';
+  if (run.broken && !req) return 'broken';
+  return req ? 'configuring' : run.broken ? 'broken' : 'none';
+}
+
+/** Apply a scripted action list (tests and proofs only; UI never uses this to guide players). */
+export function play(l: Layout, run: Run, actions: Action[]): Run {
+  let r = run;
+  for (const a of actions) {
+    if (a.t === 'set') r = setState(l, r, a.c, a.s);
+    else if (a.t === 'wait') r = tick(l, r, a.ms);
+    else if (a.t === 'request') r = requestMode(r, a.m);
+    else r = activate(l, r).run;
+  }
+  return r;
+}
+
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** True when the challenge would already be complete at the start (no instant wins allowed). */
+export function solvedAtStart(l: Layout, ch: Challenge): boolean {
+  const r = startRun(l, ch.id);
+  const needsVisit = (ch.milestones ?? []).some((m) => !r.latched[m.id]);
+  return goalHolds(l, r, ch) && !needsVisit;
+}
+
+/** Seeded order of challenges that do not start solved. */
+export function shuffleChallenges(l: Layout, seed: number): string[] {
+  const ids = l.challenges.filter((c) => !solvedAtStart(l, c)).map((c) => c.id);
+  const rnd = mulberry32(seed);
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  return ids;
+}
