@@ -28,7 +28,7 @@ export const school: Layout = base({
     dec('p1', 'table', 120, 150, 0, 80, 40), dec('p2', 'table', 250, 150, 0, 80, 40),
     dec('p3', 'table', 390, 150, 0, 80, 40), dec('p4', 'table', 520, 150, 0, 80, 40),
     dec('p5', 'table', 650, 140, 0, 110, 34), dec('p6', 'table', 830, 140, 0, 110, 34),
-    dec('h1', 'shelf', 190, 112, 0, 130, 18), dec('h2', 'shelf', 450, 112, 0, 130, 18),
+    dec('h1', 'shelf', 245, 112, 0, 120, 18), dec('h2', 'shelf', 505, 112, 0, 120, 18),
     dec('l1', 'lockers', 150, 343, 0, 140, 24), dec('l2', 'lockers', 600, 343, 0, 140, 24),
     dec('r1', 'rug', 300, 520, 0, 140, 60), dec('pil1', 'pillar', 240, 548), dec('pil2', 'pillar', 584, 548),
     dec('b1', 'bench', 470, 555, 0, 90, 18),

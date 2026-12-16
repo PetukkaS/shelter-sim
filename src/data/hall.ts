@@ -1,11 +1,11 @@
-import { base, ch, ctrl, dec, L, mode, room } from './build';
+import { base, ch, ctrl, dec, L, mode, room, shiftLayout } from './build';
 import type { Layout } from '../engine/types';
 
 const paiva = { HV1: 'on', HV2: 'on', HV3: 'on', HV4: 'on', LA1: 'set', LA2: 'set', LA3: 'set', LA4: 'set', OV1: 'open', OV2: 'open', OV3: 'closed', OV4: 'closed', PU1: 'on', PU2: 'on', PU3: 'off', KY1: 'day', KY2: 'day', VA1: 'work', VA2: 'work', VS1: 'retracted' };
 const ilta = { HV1: 'on', HV2: 'off', HV3: 'on', HV4: 'off', LA1: 'set', LA2: 'set', LA3: 'stacked', LA4: 'stacked', OV1: 'open', OV2: 'closed', OV3: 'closed', OV4: 'closed', PU1: 'on', PU2: 'off', KY1: 'evening', KY2: 'evening', VA1: 'break', VS1: 'retracted' };
 const yo = { HV1: 'off', HV2: 'off', HV3: 'off', HV4: 'off', LA1: 'stacked', LA2: 'stacked', LA3: 'stacked', LA4: 'stacked', OV1: 'closed', OV2: 'closed', OV3: 'closed', OV4: 'closed', PU1: 'off', PU2: 'off', PU3: 'on', KY1: 'night', KY2: 'night', VA1: 'rest', VA2: 'rest', VS1: 'extended', SL1: 'closed', SL2: 'closed', LU1: 'closed' };
 
-export const hall: Layout = base({
+const hallRaw: Layout = base({
   id: 'halli',
   name: L('Kallioon louhittu urheiluhalli', 'Underground sports hall'),
   blurb: L('Kahdeksan vyöhykettä, yli kaksikymmentä kohdetta ja kenttämerkinnät.', 'Eight zones, over twenty controls and court markings.'),
@@ -19,13 +19,14 @@ export const hall: Layout = base({
     room('katsomo', 'Katsomo', 'Stand', 760, 620, 360, 120, 'concrete'),
     room('varusteet', 'Varustevarasto', 'Equipment store', 1120, 220, 250, 200, 'concrete'),
     room('huolto', 'Huoltotila', 'Service room', 1120, 420, 250, 200, 'concrete'),
+    room('tekniikka', 'Tekniikkatila', 'Technical room', 1120, 620, 250, 120, 'concrete'),
   ],
   openings: [
     { id: 'o1', x: 400, y: 270, len: 60, dir: 'v' }, { id: 'o2', x: 400, y: 440, len: 60, dir: 'v' },
     { id: 'o3', x: 1120, y: 270, len: 60, dir: 'v' }, { id: 'o4', x: 1120, y: 480, len: 60, dir: 'v' },
     { id: 'o5', x: 520, y: 620, len: 80, dir: 'h' }, { id: 'o6', x: 880, y: 620, len: 120, dir: 'h' },
     { id: 'o7', x: 230, y: 560, len: 60, dir: 'h' }, { id: 'o8', x: 400, y: 650, len: 60, dir: 'v' },
-    { id: 'o9', x: 760, y: 650, len: 60, dir: 'v' },
+    { id: 'o9', x: 760, y: 650, len: 60, dir: 'v' }, { id: 'o10', x: 1180, y: 620, len: 60, dir: 'h' },
   ],
   decor: [
     dec('indikaattori', 'indicator', 1000, 244),
@@ -38,7 +39,7 @@ export const hall: Layout = base({
     dec('ka1', 'bench', 860, 725, 0, 140, 18), dec('ka2', 'bench', 1030, 725, 0, 140, 18), dec('ka3', 'pillar', 800, 665),
     dec('vl1', 'stackedBoards', 1180, 330), dec('vl2', 'shelf', 1260, 232, 0, 150, 18), dec('vl3', 'crates', 1335, 275),
     dec('hu1', 'shelf', 1250, 436, 0, 180, 18), dec('hu2', 'cabinet', 1320, 590, 0, 80, 24), dec('hu3', 'sink', 1175, 590),
-    dec('pilari1', 'pillar', 432, 596), dec('pilari2', 'pillar', 1088, 250),
+    dec('pilari1', 'pillar', 432, 596), dec('te1', 'cabinet', 1250, 722, 0, 150, 22), dec('te2', 'crates', 1335, 670), dec('pilari2', 'pillar', 1088, 250),
   ],
   groups: [
     { id: 'valot', name: L('Valot', 'Lights') }, { id: 'laidat', name: L('Laidat', 'Boards') },
@@ -90,3 +91,5 @@ export const hall: Layout = base({
     }),
   ],
 });
+
+export const hall: Layout = shiftLayout(hallRaw, -60, -120, 1400, 740);

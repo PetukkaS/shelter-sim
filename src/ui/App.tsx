@@ -1,0 +1,59 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { Lang, Layout } from '../engine/types';
+import { BUNDLED, DEFAULT_LAYOUT, bundledById } from '../data';
+import { delUser, getLang, getUser, setLangStore } from '../storage';
+import { Header } from './Header';
+import type { Tab } from './Header';
+import { Game } from './Game';
+import { Editor } from './Editor';
+import { tr } from '../i18n';
+
+export default function App() {
+  const [lang, setLangState] = useState<Lang>(getLang);
+  const setLang = (l: Lang) => { setLangState(l); setLangStore(l); document.documentElement.lang = l; };
+  const [sel, setSel] = useState<{ kind: 'bundled' | 'user'; id: string }>({ kind: 'bundled', id: DEFAULT_LAYOUT.id });
+  const [tab, setTab] = useState<Tab>('free');
+  const [mode, setMode] = useState<'free' | 'challenge'>('free');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [playCopy, setPlayCopy] = useState<Layout | null>(null);
+  const [editSeed, setEditSeed] = useState<{ layout: Layout | null; n: number }>({ layout: null, n: 0 });
+  const [rev, setRev] = useState(0);
+
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+
+  const layout: Layout = useMemo(() => {
+    if (playCopy) return playCopy;
+    if (sel.kind === 'user') return getUser(sel.id) ?? DEFAULT_LAYOUT;
+    return bundledById(sel.id) ?? BUNDLED[0];
+  }, [sel, playCopy, rev]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onTab = (t: Tab) => { setTab(t); if (t !== 'edit') setMode(t); };
+  const open = (kind: 'bundled' | 'user', id: string) => { setPlayCopy(null); setSel({ kind, id }); setTab(mode); };
+  const duplicate = (id: string, bundled: boolean) => {
+    const src = bundled ? bundledById(id) : getUser(id);
+    if (!src) return;
+    setEditSeed((e) => ({ layout: src, n: e.n + 1 })); setPlayCopy(null); setTab('edit');
+  };
+  const onModeChange = useCallback((m: 'free' | 'challenge') => { setMode(m); setTab((t) => (t === 'edit' ? t : m)); }, []);
+
+  const onBackToEdit = () => { setPlayCopy(null); setTab('edit'); };
+  const playDraft = (l: Layout) => { setPlayCopy(l); setMode('free'); setTab('free'); };
+
+  return (
+    <div className="app">
+      <Header lang={lang} setLang={setLang} tab={tab} layout={tab === 'edit' ? null : layout} onTab={onTab}
+        onOpenBundled={(id) => open('bundled', id)} onOpenUser={(id) => open('user', id)}
+        onDuplicate={duplicate} onDeleteUser={(id) => { delUser(id); if (sel.kind === 'user' && sel.id === id) open('bundled', DEFAULT_LAYOUT.id); setRev((r) => r + 1); }}
+        onMenu={setMenuOpen} />
+      {tab === 'edit' ? (
+        <Editor lang={lang} seed={editSeed} onPlay={playDraft} onSaved={() => setRev((r) => r + 1)} onOpenSaved={(id) => open('user', id)} />
+      ) : (
+        <Game key={`${layout.id}:${playCopy ? 'draft' : 'live'}:${rev}`} layout={layout} lang={lang} persist={!playCopy} paused={menuOpen}
+          mode={mode} onModeChange={onModeChange}
+          banner={playCopy ? (
+            <div className="banner" data-ui="1"><span>{tr(lang, 'playDraft')}: <b>{layout.name[lang]}</b></span><button onClick={onBackToEdit}>{tr(lang, 'backToEdit')}</button></div>
+          ) : undefined} />
+      )}
+    </div>
+  );
+}

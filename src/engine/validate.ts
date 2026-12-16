@@ -1,0 +1,118 @@
+import { startRun, evalPred, goalPred, solvedAtStart } from './engine';
+import type { Challenge, Layout, L10n, Pred } from './types';
+
+export interface Issue { sev: 'error' | 'warn'; target: string; msg: L10n }
+const E = (target: string, fi: string, en: string): Issue => ({ sev: 'error', target, msg: { fi, en } });
+const W = (target: string, fi: string, en: string): Issue => ({ sev: 'warn', target, msg: { fi, en } });
+
+function predRefs(p: Pred, out: { controls: Set<string>; modes: Set<string>; states: [string, string][] }) {
+  switch (p.t) {
+    case 'is': out.controls.add(p.c); for (const s of Array.isArray(p.s) ? p.s : [p.s]) out.states.push([p.c, s]); break;
+    case 'mode': out.modes.add(p.m); break;
+    case 'and': p.all.forEach((q) => predRefs(q, out)); break;
+    case 'or': p.any.forEach((q) => predRefs(q, out)); break;
+    case 'not': predRefs(p.p, out); break;
+    case 'visited': out.controls.add(p.c); out.states.push([p.c, p.s]); break;
+    case 'count': p.cs.forEach((c) => out.controls.add(c)); p.cs.forEach((c) => out.states.push([c, p.s])); break;
+    case 'same': out.controls.add(p.a); out.controls.add(p.b); break;
+    default: break;
+  }
+}
+
+/** Is there some assignment satisfying the final-state predicate? Bounded search; unknown counts as satisfiable. */
+export function satisfiable(l: Layout, p: Pred): boolean {
+  const refs = { controls: new Set<string>(), modes: new Set<string>(), states: [] as [string, string][] };
+  predRefs(p, refs);
+  for (const m of refs.modes) { const md = l.modes.find((x) => x.id === m); if (md) for (const c of Object.keys(md.requires)) refs.controls.add(c); }
+  const cs = [...refs.controls].map((id) => l.controls.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c);
+  let total = 1;
+  for (const c of cs) { total *= c.states.length; if (total > 300_000) return true; }
+  const base = startRun(l);
+  const idx = cs.map(() => 0);
+  for (let n = 0; n < total; n++) {
+    const states = { ...base.states };
+    cs.forEach((c, i) => { states[c.id] = c.states[idx[i]].id; });
+    if (evalPred(l, { ...base, states }, p, true)) return true;
+    for (let i = 0; i < idx.length; i++) { if (++idx[i] < cs[i].states.length) break; idx[i] = 0; }
+  }
+  return false;
+}
+
+export function validateChallenge(l: Layout, c: Challenge): Issue[] {
+  const out: Issue[] = [];
+  const t = `challenge:${c.id}`;
+  if (!l.modes.some((m) => m.id === c.target)) out.push(E(t, `Haasteen tavoitetilaa "${c.target}" ei ole.`, `Challenge target mode "${c.target}" does not exist.`));
+  if (c.startMode && !l.modes.some((m) => m.id === c.startMode)) out.push(E(t, `Alkutilaa "${c.startMode}" ei ole.`, `Start mode "${c.startMode}" does not exist.`));
+  for (const [cid, sid] of Object.entries(c.start)) {
+    const ctl = l.controls.find((x) => x.id === cid);
+    if (!ctl) out.push(E(t, `Alkutila viittaa puuttuvaan kohteeseen ${cid}.`, `Start refers to missing control ${cid}.`));
+    else if (!ctl.states.some((s) => s.id === sid)) out.push(E(t, `Alkutila ${cid}: tilaa "${sid}" ei ole.`, `Start ${cid}: state "${sid}" does not exist.`));
+  }
+  const refs = { controls: new Set<string>(), modes: new Set<string>(), states: [] as [string, string][] };
+  if (c.extra) predRefs(c.extra, refs);
+  for (const m of c.milestones ?? []) predRefs(m.when, refs);
+  for (const id of refs.controls) if (!l.controls.some((x) => x.id === id)) out.push(E(t, `Ehto viittaa puuttuvaan kohteeseen ${id}.`, `Condition refers to missing control ${id}.`));
+  for (const id of refs.modes) if (!l.modes.some((x) => x.id === id)) out.push(E(t, `Ehto viittaa puuttuvaan tilaan ${id}.`, `Condition refers to missing mode ${id}.`));
+  for (const [cid, sid] of refs.states) {
+    const ctl = l.controls.find((x) => x.id === cid);
+    if (ctl && !ctl.states.some((s) => s.id === sid)) out.push(E(t, `Ehto: ${cid} ei voi olla tilassa "${sid}".`, `Condition: ${cid} cannot be in state "${sid}".`));
+  }
+  if (out.some((i) => i.sev === 'error')) return out;
+  const mode = l.modes.find((m) => m.id === c.target)!;
+  if (!Object.keys(mode.requires).length) out.push(E(t, `Tavoitetilalla ${mode.name.fi} ei ole vaatimuksia.`, `Target mode ${mode.name.en} has no requirements.`));
+  else if (!satisfiable(l, goalPred(c))) out.push(E(t, 'Lopulliset ehdot ovat ristiriitaiset, haastetta ei voi ratkaista.', 'Final conditions contradict each other; the challenge cannot be solved.'));
+  for (const m of c.milestones ?? []) if (!satisfiable(l, m.when)) out.push(E(t, `Välitavoite "${m.label.fi}" on mahdoton.`, `Milestone "${m.label.en}" is impossible.`));
+  if (c.meter && c.meter.threshold > c.meter.max) out.push(E(t, 'Mittarin raja on suurempi kuin sen enimmäisarvo.', 'Meter threshold exceeds its maximum.'));
+  if (c.meter && c.meter.up <= 0) out.push(E(t, 'Mittari ei nouse.', 'Meter never rises.'));
+  if (!out.length && solvedAtStart(l, c)) out.push(E(t, 'Haaste on jo ratkaistu alussa. Muuta alkutilaa.', 'The challenge is already solved at the start. Change the start state.'));
+  if (c.startMode && c.startMode === c.target && !out.length) out.push(W(t, 'Alkutila ja tavoite ovat sama tila.', 'Start mode and target are the same mode.'));
+  return out;
+}
+
+export function validateLayout(l: Layout): Issue[] {
+  const out: Issue[] = [];
+  const seen = new Map<string, string>();
+  const reg = (id: string, what: string) => {
+    if (seen.has(id)) out.push(E(id, `Tunniste "${id}" on jo käytössä (${seen.get(id)}).`, `ID "${id}" is already used (${seen.get(id)}).`));
+    else seen.set(id, what);
+  };
+  l.rooms.forEach((r) => reg(r.id, 'huone'));
+  l.controls.forEach((c) => reg(c.id, 'kohde'));
+  l.decor.forEach((d) => reg(d.id, 'sisustus'));
+  l.walls.forEach((w) => reg(w.id, 'seinä'));
+  l.openings.forEach((o) => reg(o.id, 'aukko'));
+  const modeIds = new Set<string>(); const groupIds = new Set<string>();
+  for (const g of l.groups) { if (groupIds.has(g.id)) out.push(E(`group:${g.id}`, `Ryhmän tunniste "${g.id}" on kahdesti.`, `Group ID "${g.id}" is duplicated.`)); groupIds.add(g.id); }
+  for (const m of l.modes) { if (modeIds.has(m.id)) out.push(E(`mode:${m.id}`, `Tilan tunniste "${m.id}" on kahdesti.`, `Mode ID "${m.id}" is duplicated.`)); modeIds.add(m.id); }
+  if (!l.rooms.length) out.push(E('', 'Piirrä vähintään yksi huone.', 'Draw at least one room.'));
+  if (!l.controls.length) out.push(W('', 'Lisää esineitä, joita pelaaja voi ohjata.', 'Add objects the player can operate.'));
+  for (const c of l.controls) {
+    if (!c.states.some((s) => s.id === c.initial)) out.push(E(c.id, `Aloitustila "${c.initial}" ei ole kohteen tilojen joukossa.`, `Initial state "${c.initial}" is not one of the states.`));
+    if (!groupIds.has(c.group)) out.push(E(c.id, `Ryhmää "${c.group}" ei ole.`, `Group "${c.group}" does not exist.`));
+    if (new Set(c.states.map((s) => s.id)).size !== c.states.length) out.push(E(c.id, 'Tilojen tunnisteet toistuvat.', 'State IDs repeat.'));
+    if (!l.rooms.some((r) => c.x >= r.x && c.x <= r.x + r.w && c.y >= r.y && c.y <= r.y + r.h)) out.push(W(c.id, 'Esine on huoneiden ulkopuolella.', 'Object is outside every room.'));
+  }
+  for (const m of l.modes) {
+    const t = `mode:${m.id}`;
+    for (const [cid, sid] of Object.entries(m.requires)) {
+      const c = l.controls.find((x) => x.id === cid);
+      if (!c) out.push(E(t, `Tila ${m.name.fi} viittaa puuttuvaan kohteeseen ${cid}.`, `Mode ${m.name.en} refers to missing control ${cid}.`));
+      else if (!c.states.some((s) => s.id === sid)) out.push(E(t, `Tila ${m.name.fi}: ${cid} ei voi olla tilassa "${sid}".`, `Mode ${m.name.en}: ${cid} cannot be in state "${sid}".`));
+    }
+    if (!Object.keys(m.requires).length) out.push(W(t, `Tilalla ${m.name.fi} ei ole vaatimuksia.`, `Mode ${m.name.en} has no requirements.`));
+  }
+  const dup = new Map<string, string>();
+  for (const m of l.modes) {
+    const key = JSON.stringify(Object.entries(m.requires).sort());
+    if (Object.keys(m.requires).length && dup.has(key)) out.push(W(`mode:${m.id}`, `Tilat ${dup.get(key)} ja ${m.id} ovat identtiset.`, `Modes ${dup.get(key)} and ${m.id} are identical.`));
+    dup.set(key, m.id);
+  }
+  const chIds = new Set<string>();
+  for (const c of l.challenges) {
+    if (chIds.has(c.id)) out.push(E(`challenge:${c.id}`, 'Haasteen tunniste toistuu.', 'Challenge ID repeats.'));
+    chIds.add(c.id);
+    out.push(...validateChallenge(l, c));
+  }
+  if (l.modes.length && !l.challenges.length) out.push(W('', 'Ei haasteita: vain vapaa peli on käytettävissä.', 'No challenges: only free play is available.'));
+  return out;
+}

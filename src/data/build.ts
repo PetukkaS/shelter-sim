@@ -22,3 +22,13 @@ export const base = (p: Pick<Layout, 'id' | 'name' | 'world'> & Partial<Layout>)
 });
 
 export const ch = (c: Challenge): Challenge => c;
+
+/** Translate every coordinate of a layout (used to trim empty world margins). */
+export const shiftLayout = (l: Layout, dx: number, dy: number, w: number, h: number): Layout => ({
+  ...l, world: { w, h },
+  rooms: l.rooms.map((r) => ({ ...r, x: r.x + dx, y: r.y + dy })),
+  walls: l.walls.map((s) => ({ ...s, x1: s.x1 + dx, x2: s.x2 + dx, y1: s.y1 + dy, y2: s.y2 + dy })),
+  openings: l.openings.map((o) => ({ ...o, x: o.x + dx, y: o.y + dy })),
+  decor: l.decor.map((d) => ({ ...d, x: d.x + dx, y: d.y + dy })),
+  controls: l.controls.map((c) => ({ ...c, x: c.x + dx, y: c.y + dy })),
+});

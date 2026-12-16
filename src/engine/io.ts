@@ -1,0 +1,113 @@
+import { CONTROL_KINDS, DECOR_KINDS } from './kinds';
+import type { Challenge, Control, Decor, Group, L10n, Layout, MeterDef, Milestone, Mode, Opening, Pred, Room, StateDef, Wall } from './types';
+
+export const FORMAT = 'suojasim-layout';
+export const FORMAT_VERSION = 1;
+
+const ID_RE = /^[A-Za-z0-9ÅÄÖåäö_-]{1,24}$/;
+const MAX = { rooms: 60, walls: 200, openings: 200, decor: 300, groups: 20, controls: 200, modes: 12, challenges: 40, states: 8, pred: 60 };
+
+class Bad extends Error {}
+const bad = (m: string): never => { throw new Bad(m); };
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+const arr = (x: unknown, what: string, max: number): unknown[] => { if (!Array.isArray(x)) bad(`${what}: lista puuttuu`); if ((x as unknown[]).length > max) bad(`${what}: liian monta`); return x as unknown[]; };
+const str = (x: unknown, what: string, max = 80): string => { if (typeof x !== 'string' || x.length > max) bad(`${what}: virheellinen teksti`); return x as string; };
+const id = (x: unknown, what: string): string => { const s = str(x, what, 24); if (!ID_RE.test(s)) bad(`${what}: virheellinen tunniste "${s}"`); return s; };
+const num = (x: unknown, what: string, lo = -5000, hi = 20000): number => { if (typeof x !== 'number' || !Number.isFinite(x) || x < lo || x > hi) bad(`${what}: virheellinen luku`); return x as number; };
+const l10n = (x: unknown, what: string): L10n => { if (!isObj(x)) bad(`${what}: nimi puuttuu`); const o = x as Record<string, unknown>; const fi = str(o.fi, what); return { fi, en: typeof o.en === 'string' && o.en.length <= 80 ? o.en : fi }; };
+const rot = (x: unknown): 0 | 90 | 180 | 270 => (x === 90 || x === 180 || x === 270 ? x : 0);
+
+function pred(x: unknown, budget: { n: number }, depth = 0): Pred {
+  if (!isObj(x) || depth > 6 || ++budget.n > MAX.pred) return bad('ehto: virheellinen');
+  const o = x;
+  switch (o.t) {
+    case 'is': return { t: 'is', c: id(o.c, 'ehto'), s: Array.isArray(o.s) ? arr(o.s, 'ehto', 8).map((s) => id(s, 'ehto')) : id(o.s, 'ehto') };
+    case 'mode': return { t: 'mode', m: id(o.m, 'ehto') };
+    case 'and': return { t: 'and', all: arr(o.all, 'ehto', 20).map((q) => pred(q, budget, depth + 1)) };
+    case 'or': return { t: 'or', any: arr(o.any, 'ehto', 20).map((q) => pred(q, budget, depth + 1)) };
+    case 'not': return { t: 'not', p: pred(o.p, budget, depth + 1) };
+    case 'visited': return { t: 'visited', c: id(o.c, 'ehto'), s: id(o.s, 'ehto') };
+    case 'milestone': return { t: 'milestone', id: id(o.id, 'ehto') };
+    case 'meter': return { t: 'meter', id: id(o.id, 'ehto'), min: num(o.min, 'ehto', 0, 10000) };
+    case 'count': {
+      if (o.op !== '>=' && o.op !== '<=' && o.op !== '==') bad('ehto: operaattori');
+      return { t: 'count', cs: arr(o.cs, 'ehto', 60).map((c) => id(c, 'ehto')), s: id(o.s, 'ehto'), op: o.op as '>=' | '<=' | '==', n: num(o.n, 'ehto', 0, 200) };
+    }
+    case 'same': return { t: 'same', a: id(o.a, 'ehto'), b: id(o.b, 'ehto') };
+    default: return bad('ehto: tuntematon tyyppi');
+  }
+}
+
+function record(x: unknown, what: string): Record<string, string> {
+  if (!isObj(x)) return bad(`${what}: virheellinen`);
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(x)) out[id(k, what)] = id(v, what);
+  return out;
+}
+
+/** Whitelisting parser: copies only known fields, rejects anything else of concern. */
+export function parseLayout(raw: unknown): Layout {
+  if (!isObj(raw)) return bad('Tiedosto ei ole suojamääritys');
+  const world = isObj(raw.world) ? { w: num(raw.world.w, 'maailma', 200, 6000), h: num(raw.world.h, 'maailma', 200, 6000) } : bad('maailma puuttuu');
+  const rooms: Room[] = arr(raw.rooms, 'huoneet', MAX.rooms).map((r) => {
+    const o = isObj(r) ? r : bad('huone');
+    const floor = o.floor;
+    return { id: id(o.id, 'huone'), name: l10n(o.name, 'huone'), x: num(o.x, 'huone'), y: num(o.y, 'huone'), w: num(o.w, 'huone', 10, 6000), h: num(o.h, 'huone', 10, 6000), floor: floor === 'wood' || floor === 'tile' || floor === 'court' ? floor : 'concrete' };
+  });
+  const walls: Wall[] = arr(raw.walls ?? [], 'seinät', MAX.walls).map((r) => { const o = isObj(r) ? r : bad('seinä'); return { id: id(o.id, 'seinä'), x1: num(o.x1, 'seinä'), y1: num(o.y1, 'seinä'), x2: num(o.x2, 'seinä'), y2: num(o.y2, 'seinä') }; });
+  const openings: Opening[] = arr(raw.openings ?? [], 'aukot', MAX.openings).map((r) => { const o = isObj(r) ? r : bad('aukko'); return { id: id(o.id, 'aukko'), x: num(o.x, 'aukko'), y: num(o.y, 'aukko'), len: num(o.len, 'aukko', 10, 400), dir: o.dir === 'v' ? 'v' : 'h' }; });
+  const decor: Decor[] = arr(raw.decor ?? [], 'sisustus', MAX.decor).map((r) => {
+    const o = isObj(r) ? r : bad('sisustus');
+    const kind = o.kind as Decor['kind'];
+    if (typeof kind !== 'string' || !(kind in DECOR_KINDS)) bad('sisustus: tuntematon tyyppi');
+    return { id: id(o.id, 'sisustus'), kind, x: num(o.x, 'sisustus'), y: num(o.y, 'sisustus'), rot: rot(o.rot), ...(o.w !== undefined ? { w: num(o.w, 'sisustus', 4, 2000) } : {}), ...(o.h !== undefined ? { h: num(o.h, 'sisustus', 4, 2000) } : {}) };
+  });
+  const groups: Group[] = arr(raw.groups, 'ryhmät', MAX.groups).map((r) => { const o = isObj(r) ? r : bad('ryhmä'); return { id: id(o.id, 'ryhmä'), name: l10n(o.name, 'ryhmä') }; });
+  const controls: Control[] = arr(raw.controls, 'ohjaimet', MAX.controls).map((r) => {
+    const o = isObj(r) ? r : bad('ohjain');
+    const kind = o.kind as Control['kind'];
+    if (typeof kind !== 'string' || !(kind in CONTROL_KINDS)) bad('ohjain: tuntematon tyyppi');
+    const states: StateDef[] = arr(o.states, 'tilat', MAX.states).map((s) => { const so = isObj(s) ? s : bad('tila'); return { id: id(so.id, 'tila'), label: l10n(so.label, 'tila') }; });
+    if (!states.length) bad('ohjain: tilat puuttuvat');
+    return { id: id(o.id, 'ohjain'), kind, name: l10n(o.name, 'ohjain'), group: id(o.group, 'ohjain'), x: num(o.x, 'ohjain'), y: num(o.y, 'ohjain'), rot: rot(o.rot), ...(o.len !== undefined ? { len: num(o.len, 'ohjain', 20, 1200) } : {}), states, initial: id(o.initial, 'ohjain') };
+  });
+  const modes: Mode[] = arr(raw.modes, 'tilat', MAX.modes).map((r) => { const o = isObj(r) ? r : bad('tila'); return { id: id(o.id, 'tila'), name: l10n(o.name, 'tila'), requires: record(o.requires ?? {}, 'vaatimukset') }; });
+  const challenges: Challenge[] = arr(raw.challenges ?? [], 'haasteet', MAX.challenges).map((r) => {
+    const o = isObj(r) ? r : bad('haaste');
+    const budget = { n: 0 };
+    const milestones: Milestone[] = arr(o.milestones ?? [], 'välitavoitteet', 8).map((m) => { const mo = isObj(m) ? m : bad('välitavoite'); return { id: id(mo.id, 'välitavoite'), label: l10n(mo.label, 'välitavoite'), when: pred(mo.when, budget) }; });
+    let meter: MeterDef | undefined;
+    if (o.meter !== undefined) {
+      const m = isObj(o.meter) ? o.meter : bad('mittari');
+      meter = { id: id(m.id, 'mittari'), label: l10n(m.label, 'mittari'), up: num(m.up, 'mittari', 0.1, 1000), down: num(m.down, 'mittari', 0.1, 1000), max: num(m.max, 'mittari', 1, 10000), threshold: num(m.threshold, 'mittari', 0, 10000) };
+    }
+    return {
+      id: id(o.id, 'haaste'), title: l10n(o.title, 'haaste'), start: record(o.start ?? {}, 'alku'), startMode: o.startMode === null || o.startMode === undefined ? null : id(o.startMode, 'haaste'),
+      target: id(o.target, 'haaste'), ...(o.extra !== undefined ? { extra: pred(o.extra, budget) } : {}), ...(milestones.length ? { milestones } : {}), ...(meter ? { meter } : {}),
+      ...(isObj(o.hint) ? { hint: l10n(o.hint, 'vihje') } : {}),
+    };
+  });
+  return {
+    schema: 1, id: id(raw.id, 'suoja'), name: l10n(raw.name, 'suoja'), fictional: true,
+    ...(isObj(raw.blurb) ? { blurb: l10n(raw.blurb, 'kuvaus') } : {}), world, ...(raw.rock === true ? { rock: true } : {}), ...(raw.overview === true ? { overview: true } : {}),
+    rooms, walls, openings, decor, groups, controls, modes, challenges,
+  };
+}
+
+export function exportJson(layout: Layout): string {
+  const { bundled: _b, ...rest } = layout;
+  void _b;
+  return JSON.stringify({ format: FORMAT, version: FORMAT_VERSION, layout: rest }, null, 2);
+}
+
+export type ImportResult = { ok: true; layout: Layout } | { ok: false; error: string };
+
+export function importJson(text: string): ImportResult {
+  if (text.length > 2_000_000) return { ok: false, error: 'Tiedosto on liian suuri.' };
+  let data: unknown;
+  try { data = JSON.parse(text); } catch { return { ok: false, error: 'Tiedosto ei ole kelvollista JSONia.' }; }
+  if (!isObj(data) || data.format !== FORMAT) return { ok: false, error: 'Tiedosto ei ole Suojasim-suojamääritys.' };
+  if (typeof data.version !== 'number' || data.version > FORMAT_VERSION || data.version < 1) return { ok: false, error: `Tuntematon versio ${String(data.version)}.` };
+  try { return { ok: true, layout: parseLayout(data.layout) }; } catch (e) { return { ok: false, error: e instanceof Bad ? e.message : 'Tiedoston rakenne on virheellinen.' }; }
+}
