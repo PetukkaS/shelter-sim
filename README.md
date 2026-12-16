@@ -4,6 +4,8 @@ A Finnish-first browser puzzle game about bringing a **fictional** shelter into 
 
 All content is invented game material. Nothing here depicts a real facility or protective system, gives operating instructions, or claims real-world readiness. A game state of "Yö" only means the puzzle is solved.
 
+Live site: https://petukkas.github.io/shelter-sim/
+
 Stack: Vite, strict TypeScript, React and inline SVG. No backend, no login, no WebGL or physics, all assets local. Finnish is the default language, English is one click away.
 
 ## Run it
