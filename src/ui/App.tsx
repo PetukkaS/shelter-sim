@@ -18,6 +18,8 @@ export default function App() {
   const [playCopy, setPlayCopy] = useState<Layout | null>(null);
   const [editSeed, setEditSeed] = useState<{ layout: Layout | null; n: number }>({ layout: null, n: 0 });
   const [rev, setRev] = useState(0);
+  const [editorSeen, setEditorSeen] = useState(false);
+  useEffect(() => { if (tab === 'edit') setEditorSeen(true); }, [tab]);
 
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
 
@@ -45,9 +47,12 @@ export default function App() {
         onOpenBundled={(id) => open('bundled', id)} onOpenUser={(id) => open('user', id)}
         onDuplicate={duplicate} onDeleteUser={(id) => { delUser(id); if (sel.kind === 'user' && sel.id === id) open('bundled', DEFAULT_LAYOUT.id); setRev((r) => r + 1); }}
         onMenu={setMenuOpen} />
-      {tab === 'edit' ? (
-        <Editor lang={lang} seed={editSeed} onPlay={playDraft} onSaved={() => setRev((r) => r + 1)} onOpenSaved={(id) => open('user', id)} />
-      ) : (
+      {(tab === 'edit' || editorSeen) && (
+        <div className="editor-host" style={{ display: tab === 'edit' ? 'flex' : 'none' }}>
+          <Editor lang={lang} active={tab === 'edit'} seed={editSeed} onPlay={playDraft} onSaved={() => setRev((r) => r + 1)} />
+        </div>
+      )}
+      {tab !== 'edit' && (
         <Game key={`${layout.id}:${playCopy ? 'draft' : 'live'}:${rev}`} layout={layout} lang={lang} persist={!playCopy} paused={menuOpen}
           mode={mode} onModeChange={onModeChange}
           banner={playCopy ? (

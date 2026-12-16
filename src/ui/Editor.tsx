@@ -1,2 +1,517 @@
-import type { Lang, Layout } from '../engine/types';
-export function Editor(_p: { lang: Lang; seed: { layout: Layout | null; n: number }; onPlay: (l: Layout) => void; onSaved: () => void; onOpenSaved: (id: string) => void }) { return null; }
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ControlKind, DecorKind, Lang, Layout } from '../engine/types';
+import { CONTROL_KINDS, DECOR_KINDS } from '../engine/kinds';
+import {
+  GRID, addControl, addDecor, addOpening, blankLayout, clone, deleteControl, duplicateItem, edgeCoords, editableCopy, growWorld,
+  newLayoutId, rotate90, snapVal, uniqueId,
+} from '../engine/editorOps';
+import { validateLayout } from '../engine/validate';
+import { exportJson, importJson } from '../engine/io';
+import { Scene, controlBox } from '../render/Scene';
+import { ControlSymbol, DecorSymbol } from '../render/symbols';
+import { useCamera } from '../render/useCamera';
+import { BUNDLED } from '../data';
+import { getUser, listUser, loadDraft, putUser, saveDraft } from '../storage';
+import { AMBER, INK, TEAL } from '../render/palette';
+import { ChallengesPanel, CheckPanel, GroupsPanel, ModesPanel, PropsPanel, tt } from './EditorPanels';
+import type { Sel, Tab } from './EditorPanels';
+
+type Tool = 'select' | 'room' | 'wall' | 'opening' | 'place';
+type Place = { type: 'control'; kind: ControlKind } | { type: 'decor'; kind: DecorKind };
+interface Drag {
+  mode: 'move' | 'resize' | 'room' | 'wall' | 'handle'; start: { x: number; y: number }; base: Layout; sel: Sel | null; handle?: string;
+  cur: Layout | null; pid: number;
+}
+
+interface Props {
+  lang: Lang; active: boolean; seed: { layout: Layout | null; n: number };
+  onPlay: (l: Layout) => void; onSaved: () => void;
+}
+
+export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
+  const t = tt(lang);
+  const [draft, setDraft] = useState<Layout>(() => loadDraft() ?? blankLayout());
+  const [past, setPast] = useState<Layout[]>([]);
+  const [future, setFuture] = useState<Layout[]>([]);
+  const [live, setLive] = useState<Layout | null>(null);
+  const [tool, setTool] = useState<Tool>('select');
+  const [place, setPlace] = useState<Place | null>(null);
+  const [sel, setSel] = useState<Sel | null>(null);
+  const [grid, setGrid] = useState(true);
+  const [tab, setTab] = useState<Tab>('props');
+  const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [dialog, setDialog] = useState<null | 'saveas' | 'new'>(null);
+  const [saveName, setSaveName] = useState('');
+  const [newMenu, setNewMenu] = useState(false);
+  const drag = useRef<Drag | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const reduced = useMemo(() => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches, []);
+  const shown = live ?? draft;
+  const issues = useMemo(() => validateLayout(draft), [draft]);
+
+  const cam = useCamera({ world: shown.world, edgePan: false, paused: !!dialog, reduced, dragButtons: [1], touchPan: false });
+  const camRef = useRef(cam); camRef.current = cam;
+
+  const commit = useCallback((next: Layout) => {
+    setPast((p) => [...p.slice(-79), draft]);
+    setFuture([]);
+    setDraft(growWorld(next));
+  }, [draft]);
+  const undo = useCallback(() => { setPast((p) => { if (!p.length) return p; setFuture((f) => [draft, ...f]); setDraft(p[p.length - 1]); return p.slice(0, -1); }); setLive(null); }, [draft]);
+  const redo = useCallback(() => { setFuture((f) => { if (!f.length) return f; setPast((p) => [...p, draft]); setDraft(f[0]); return f.slice(1); }); setLive(null); }, [draft]);
+
+  // Autosave
+  useEffect(() => { const h = window.setTimeout(() => saveDraft(draft), 400); return () => window.clearTimeout(h); }, [draft]);
+  // Duplicate seed from the Shelters menu
+  const lastSeed = useRef(seed.n);
+  useEffect(() => {
+    if (seed.n !== lastSeed.current && seed.layout) {
+      lastSeed.current = seed.n; setDraft(editableCopy(seed.layout)); setPast([]); setFuture([]); setSel(null); setMsg({ kind: 'ok', text: t('Kopio luotu. Alkuperäinen pysyy ennallaan.', 'Copy created. The original is untouched.') });
+    }
+  }, [seed]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!active) return;
+    const k = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.closest('input,select,textarea')) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+      else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+      else if (e.key === 'Escape') { setTool('select'); setPlace(null); setGhost(null); drag.current = null; setLive(null); }
+      else if (sel && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); remove(); }
+      else if (sel && e.key.toLowerCase() === 'r' && !mod) { rot(); }
+      else if (sel && mod && e.key.toLowerCase() === 'd') { e.preventDefault(); dup(); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  });
+
+  const world = (e: { clientX: number; clientY: number }) => cam.toWorld(e.clientX, e.clientY);
+  const tol = 10 / cam.cam.z;
+  const snapPt = (p: { x: number; y: number }, exclude?: string, gridOverride?: number) => {
+    const g = grid;
+    const ex = edgeCoords(shown, 'x', exclude), ey = edgeCoords(shown, 'y', exclude);
+    const sx = snapVal(p.x, g, ex, tol), sy = snapVal(p.y, g, ey, tol);
+    return gridOverride ? { x: Math.round(sx / gridOverride) * gridOverride, y: Math.round(sy / gridOverride) * gridOverride } : { x: sx, y: sy };
+  };
+
+  const remove = () => {
+    if (!sel) return;
+    if (sel.type === 'control') commit(deleteControl(draft, sel.id));
+    else if (sel.type === 'room') commit({ ...draft, rooms: draft.rooms.filter((r) => r.id !== sel.id) });
+    else if (sel.type === 'decor') commit({ ...draft, decor: draft.decor.filter((d) => d.id !== sel.id) });
+    else if (sel.type === 'wall') commit({ ...draft, walls: draft.walls.filter((d) => d.id !== sel.id) });
+    else commit({ ...draft, openings: draft.openings.filter((d) => d.id !== sel.id) });
+    setSel(null);
+  };
+  const rot = () => {
+    if (!sel) return;
+    if (sel.type === 'control') commit({ ...draft, controls: draft.controls.map((c) => (c.id === sel.id ? { ...c, rot: rotate90(c.rot) } : c)) });
+    else if (sel.type === 'decor') commit({ ...draft, decor: draft.decor.map((c) => (c.id === sel.id ? { ...c, rot: rotate90(c.rot) } : c)) });
+  };
+  const dup = () => {
+    if (!sel || (sel.type !== 'control' && sel.type !== 'room' && sel.type !== 'decor')) return;
+    const r = duplicateItem(draft, sel.type, sel.id);
+    if (r) { commit(r.layout); setSel({ type: sel.type, id: r.id }); }
+  };
+
+  /* ------------------------------ pointer interaction ------------------------------ */
+  const hitOf = (target: EventTarget | null): { type: string; id: string; handle?: string } | null => {
+    const el = (target as HTMLElement | null)?.closest?.('[data-hit]') as HTMLElement | null;
+    return el ? { type: el.dataset.hit!, id: el.dataset.id!, handle: el.dataset.handle } : null;
+  };
+
+  const onDown = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('[data-ui]')) return;
+    if (!e.isPrimary) return;
+    const p = world(e);
+    if (tool === 'select') {
+      const h = hitOf(e.target);
+      if (h?.handle && sel) {
+        drag.current = { mode: 'handle', start: p, base: draft, sel, handle: h.handle, cur: null, pid: e.pointerId };
+      } else if (h) {
+        const s = { type: h.type as Sel['type'], id: h.id };
+        setSel(s); setTab('props');
+        drag.current = { mode: 'move', start: p, base: draft, sel: s, cur: null, pid: e.pointerId };
+      } else setSel(null);
+    } else if (tool === 'room' || tool === 'wall') {
+      const s = snapPt(p);
+      drag.current = { mode: tool, start: s, base: draft, sel: null, cur: null, pid: e.pointerId };
+    } else if (tool === 'opening') {
+      const r = addOpening(draft, p.x, p.y, 14 / cam.cam.z);
+      if (r) { commit(r.layout); setSel({ type: 'opening', id: r.id }); setMsg(null); }
+      else setMsg({ kind: 'err', text: t('Napsauta seinää, johon aukko tulee.', 'Click the wall where the opening goes.') });
+    } else if (tool === 'place' && place) {
+      const s = snapPt(p, undefined, GRID / 2);
+      if (place.type === 'control') {
+        let x = s.x, y = s.y, rotation: 0 | 90 | 180 | 270 = 0;
+        if (place.kind === 'door') {
+          let best: { d: number; o: Layout['openings'][number] } | null = null;
+          for (const o of draft.openings) { const cx = o.dir === 'h' ? o.x + o.len / 2 : o.x, cy = o.dir === 'h' ? o.y : o.y + o.len / 2; const d = Math.hypot(cx - p.x, cy - p.y); if (d < 50 && (!best || d < best.d)) best = { d, o }; }
+          if (best) { const o = best.o; x = o.dir === 'h' ? o.x + o.len / 2 : o.x; y = o.dir === 'h' ? o.y : o.y + o.len / 2; rotation = o.dir === 'h' ? 0 : 90; }
+        }
+        const r = addControl(draft, place.kind, x, y, rotation);
+        commit(r.layout); setSel({ type: 'control', id: r.id });
+      } else {
+        const r = addDecor(draft, place.kind, s.x, s.y);
+        commit(r.layout); setSel({ type: 'decor', id: r.id });
+      }
+    }
+  };
+
+  const onMove = (e: React.PointerEvent) => {
+    const p = world(e);
+    const d = drag.current;
+    if (!d) { if (tool !== 'select') setGhost(tool === 'place' ? snapPt(p, undefined, GRID / 2) : snapPt(p)); return; }
+    if (e.pointerId !== d.pid) return;
+    if ((e.target as HTMLElement).closest?.('[data-ui]') && d.mode !== 'move' && d.mode !== 'handle') return;
+    const b = d.base;
+    if (d.mode === 'room') {
+      const s = snapPt(p);
+      const x = Math.min(d.start.x, s.x), y = Math.min(d.start.y, s.y), w = Math.abs(s.x - d.start.x), h = Math.abs(s.y - d.start.y);
+      const prev = { ...b, rooms: [...b.rooms.filter((r) => r.id !== '_new'), { id: '_new', name: { fi: '', en: '' }, x, y, w, h, floor: 'concrete' as const }] };
+      d.cur = prev; setLive(prev);
+    } else if (d.mode === 'wall') {
+      const s = snapPt(p);
+      const horiz = Math.abs(s.x - d.start.x) >= Math.abs(s.y - d.start.y);
+      const x2 = horiz ? s.x : d.start.x, y2 = horiz ? d.start.y : s.y;
+      const prev = { ...b, walls: [...b.walls.filter((w) => w.id !== '_new'), { id: '_new', x1: d.start.x, y1: d.start.y, x2, y2 }] };
+      d.cur = prev; setLive(prev);
+    } else if (d.mode === 'move' && d.sel) {
+      const dx = p.x - d.start.x, dy = p.y - d.start.y;
+      if (!d.cur && Math.hypot(dx, dy) * cam.cam.z < 4) return;
+      d.cur = moveSel(b, d.sel, dx, dy); setLive(d.cur);
+    } else if (d.mode === 'handle' && d.sel && d.handle) {
+      d.cur = dragHandle(b, d.sel, d.handle, p); setLive(d.cur);
+    }
+  };
+
+  const snapG = (v: number, ax: 'x' | 'y', exclude?: string) => snapVal(v, grid, edgeCoords(shown, ax, exclude), tol);
+
+  function moveSel(b: Layout, s: Sel, dx: number, dy: number): Layout {
+    if (s.type === 'room') {
+      const r = b.rooms.find((x) => x.id === s.id)!;
+      const nx = snapG(r.x + dx, 'x', r.id), ny = snapG(r.y + dy, 'y', r.id);
+      // also try snapping the far edges
+      const fx = snapG(r.x + r.w + dx, 'x', r.id) - r.w, fy = snapG(r.y + r.h + dy, 'y', r.id) - r.h;
+      const ex = Math.abs(nx - (r.x + dx)) <= Math.abs(fx - (r.x + dx)) ? nx : fx;
+      const ey = Math.abs(ny - (r.y + dy)) <= Math.abs(fy - (r.y + dy)) ? ny : fy;
+      const mx = ex - r.x, my = ey - r.y;
+      const inside = (x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+      return {
+        ...b,
+        rooms: b.rooms.map((x) => (x.id === r.id ? { ...x, x: ex, y: ey } : x)),
+        controls: b.controls.map((c) => (inside(c.x, c.y) ? { ...c, x: c.x + mx, y: c.y + my } : c)),
+        decor: b.decor.map((c) => (c.kind !== 'indicator' && inside(c.x, c.y) ? { ...c, x: c.x + mx, y: c.y + my } : c)),
+        openings: b.openings.map((o) => (inside(o.x, o.y) ? { ...o, x: o.x + mx, y: o.y + my } : o)),
+      };
+    }
+    const q = (v: number) => (grid ? Math.round(v / (GRID / 2)) * (GRID / 2) : Math.round(v));
+    if (s.type === 'control') return { ...b, controls: b.controls.map((c) => (c.id === s.id ? { ...c, x: q(c.x + dx), y: q(c.y + dy) } : c)) };
+    if (s.type === 'decor') return { ...b, decor: b.decor.map((c) => (c.id === s.id ? { ...c, x: q(c.x + dx), y: q(c.y + dy) } : c)) };
+    if (s.type === 'wall') return { ...b, walls: b.walls.map((w) => (w.id === s.id ? { ...w, x1: q(w.x1 + dx), x2: q(w.x2 + dx), y1: q(w.y1 + dy), y2: q(w.y2 + dy) } : w)) };
+    return { ...b, openings: b.openings.map((o) => (o.id === s.id ? (o.dir === 'h' ? { ...o, x: q(o.x + dx) } : { ...o, y: q(o.y + dy) }) : o)) };
+  }
+
+  function dragHandle(b: Layout, s: Sel, h: string, p: { x: number; y: number }): Layout {
+    if (s.type === 'room') {
+      const r = b.rooms.find((x) => x.id === s.id)!;
+      let x1 = r.x, y1 = r.y, x2 = r.x + r.w, y2 = r.y + r.h;
+      const sx = snapG(p.x, 'x', r.id), sy = snapG(p.y, 'y', r.id);
+      if (h.includes('w')) x1 = Math.min(sx, x2 - 40);
+      if (h.includes('e')) x2 = Math.max(sx, x1 + 40);
+      if (h.includes('n')) y1 = Math.min(sy, y2 - 40);
+      if (h.includes('s')) y2 = Math.max(sy, y1 + 40);
+      return { ...b, rooms: b.rooms.map((x) => (x.id === r.id ? { ...x, x: x1, y: y1, w: x2 - x1, h: y2 - y1 } : x)) };
+    }
+    if (s.type === 'wall') {
+      return { ...b, walls: b.walls.map((w) => {
+        if (w.id !== s.id) return w;
+        const sp = snapPt(p);
+        const horiz = w.y1 === w.y2;
+        return h === 'p1' ? (horiz ? { ...w, x1: sp.x } : { ...w, y1: sp.y }) : (horiz ? { ...w, x2: sp.x } : { ...w, y2: sp.y });
+      }) };
+    }
+    if (s.type === 'decor' && h === 'se') {
+      const d = b.decor.find((x) => x.id === s.id)!;
+      const k = DECOR_KINDS[d.kind];
+      const sw = d.rot === 90 || d.rot === 270;
+      const lw = Math.max(10, Math.round((2 * Math.abs(sw ? p.y - d.y : p.x - d.x)) / 5) * 5), lh = Math.max(10, Math.round((2 * Math.abs(sw ? p.x - d.x : p.y - d.y)) / 5) * 5);
+      void k;
+      return { ...b, decor: b.decor.map((x) => (x.id === d.id ? { ...x, w: lw, h: lh } : x)) };
+    }
+    if (s.type === 'control' && h === 'len') {
+      const c = b.controls.find((x) => x.id === s.id)!;
+      const ang = (c.rot * Math.PI) / 180;
+      const proj = (p.x - c.x) * Math.cos(ang) + (p.y - c.y) * Math.sin(ang);
+      return { ...b, controls: b.controls.map((x) => (x.id === c.id ? { ...x, len: Math.max(40, Math.round((2 * proj) / 10) * 10) } : x)) };
+    }
+    return b;
+  }
+
+  const onUp = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.pid) return;
+    drag.current = null;
+    const cur = d.cur;
+    setLive(null);
+    if (!cur) return;
+    if (d.mode === 'room') {
+      const r = cur.rooms.find((x) => x.id === '_new');
+      if (r && r.w >= 40 && r.h >= 40) {
+        const id = uniqueId(draft, 'huone');
+        const n = draft.rooms.length + 1;
+        commit({ ...draft, rooms: [...draft.rooms, { ...r, id, name: { fi: `Huone ${n}`, en: `Room ${n}` } }] });
+        setSel({ type: 'room', id }); setTool('select');
+      }
+    } else if (d.mode === 'wall') {
+      const w = cur.walls.find((x) => x.id === '_new');
+      if (w && Math.hypot(w.x2 - w.x1, w.y2 - w.y1) >= 20) {
+        const id = uniqueId(draft, 'seina');
+        commit({ ...draft, walls: [...draft.walls, { ...w, id }] }); setSel({ type: 'wall', id });
+      }
+    } else commit(cur);
+  };
+
+  /* ----------------------------------- overlay ----------------------------------- */
+  const z = cam.cam.z;
+  const handleR = 6 / z;
+  const issueTargets = useMemo(() => new Set(issues.map((i) => i.target)), [issues]);
+  const overlay = (
+    <g>
+      {grid && (
+        <g style={{ pointerEvents: 'none' }}>
+          <defs><pattern id="edgrid" width={GRID * 4} height={GRID * 4} patternUnits="userSpaceOnUse"><path d={`M${GRID * 4} 0H0V${GRID * 4}`} fill="none" stroke={TEAL} strokeWidth={0.6} opacity={0.4} /><circle cx={0} cy={0} r={1.1} fill={TEAL} opacity={0.5} /></pattern></defs>
+          <rect width={shown.world.w} height={shown.world.h} fill="url(#edgrid)" opacity={z > 0.5 ? 1 : 0.4} />
+        </g>
+      )}
+      {shown.rooms.filter((r) => r.id !== '_new').map((r) => (
+        <g key={r.id}>
+          <rect data-hit="room" data-id={r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="transparent" stroke="transparent" strokeWidth={12} pointerEvents={tool === 'select' ? 'all' : 'none'} style={{ cursor: 'move' }} />
+        </g>
+      ))}
+      {shown.rooms.filter((r) => r.id === '_new').map((r) => <rect key="n" x={r.x} y={r.y} width={r.w} height={r.h} fill="rgba(81,123,120,.15)" stroke={TEAL} strokeWidth={2 / z} strokeDasharray={`${6 / z} ${4 / z}`} />)}
+      {shown.walls.filter((w) => w.id === '_new').map((w) => <line key="nw" x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} stroke={TEAL} strokeWidth={8} opacity={0.5} />)}
+      {shown.walls.filter((w) => w.id !== '_new').map((w) => <line key={w.id} data-hit="wall" data-id={w.id} x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} stroke="transparent" strokeWidth={16} pointerEvents={tool === 'select' ? 'stroke' : 'none'} style={{ cursor: 'move' }} />)}
+      {shown.openings.map((o) => <rect key={o.id} data-hit="opening" data-id={o.id} x={o.dir === 'h' ? o.x : o.x - 8} y={o.dir === 'h' ? o.y - 8 : o.y} width={o.dir === 'h' ? o.len : 16} height={o.dir === 'h' ? 16 : o.len} fill="rgba(217,154,54,.18)" stroke={AMBER} strokeWidth={1 / z} pointerEvents={tool === 'select' ? 'all' : 'none'} />)}
+      {shown.decor.map((d) => {
+        const k = DECOR_KINDS[d.kind]; const sw = d.rot === 90 || d.rot === 270; const w = d.w ?? k.w, h = d.h ?? k.h;
+        return <rect key={d.id} data-hit="decor" data-id={d.id} x={d.x - (sw ? h : w) / 2} y={d.y - (sw ? w : h) / 2} width={sw ? h : w} height={sw ? w : h} fill="transparent" pointerEvents={tool === 'select' ? 'all' : 'none'} style={{ cursor: 'move' }} />;
+      })}
+      {shown.controls.map((c) => {
+        const b = controlBox(c);
+        return (
+          <g key={c.id}>
+            <rect data-hit="control" data-id={c.id} x={c.x - b.w / 2 - 4} y={c.y - b.h / 2 - 4} width={b.w + 8} height={b.h + 8} fill="transparent" pointerEvents={tool === 'select' ? 'all' : 'none'} style={{ cursor: 'move' }} />
+            {issueTargets.has(c.id) && <g transform={`translate(${c.x + b.w / 2} ${c.y - b.h / 2}) scale(${1 / z})`} style={{ pointerEvents: 'none' }}><circle r={8} fill="#b4452f" stroke="#fff6e3" strokeWidth={1.4} /><text y={4} textAnchor="middle" fontSize={11} fontWeight={700} fill="#fff6e3" fontFamily="Georgia,serif">!</text></g>}
+          </g>
+        );
+      })}
+      {shown.rooms.filter((r) => issueTargets.has(r.id)).map((r) => <g key={'i' + r.id} transform={`translate(${r.x + r.w - 12 / z} ${r.y + 14 / z}) scale(${1 / z})`} style={{ pointerEvents: 'none' }}><circle r={8} fill="#b4452f" stroke="#fff6e3" strokeWidth={1.4} /><text y={4} textAnchor="middle" fontSize={11} fontWeight={700} fill="#fff6e3" fontFamily="Georgia,serif">!</text></g>)}
+      {sel && tool === 'select' && <SelectionMarks sel={sel} layout={shown} z={z} hr={handleR} />}
+      {ghost && tool === 'place' && place && (
+        <g transform={`translate(${ghost.x} ${ghost.y})`} opacity={0.55} style={{ pointerEvents: 'none' }}>
+          {place.type === 'control'
+            ? <ControlSymbol kind={place.kind} si={0} n={CONTROL_KINDS[place.kind].states.length} len={CONTROL_KINDS[place.kind].w} lang={lang} stateLabel={CONTROL_KINDS[place.kind].states[0].label[lang]} />
+            : <DecorSymbol kind={place.kind} w={DECOR_KINDS[place.kind].w} h={DECOR_KINDS[place.kind].h} modes={shown.modes} lang={lang} />}
+        </g>
+      )}
+      {ghost && (tool === 'room' || tool === 'wall') && !drag.current && <g transform={`translate(${ghost.x} ${ghost.y})`} style={{ pointerEvents: 'none' }}><circle r={5 / z} fill={AMBER} stroke={INK} strokeWidth={1 / z} /></g>}
+    </g>
+  );
+
+  /* ------------------------------------- file ops ------------------------------------- */
+  const doExport = () => {
+    const blob = new Blob([exportJson(draft)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(draft.name.fi || 'suoja').replace(/[^\wÅÄÖåäö-]+/g, '-')}.suojasim.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    setMsg({ kind: 'ok', text: t('Vietiin JSON-tiedostoon.', 'Exported to a JSON file.') });
+  };
+  const doImportText = (text: string) => {
+    const r = importJson(text);
+    if (!r.ok) { setMsg({ kind: 'err', text: `${t('Tuonti hylättiin, luonnos säilyi ennallaan', 'Import rejected, your draft is unchanged')}: ${r.error}` }); return; }
+    const l = r.layout;
+    const bundledIds = new Set(BUNDLED.map((b) => b.id));
+    commit({ ...l, id: bundledIds.has(l.id) || l.id === draft.id ? newLayoutId() : l.id });
+    setSel(null);
+    setMsg({ kind: 'ok', text: t('Tuotu. Voit kumota tuonnin.', 'Imported. You can undo the import.') });
+  };
+  const doSaveAs = () => {
+    const name = saveName.trim() || draft.name.fi;
+    const copy = { ...clone(draft), id: newLayoutId(), name: { fi: name, en: name } };
+    if (!putUser(copy)) { setMsg({ kind: 'err', text: t('Tallennus epäonnistui (selaimen tila täynnä?).', 'Save failed (browser storage full?).') }); return; }
+    setDraft(copy); setDialog(null); onSaved();
+    setMsg({ kind: 'ok', text: t(`Tallennettu nimellä "${name}".`, `Saved as "${name}".`) });
+  };
+  const doSave = () => {
+    const exists = listUser().some((u) => u.id === draft.id) && getUser(draft.id);
+    if (!exists) { setSaveName(draft.name.fi); setDialog('saveas'); return; }
+    if (putUser(draft)) { onSaved(); setMsg({ kind: 'ok', text: t('Tallennettu.', 'Saved.') }); } else setMsg({ kind: 'err', text: t('Tallennus epäonnistui.', 'Save failed.') });
+  };
+  const errors = issues.filter((i) => i.sev === 'error').length;
+  const tryPlay = () => {
+    if (errors) { setTab('check'); setMsg({ kind: 'err', text: t(`Korjaa ${errors} virhettä ennen pelaamista.`, `Fix ${errors} error(s) before playing.`) }); return; }
+    onPlay(clone(draft));
+  };
+
+  const toolBtn = (k: Tool, fi: string, en: string, icon: string) => (
+    <button className={`tool ${tool === k ? 'on' : ''}`} aria-pressed={tool === k} onClick={() => { setTool(k); if (k !== 'place') setPlace(null); setGhost(null); }} title={t(fi, en)}><span aria-hidden="true">{icon}</span> {t(fi, en)}</button>
+  );
+
+  return (
+    <div className="editor" data-testid="editor">
+      <div className="etools" data-ui="1">
+        <div className="grp">
+          {toolBtn('select', 'Valitse', 'Select', '⌖')}{toolBtn('room', 'Huone', 'Room', '▭')}{toolBtn('wall', 'Seinä', 'Wall', '▬')}{toolBtn('opening', 'Aukko', 'Opening', '⊓')}
+        </div>
+        <div className="grp">
+          <button className={`tool ${grid ? 'on' : ''}`} aria-pressed={grid} onClick={() => setGrid(!grid)}>▦ {t('Ruudukko', 'Grid')}</button>
+          <button className="tool" onClick={undo} disabled={!past.length} title="Ctrl+Z">↶ {t('Kumoa', 'Undo')}</button>
+          <button className="tool" onClick={redo} disabled={!future.length} title="Ctrl+Y">↷ {t('Tee uudelleen', 'Redo')}</button>
+        </div>
+        <div className="grp">
+          <button className="tool" onClick={rot} disabled={!sel || (sel.type !== 'control' && sel.type !== 'decor')} title="R">⟳ 90°</button>
+          <button className="tool" onClick={dup} disabled={!sel || !['control', 'room', 'decor'].includes(sel.type)} title="Ctrl+D">⧉ {t('Kopioi', 'Duplicate')}</button>
+          <button className="tool" onClick={remove} disabled={!sel} title="Del">✕ {t('Poista', 'Delete')}</button>
+        </div>
+        <div className="grp right">
+          <div className="menuwrap">
+            <button className="tool" onClick={() => setNewMenu(!newMenu)} aria-expanded={newMenu}>{t('Uusi', 'New')} ▾</button>
+            {newMenu && (
+              <div className="menu left" role="menu">
+                <button className="mmain" role="menuitem" onClick={() => { setNewMenu(false); setDraft(blankLayout()); setPast([]); setFuture([]); setSel(null); setMsg({ kind: 'ok', text: t('Uusi tyhjä suoja.', 'New blank shelter.') }); }}><b>{t('Tyhjä', 'Blank')}</b></button>
+                <div className="mh">{t('Kopioi esimerkki', 'Duplicate example')}</div>
+                {BUNDLED.map((b) => <button key={b.id} className="mmain" role="menuitem" onClick={() => { setNewMenu(false); setDraft(editableCopy(b)); setPast([]); setFuture([]); setSel(null); }}><b>{b.name[lang]}</b></button>)}
+              </div>
+            )}
+          </div>
+          <button className="tool" onClick={doSave}>{t('Tallenna', 'Save')}</button>
+          <button className="tool" onClick={() => { setSaveName(draft.name.fi); setDialog('saveas'); }}>{t('Tallenna nimellä', 'Save as')}</button>
+          <button className="tool" onClick={doExport}>{t('Vie', 'Export')}</button>
+          <button className="tool" onClick={() => fileRef.current?.click()}>{t('Tuo', 'Import')}</button>
+          <input ref={fileRef} type="file" accept=".json,application/json" hidden data-testid="import-file" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) doImportText(await f.text()); }} />
+          <button className="tool primary" onClick={tryPlay} data-testid="play-draft">▶ {t('Pelaa', 'Play')}</button>
+        </div>
+      </div>
+      <div className="palette" data-ui="1" data-scroll="1" aria-label={t('Esinepaletti', 'Prop palette')}>
+        <span className="plabel">{t('Ohjattavat', 'Operable')}</span>
+        {(Object.keys(CONTROL_KINDS) as ControlKind[]).map((k) => {
+          const sp = CONTROL_KINDS[k]; const w = Math.min(sp.w, 120) + 14, h = Math.max(sp.h, 24) + 14;
+          return (
+            <button key={k} className={`ptile ${tool === 'place' && place?.type === 'control' && place.kind === k ? 'on' : ''}`} data-kind={k} title={sp.name[lang]} aria-label={sp.name[lang]}
+              onClick={() => { setTool('place'); setPlace({ type: 'control', kind: k }); setGhost(null); }}>
+              <svg viewBox={`${-w / 2} ${-h / 2} ${w} ${h}`} width="52" height="38"><ControlSymbol kind={k} si={1} n={sp.states.length} len={Math.min(sp.w, 100)} lang={lang} stateLabel={sp.states[1]?.label[lang] ?? ''} /></svg>
+              <span>{sp.name[lang]}</span>
+            </button>
+          );
+        })}
+        <span className="plabel">{t('Kalusteet', 'Furniture')}</span>
+        {(Object.keys(DECOR_KINDS) as DecorKind[]).filter((k) => k !== 'court' && k !== 'indicator').map((k) => {
+          const sp = DECOR_KINDS[k]; const w = Math.min(sp.w, 110) + 10, h = Math.min(Math.max(sp.h, 24), 60) + 10;
+          return (
+            <button key={k} className={`ptile ${tool === 'place' && place?.type === 'decor' && place.kind === k ? 'on' : ''}`} data-kind={k} title={sp.name[lang]} aria-label={sp.name[lang]}
+              onClick={() => { setTool('place'); setPlace({ type: 'decor', kind: k }); setGhost(null); }}>
+              <svg viewBox={`${-w / 2} ${-h / 2} ${w} ${h}`} width="52" height="38"><DecorSymbol kind={k} w={Math.min(sp.w, 100)} h={Math.min(sp.h, 50)} /></svg>
+              <span>{sp.name[lang]}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="ework">
+        <div className={`stage tool-${tool}`} ref={cam.setEl} tabIndex={0} data-testid="stage" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+          onPointerLeave={() => { if (!drag.current) setGhost(null); }} style={{ cursor: tool === 'select' ? 'default' : 'crosshair' }}>
+          <Scene layout={shown} run={null} lang={lang} cam={cam.cam} size={cam.size} fitZ={cam.fitZ} hover={null} setHover={() => {}} open={null} setOpen={() => {}} dragged={cam.dragged} worldOverlay={overlay} interactive={false} />
+          <div className="zoombox" data-ui="1">
+            <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1.3)} aria-label="+">+</button>
+            <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1 / 1.3)} aria-label="−">−</button>
+            <button onClick={cam.fit} aria-label={t('Sovita', 'Fit')}>⌂</button>
+          </div>
+          {msg && <div className={`status ${msg.kind}`} role="status" data-ui="1" data-testid="status">{msg.text}<button className="link" onClick={() => setMsg(null)} aria-label="x">✕</button></div>}
+          <div className="hintbar" data-ui="1">{tool === 'room' ? t('Vedä suorakulmio huoneeksi. Reunat tarttuvat viereisiin huoneisiin.', 'Drag a rectangle to draw a room. Edges snap to neighbouring rooms.')
+            : tool === 'wall' ? t('Vedä seinäsegmentti.', 'Drag a wall segment.') : tool === 'opening' ? t('Napsauta seinää lisätäksesi aukon.', 'Click a wall to add an opening.')
+            : tool === 'place' ? t('Napsauta piirrosta asettaaksesi. Esc lopettaa.', 'Click the drawing to place. Esc to stop.') : t('Valitse, siirrä tai muuta kokoa. Pyörä lähentää.', 'Select, move or resize. Wheel zooms.')}</div>
+        </div>
+        <aside className="epanel" data-ui="1" data-scroll="1">
+          <div className="ptabs" role="tablist">
+            {([['props', 'Kohde', 'Object'], ['groups', 'Ryhmät', 'Groups'], ['modes', 'Tilat', 'Modes'], ['challenges', 'Haasteet', 'Challenges'], ['check', 'Tarkistus', 'Check']] as const).map(([k, fi, en]) => (
+              <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t(fi, en)}{k === 'check' && issues.length > 0 && <b className={errors ? 'badge err' : 'badge'}>{issues.length}</b>}</button>
+            ))}
+          </div>
+          <div className="pbody">
+            <label className="fld namefld"><span>{t('Suojan nimi', 'Shelter name')}</span>
+              <input type="text" aria-label="shelter-name" value={draft.name.fi} onChange={(e) => setDraft({ ...draft, name: { fi: e.target.value, en: e.target.value } })} onBlur={() => { /* name edits are autosaved, not undoable */ }} />
+            </label>
+            {tab === 'props' && <PropsPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
+            {tab === 'groups' && <GroupsPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
+            {tab === 'modes' && <ModesPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
+            {tab === 'challenges' && <ChallengesPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
+            {tab === 'check' && <CheckPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} goMode={setTab} />}
+          </div>
+        </aside>
+      </div>
+      {dialog === 'saveas' && (
+        <div className="modal" data-ui="1" role="dialog" aria-modal="true" aria-label={t('Tallenna nimellä', 'Save as')}>
+          <form className="dlg" onSubmit={(e) => { e.preventDefault(); doSaveAs(); }}>
+            <h3>{t('Tallenna nimellä', 'Save as')}</h3>
+            <p className="muted">{t('Tallennus luo uuden oman suojan. Mukana tulevat esimerkit eivät muutu.', 'Saving creates a new shelter of your own. Bundled examples never change.')}</p>
+            <input autoFocus type="text" value={saveName} onChange={(e) => setSaveName(e.target.value)} aria-label={t('Nimi', 'Name')} data-testid="saveas-name" />
+            <div className="btnrow"><button type="submit" className="t primary" data-testid="saveas-ok">{t('Tallenna', 'Save')}</button><button type="button" className="t" onClick={() => setDialog(null)}>{t('Peruuta', 'Cancel')}</button></div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SelectionMarks({ sel, layout, z, hr }: { sel: Sel; layout: Layout; z: number; hr: number }) {
+  const stroke = { fill: 'none', stroke: AMBER, strokeWidth: 2 / z, strokeDasharray: `${6 / z} ${3 / z}`, pointerEvents: 'none' as const };
+  const H = (id: string, x: number, y: number, cur: string) => <rect key={id} data-hit="handle" data-id={sel.id} data-handle={id} x={x - hr} y={y - hr} width={hr * 2} height={hr * 2} fill={AMBER} stroke={INK} strokeWidth={1 / z} style={{ cursor: cur }} />;
+  if (sel.type === 'room') {
+    const r = layout.rooms.find((x) => x.id === sel.id); if (!r) return null;
+    const xs = [r.x, r.x + r.w / 2, r.x + r.w], ys = [r.y, r.y + r.h / 2, r.y + r.h];
+    return (
+      <g>
+        <rect x={r.x - 3} y={r.y - 3} width={r.w + 6} height={r.h + 6} {...stroke} />
+        {H('nw', xs[0], ys[0], 'nwse-resize')}{H('n', xs[1], ys[0], 'ns-resize')}{H('ne', xs[2], ys[0], 'nesw-resize')}
+        {H('e', xs[2], ys[1], 'ew-resize')}{H('se', xs[2], ys[2], 'nwse-resize')}{H('s', xs[1], ys[2], 'ns-resize')}
+        {H('sw', xs[0], ys[2], 'nesw-resize')}{H('w', xs[0], ys[1], 'ew-resize')}
+      </g>
+    );
+  }
+  if (sel.type === 'control') {
+    const c = layout.controls.find((x) => x.id === sel.id); if (!c) return null;
+    const b = controlBox(c);
+    const k = CONTROL_KINDS[c.kind];
+    const ang = (c.rot * Math.PI) / 180;
+    const half = (c.len ?? k.w) / 2;
+    return (
+      <g>
+        <rect x={c.x - b.w / 2 - 4} y={c.y - b.h / 2 - 4} width={b.w + 8} height={b.h + 8} rx={4} {...stroke} />
+        {k.extendable && H('len', c.x + Math.cos(ang) * half, c.y + Math.sin(ang) * half, 'ew-resize')}
+      </g>
+    );
+  }
+  if (sel.type === 'decor') {
+    const d = layout.decor.find((x) => x.id === sel.id); if (!d) return null;
+    const k = DECOR_KINDS[d.kind]; const w = d.w ?? k.w, h = d.h ?? k.h; const sw = d.rot === 90 || d.rot === 270;
+    const bw = sw ? h : w, bh = sw ? w : h;
+    return (
+      <g>
+        <rect x={d.x - bw / 2 - 3} y={d.y - bh / 2 - 3} width={bw + 6} height={bh + 6} rx={3} {...stroke} />
+        {k.resizable && d.rot % 180 === 0 && H('se', d.x + bw / 2, d.y + bh / 2, 'nwse-resize')}
+      </g>
+    );
+  }
+  if (sel.type === 'wall') {
+    const w = layout.walls.find((x) => x.id === sel.id); if (!w) return null;
+    return <g><line x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} stroke={AMBER} strokeWidth={13} opacity={0.35} pointerEvents="none" />{H('p1', w.x1, w.y1, 'move')}{H('p2', w.x2, w.y2, 'move')}</g>;
+  }
+  const o = layout.openings.find((x) => x.id === sel.id); if (!o) return null;
+  return <rect x={o.dir === 'h' ? o.x - 3 : o.x - 11} y={o.dir === 'h' ? o.y - 11 : o.y - 3} width={o.dir === 'h' ? o.len + 6 : 22} height={o.dir === 'h' ? 22 : o.len + 6} {...stroke} />;
+}

@@ -109,7 +109,7 @@ export function useCamera(o: CamOpts) {
     // edge pan state
     let dwellT = 0; let pend = { x: 0, y: 0 }; let vx = 0, vy = 0; let target = { x: 0, y: 0 }; let raf = 0; let last = 0; let active = false;
 
-    const stopEdge = () => { window.clearTimeout(dwellT); dwellT = 0; target = { x: 0, y: 0 }; active = false; };
+    const stopEdge = (hard = false) => { window.clearTimeout(dwellT); dwellT = 0; target = { x: 0, y: 0 }; active = false; if (hard) { vx = 0; vy = 0; } };
     const loop = (t: number) => {
       raf = 0;
       const dt = Math.min(0.05, (t - last) / 1000 || 0.016);
@@ -150,7 +150,7 @@ export function useCamera(o: CamOpts) {
       const s = sizeRef.current;
       const fz = Math.min(s.w / o2.world.w, s.h / o2.world.h) * 0.97;
       const zoomed = camRef.current.z > fz * 1.02;
-      if (!o2.edgePan || o2.paused || overUi || !zoomed) { stopEdge(); return; }
+      if (!o2.edgePan || o2.paused || overUi || !zoomed) { stopEdge(!!overUi || o2.paused); return; }
       const px = e.clientX - r.left, py = e.clientY - r.top;
       const ex = px < EDGE ? -(1 - px / EDGE) : px > r.width - EDGE ? 1 - (r.width - px) / EDGE : 0;
       const ey = py < EDGE ? -(1 - py / EDGE) : py > r.height - EDGE ? 1 - (r.height - py) / EDGE : 0;
@@ -162,8 +162,8 @@ export function useCamera(o: CamOpts) {
       if (!dwellT) dwellT = window.setTimeout(() => { dwellT = 0; active = true; target = pend; kick(); }, DWELL);
     };
     const onDown = (e: PointerEvent) => {
-      if ((e.target as HTMLElement | null)?.closest?.('[data-ui]')) { stopEdge(); return; }
-      stopEdge();
+      if ((e.target as HTMLElement | null)?.closest?.('[data-ui]')) { stopEdge(true); return; }
+      stopEdge(true);
       dragged.current = false;
       const o2 = optRef.current;
       const btns = o2.dragButtons ?? [0, 1];
@@ -178,7 +178,7 @@ export function useCamera(o: CamOpts) {
       if (drag && drag.id === e.pointerId) drag = null;
       try { el.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     };
-    const onLeave = () => stopEdge();
+    const onLeave = () => stopEdge(true);
     const onWheel = (e: WheelEvent) => {
       if ((e.target as HTMLElement | null)?.closest?.('[data-scroll]')) return;
       e.preventDefault();
