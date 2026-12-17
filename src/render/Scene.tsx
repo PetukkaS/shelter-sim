@@ -1,5 +1,4 @@
 import { memo, useMemo } from 'react';
-import { tipFor, wrapText } from '../engine/equipment';
 import { actionLabel } from '../engine/drive';
 import type { MutableRefObject, ReactNode } from 'react';
 import type { Control, Lang, Layout, Run } from '../engine/types';
@@ -385,18 +384,6 @@ function SceneImpl(p: SceneProps) {
                   <text x={0} y={-13} textAnchor="middle" fontFamily={SERIF} fontSize={12.5} fontWeight={700} fill={INK}>
                     <tspan fontFamily={MONO} fontSize={10.5} fill={TEAL}>{hov.id}</tspan> {hov.name[lang]}
                   </text>
-                  {(() => {
-                    const now = stateLabel(hov, run?.states[hov.id] ?? hov.initial);
-                    const tip = tipFor(hov, now);
-                    const rows = tip.lines.flatMap((l) => wrapText(l[lang], 44));
-                    const h = rows.length * 13 + 10;
-                    return (
-                      <g className="tipdetail" data-testid="tip-detail">
-                        <rect x={-130} y={-36 - h} width={260} height={h} rx={3} fill={PAPER} stroke={INK} strokeWidth={1} />
-                        {rows.map((r, i) => <text key={i} x={-123} y={-36 - h + 16 + i * 13} fontFamily={SERIF} fontSize={11} fill={INK}>{r}</text>)}
-                      </g>
-                    );
-                  })()}
                 </g>
               );
             })()}

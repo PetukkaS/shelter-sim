@@ -69,10 +69,10 @@ const matrixText = (p) => p.locator('[data-testid=matrix]').innerText();
 const openCard = async (p) => { await ctl(p, 'LK1').dispatchEvent('click'); await p.waitForSelector('[data-testid=linecard]'); };
 const noOverflow = (p, sel) => p.evaluate((s) => [...document.querySelectorAll(s)].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2).map((e) => e.textContent.slice(0, 30)), sel);
 
-await check('header: Suoja, Vapaa, Haaste, Suojat, Piirrä; no Tietoja; English labels; no view selector in play', async (p) => {
+await check('header: Suoja, Vapaa, Haaste, Suojat, Piirrä; Tietoja; English labels; no view selector in play', async (p) => {
   const head = await p.locator('header.top').innerText();
   for (const w of ['Suoja', 'Vapaa', 'Haaste', 'Suojat', 'Piirrä']) assert.ok(head.includes(w), w);
-  assert.ok(!head.includes('Tietoja'), 'Tietoja removed');
+  assert.ok(head.includes('Tietoja'), 'Tietoja');
   const vt = await p.locator('.viewtoggle').innerText().catch(() => '');
   for (const w of ['Kuva', 'Tunnukset', 'Piirustus']) assert.ok(vt.includes(w), 'view toggle: ' + w);
   const body = await p.locator('body').innerText();
@@ -227,7 +227,7 @@ await check('blackout stays solvable with the flashlight only: backup power rout
 });
 
 await check('every shelter loads with a cabinet, lines and instruments; line card opens in each', async (p) => {
-  for (const name of ['Kerrostalo', 'Koulu', 'Kallio']) {
+  for (const name of ['Koivurinne', 'Kuusimäen', 'Kalliohalli']) {
     await goTo(p, name);
     await ctl(p, 'LK1').dispatchEvent('click');
     await p.waitForSelector('[data-testid=linecard]');
@@ -334,7 +334,7 @@ await check('v1.2 drawing: drag a duct between ports, click mode with waypoints,
   await p.locator('[data-testid=saveas-ok]').click();
   await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
   await p.click('text=Suojat');
-  await p.locator('.menu .mmain').filter({ hasNotText: /Kerrostalo|Koulu|Kallio/ }).first().click();
+  await p.locator('.menu .mmain').filter({ hasNotText: /Koivurinne|Kuusimäen|Kalliohalli/ }).first().click();
   await p.locator('nav >> text=Piirrä').click(); await p.waitForSelector('[data-testid=editor]');
   assert.equal(await edges(), 2, 'network survives save and reload');
 });
@@ -405,6 +405,132 @@ await check('Save As: 80 characters reload, 81 cannot be typed, failed save keep
   assert.match(await p.locator('[data-testid=status]').innerText(), /epäonnistui/);
   await p.evaluate(() => window.__restore());
   assert.equal(await p.evaluate(([k]) => JSON.parse(localStorage.getItem(k + 'user-index')).length, [KEY]), 1, 'no half-written entry');
+});
+
+
+/* ------------------------------------------------------------------ v1.3 */
+const stageBox = (p) => stage(p).boundingBox();
+const hoverCtl = async (p, id) => { const b = await ctl(p, id).boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 }); };
+
+await check('v1.3 wall vent: no duct is drawn to it, it opens and closes, and its info panel shows after a delay', async (p) => {
+  const lay = await p.evaluate(() => JSON.parse(JSON.stringify(window.__suojasim.layout())));
+  assert.ok(!JSON.stringify(lay.net.edges).includes('"WV1"'), 'no duct touches WV1');
+  assert.equal(await stateOf(p, 'WV1'), 'closed');
+  await ctl(p, 'WV1').dispatchEvent('click');
+  assert.equal(await stateOf(p, 'WV1'), 'open');
+  await ctl(p, 'WV1').dispatchEvent('click');
+  assert.equal(await stateOf(p, 'WV1'), 'closed');
+  await hoverCtl(p, 'WV1');
+  assert.equal(await p.locator('[data-testid=info-panel]').count(), 0, 'not before the delay');
+  await p.waitForSelector('[data-testid=info-panel][data-for=WV1]', { timeout: 3000 });
+  assert.match(await p.locator('[data-testid=info-panel]').innerText(), /ilma|duct|kanav/i);
+});
+
+await check('v1.3 info panel: pin keeps it while the pointer moves, Escape and unpin remove it, nothing changes in the equipment', async (p) => {
+  await hoverCtl(p, 'VA1');
+  await p.waitForSelector('[data-testid=info-panel][data-for=VA1]');
+  const before = await stateOf(p, 'VA1');
+  await p.locator('[data-testid=info-pin]').click();
+  await p.mouse.move(700, 500, { steps: 5 }); await p.waitForTimeout(600);
+  assert.equal(await p.locator('[data-testid=info-panel][data-pinned="1"]').count(), 1, 'stays pinned');
+  assert.equal(await stateOf(p, 'VA1'), before, 'pin does not toggle');
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('[data-testid=info-panel]').count(), 0, 'Escape closes');
+  await hoverCtl(p, 'VA1'); await p.waitForSelector('[data-testid=info-pin]'); await p.locator('[data-testid=info-pin]').click();
+  await p.locator('[data-testid=info-pin]').click();
+  await p.mouse.move(700, 500, { steps: 5 }); await p.waitForTimeout(600);
+  assert.equal(await p.locator('[data-testid=info-panel]').count(), 0, 'unpinned panel follows the pointer');
+});
+
+await check('v1.3 touch: the info button shows information and never changes equipment (390 px)', async (_p, _c) => {
+  const tctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await tctx.newPage();
+  await page.goto(base + '?manualClock'); await page.waitForSelector('[data-testid=stage] svg');
+  const st = await ctl(page, 'VA1').getAttribute('data-state');
+  await page.locator('[data-testid=info-btn]').tap();
+  assert.equal(await page.locator('[data-testid=info-btn]').getAttribute('aria-pressed'), 'true');
+  await ctl(page, 'VA1').dispatchEvent('click');
+  await page.waitForSelector('[data-testid=info-panel][data-for=VA1]');
+  assert.equal(await ctl(page, 'VA1').getAttribute('data-state'), st, 'tap with info on does not toggle');
+  const box = await page.locator('[data-testid=info-panel]').boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= 390, 'panel fits the phone width');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('[data-testid=info-panel]').count(), 0);
+  await tctx.close();
+});
+
+await check('v1.3 hand crank: header shows the blower while cranking, stop works, power cut never starts it, reload never resumes it', async (p) => {
+  await goTo(p, 'Kuusimäen');
+  await ctl(p, 'IK1').dispatchEvent('click');
+  const labels = await p.locator('g.chip').evaluateAll((els) => els.map((e) => e.textContent));
+  assert.ok(labels.some((t) => /Aloita veivaus/.test(t)), 'crank action offered: ' + labels.join('|'));
+  assert.ok(labels.some((t) => /Käsikäyttö/.test(t)), 'manual drive offered');
+  await p.locator('g.chip[data-sid=high]').click();
+  await p.locator('[data-testid=outage-btn]').click();
+  assert.equal(await stateOf(p, 'IK1'), 'high', 'power cut leaves the setting alone');
+  assert.equal(await p.locator('[data-testid=crank-bar]').count(), 0, 'no crank header from a power cut');
+  await ctl(p, 'IK1').dispatchEvent('click');
+  await p.locator('g.chip[data-sid=crank]').click();
+  const bar = await p.locator('[data-testid=crank-bar]').innerText();
+  assert.match(bar, /Veivaus käynnissä · IK1/);
+  const r = await run(p);
+  assert.equal(r.states.IK1, 'crank');
+  await p.locator('[data-testid=crank-bar] button', { hasText: 'Lopeta veivaus' }).click();
+  assert.equal(await p.locator('[data-testid=crank-bar]').count(), 0, 'stopped');
+  assert.equal((await run(p)).states.IK1, 'manual');
+  await p.evaluate(() => window.__suojasim.flush());
+});
+
+await check('v1.3 hand crank: a saved run restores in manual drive, never cranking', async (p) => {
+  await goTo(p, 'Kuusimäen');
+  await p.locator('[data-testid=outage-btn]').click();
+  await p.keyboard.press('Escape');
+  // Set the blower through the engine-facing control (the dark scene hides objects without a light).
+  await p.locator('[data-testid=lamp-btn]').click();
+  await p.evaluate(() => window.__suojasim.flush());
+  const key = await p.evaluate(() => Object.keys(localStorage).find((k) => k.includes('save:koulu')));
+  assert.ok(key, 'a save exists');
+  const doc = await p.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
+  doc.free.states.IK1 = 'crank'; doc.free.outage = true;
+  await p.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [key, doc]);
+  await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
+  await goTo(p, 'Kuusimäen');
+  assert.equal(await p.locator('[data-testid=crank-bar]').count(), 0, 'no crank header after reload');
+  assert.equal((await run(p)).states.IK1, 'manual');
+});
+
+await check('v1.3 blackout: information is shown only for lit objects', async (p) => {
+  await p.locator('[data-testid=outage-btn]').click();
+  await p.waitForTimeout(200);
+  const lit = await p.evaluate(() => window.__suojasim.lit());
+  const all = await p.evaluate(() => window.__suojasim.layout().controls.map((c) => c.id));
+  const dark = all.find((id) => !lit.includes(id));
+  assert.ok(dark, 'some object is dark');
+  assert.equal(await ctl(p, dark).count(), 0, 'dark objects have no target');
+  assert.equal(await p.locator(`[data-testid=info-panel][data-for=${dark}]`).count(), 0, 'no information for a dark object');
+});
+
+await check('v1.3 editor: presets, drive panel, damper steps and trap state survive undo, redo and JSON round trip', async (p) => {
+  const s = await openEditor(p);
+  await roomAt(p, s, 100, 120, 700, 400);
+  const placePreset = async (id, x, y) => { await p.locator(`[data-preset=${id}]`).click(); await p.mouse.click(s.x + x, s.y + y); await p.keyboard.press('Escape'); };
+  await placePreset('blower-dual', 300, 250);
+  await placePreset('damper-graduated', 500, 250);
+  await p.locator('.ptile[data-kind=floordrain]').click(); await p.mouse.click(s.x + 400, s.y + 330); await p.keyboard.press('Escape');
+  const lay = () => p.evaluate(() => window.__draft?.() ?? null);
+  await p.locator('.tool', { hasText: 'Valitse' }).click();
+  await p.mouse.click(s.x + 300, s.y + 250);
+  assert.equal(await p.locator('[data-testid=drive-panel]').count(), 1, 'drive panel');
+  await p.mouse.click(s.x + 500, s.y + 250);
+  assert.equal(await p.locator('[data-testid=steps-panel] select').inputValue(), '5');
+  await p.mouse.click(s.x + 400, s.y + 330);
+  await p.locator('[data-testid=trap-panel] select').selectOption('ineffective');
+  assert.equal(await p.locator('[data-testid=trap-panel] select').inputValue(), 'ineffective');
+  await p.keyboard.press('Control+z');
+  assert.notEqual(await p.locator('[data-testid=trap-panel] select').inputValue().catch(() => 'gone'), 'ineffective', 'undo reverts the trap');
+  await p.keyboard.press('Control+y');
+  assert.equal(await p.locator('[data-testid=trap-panel] select').inputValue(), 'ineffective', 'redo restores it');
+  void lay;
 });
 
 

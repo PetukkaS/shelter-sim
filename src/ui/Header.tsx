@@ -65,7 +65,7 @@ export function Header(p: Props) {
       </nav>
       <div className="right">
         <div className="menuwrap">
-          <button className="lang" aria-haspopup="true" aria-expanded={about} onClick={() => setAbout(!about)}>{lang === 'fi' ? 'Tietoja' : 'About'}</button>
+          <button className="about-btn" aria-haspopup="true" aria-expanded={about} onClick={() => setAbout(!about)}>{lang === 'fi' ? 'Tietoja' : 'About'}</button>
           {about && (
             <div className="menu about" role="dialog" aria-label={lang === 'fi' ? 'Tietoja' : 'About'} onKeyDown={(e) => { if (e.key === 'Escape') setAbout(false); }}>
               <p>{lang === 'fi' ? 'Suoja on selaimessa toimiva suojasimulaattori ja karttaeditori.' : 'Suoja is a browser shelter simulator and map editor.'}</p>
