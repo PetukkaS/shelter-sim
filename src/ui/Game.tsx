@@ -43,6 +43,7 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   const [refCol, setRefCol] = useState<string | null>(saved?.blob.refCol ?? null);
   const [done, setDone] = useState<string[]>(saved?.blob.done ?? []);
   const [docOpen, setDocOpen] = useState(false);
+  const [docCab, setDocCab] = useState<string | undefined>(undefined);
   const [hover, setHover] = useState<string | null>(null);
   const [openSel, setOpenSel] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -162,7 +163,7 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   const onToggle = (cid: string) => update((r) => cycleState(layout, r, cid));
   const onPick = (cid: string, sid: string) => update((r) => setState(layout, r, cid, sid));
   const returnFocus = useRef<string | null>(null);
-  const onCabinet = (id: string) => { returnFocus.current = id; setSelected(null); setOpenSel(null); setDocOpen(true); };
+  const onCabinet = (id: string) => { returnFocus.current = id; setDocCab(id); setSelected(null); setOpenSel(null); setDocOpen(true); };
   const closeDoc = () => {
     // The pointer that closes the card must not also operate whatever lies underneath it.
     cam.dragged.current = true; window.setTimeout(() => { cam.dragged.current = false; }, 400);
@@ -234,7 +235,7 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
         </div>
         <Instruments layout={layout} run={run} lang={lang} />
       </div>
-      {docOpen && layout.lines?.length ? <LineCardDoc layout={layout} lang={lang} refCol={refCol} setRefCol={setRefCol} onClose={closeDoc} /> : null}
+      {docOpen && layout.lines?.length ? <LineCardDoc layout={layout} cabinet={docCab} lang={lang} refCol={refCol} setRefCol={setRefCol} onClose={closeDoc} /> : null}
     </div>
   );
 }

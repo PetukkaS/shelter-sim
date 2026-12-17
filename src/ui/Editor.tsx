@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ControlKind, DecorKind, Lang, Layout, Medium } from '../engine/types';
-import { CONTROL_KINDS, DECOR_KINDS, FAMILIES } from '../engine/kinds';
+import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, isInertKind } from '../engine/kinds';
 import { Catalogue, KindPreview } from './Catalogue';
 import {
-  GRID, addControl, addDecor, addOpening, blankLayout, clone, deleteControl, duplicateItem, edgeCoords, editableCopy, growWorld,
+  GRID, assignLine, bestSuggestion, addControl, addDecor, addOpening, blankLayout, clone, deleteControl, duplicateItem, edgeCoords, editableCopy, growWorld,
   newLayoutId, rotate90, snapVal, uniqueId,
 } from '../engine/editorOps';
 import { validateLayout } from '../engine/validate';
@@ -242,6 +242,11 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
           if (on) { const ins = insertInline(next, r.id, on.edge.id, on.seg, on.q); if (ins) { next = ins; setMsg({ kind: 'ok', text: t(`Asennettu linjaan ${on.edge.id}.`, `Inserted into run ${on.edge.id}.`) }); } }
         }
         commit(next); setSel({ type: 'control', id: r.id });
+        if (isInertKind(place.kind)) {
+          const sug = bestSuggestion(next, r.id);
+          if (sug) setMsg({ kind: 'ok', text: t(`Lähin vapaa linja on ${sug.id}.`, `The nearest unassigned line is ${sug.id}.`), action: { label: t(`Yhdistä linjaan ${sug.id}`, `Assign to ${sug.id}`), run: () => { commit(assignLine(next, r.id, sug.id)); setMsg(null); } } });
+          else setMsg({ kind: 'ok', text: t('Valitse tälle kaapille linja kohteen ominaisuuksista.', 'Pick a line for this cabinet in the object properties.') });
+        }
       } else {
         const r = addDecor(draft, place.kind, s.x, s.y);
         commit(r.layout); setSel({ type: 'decor', id: r.id });

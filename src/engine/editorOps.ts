@@ -109,7 +109,7 @@ export function deleteControl(l0: Layout, id: string): Layout {
     modes: l.modes.map((m) => ({ ...m, requires: drop(m.requires) })),
     challenges: l.challenges.map((c) => ({ ...c, start: drop(c.start) })),
     // A deleted cabinet takes its line card with it; a deleted member leaves its line.
-    ...(l.lines ? { lines: l.lines.filter((ln) => ln.cabinet !== id).map((ln) => ({ ...ln, members: ln.members.filter((m) => m.c !== id), ...(ln.links ? { links: ln.links.filter(([a, b]) => a !== id && b !== id) } : {}), ...(ln.pos ? { pos: Object.fromEntries(Object.entries(ln.pos).filter(([k]) => k !== id)) } : {}) })) } : {}),
+    ...(l.lines ? { lines: (l.net ? l.lines.map((ln) => (ln.cabinet === id ? { ...ln, cabinet: '' } : ln)) : l.lines.filter((ln) => ln.cabinet !== id)).map((ln) => ({ ...ln, members: ln.members.filter((m) => m.c !== id), ...(ln.links ? { links: ln.links.filter(([a, b]) => a !== id && b !== id) } : {}), ...(ln.pos ? { pos: Object.fromEntries(Object.entries(ln.pos).filter(([k]) => k !== id)) } : {}) })) } : {}),
     ...(l.power && l.power.generator === id ? { power: undefined } : {}),
     ...(l.sim ? { sim: dropSim(l.sim, id) } : {}),
   };
@@ -145,7 +145,7 @@ function tagFor(l: Layout, ln: Line, cid: string): string {
 
 /** New empty line for a cabinet. The id is L1, L2 ... */
 export function addLine(l: Layout, cabinet: string): { layout: Layout; id: string } | null {
-  if (!l.controls.some((c) => c.id === cabinet && isInertKind(c.kind)) || (l.lines ?? []).length >= LIMITS.lines) return null;
+  if ((cabinet && !l.controls.some((c) => c.id === cabinet && isInertKind(c.kind))) || (l.lines ?? []).length >= LIMITS.lines) return null;
   const used = new Set((l.lines ?? []).map((x) => x.id));
   let n = used.size + 1; while (used.has(`L${n}`)) n++;
   const id = `L${n}`;
@@ -187,7 +187,29 @@ export const setPos = (l: Layout, lineId: string, cid: string, x: number, y: num
   mapLine(l, lineId, (ln) => ({ ...ln, pos: { ...(ln.pos ?? {}), [cid]: { x: Math.min(100, Math.max(0, Math.round(x))), y: Math.min(100, Math.max(0, Math.round(y))) } } }));
 /** Back to the automatic drawing: drops authored positions. */
 export const defaultDrawing = (l: Layout, lineId: string): Layout => mapLine(l, lineId, ({ pos: _p, ...ln }) => { void _p; return ln; });
-export const setCabinet = (l: Layout, lineId: string, cabinet: string): Layout => mapLine(l, lineId, (ln) => ({ ...ln, cabinet }));
+/** Assign a cabinet to a line. A cabinet opens one line: a line that held it before becomes unassigned (kept, not deleted). */
+export function setCabinet(l: Layout, lineId: string, cabinet: string): Layout {
+  const freed: Layout = cabinet ? { ...l, lines: (l.lines ?? []).map((ln) => (ln.id !== lineId && ln.cabinet === cabinet ? { ...ln, cabinet: '' } : ln)) } : l;
+  return mapLine(freed, lineId, (ln) => ({ ...ln, cabinet }));
+}
+/** Lines nothing opens (empty cabinet id or a cabinet that no longer exists). */
+export const unassignedLines = (l: Layout): Line[] => (l.lines ?? []).filter((ln) => !ln.cabinet || !l.controls.some((c) => c.id === ln.cabinet && isInertKind(c.kind)));
+/** Unassigned lines ordered by the distance from the cabinet to the nearest member of each line (lines without members last). */
+export function suggestLines(l: Layout, cabinet: string): { line: Line; d: number }[] {
+  const cab = l.controls.find((c) => c.id === cabinet); if (!cab) return [];
+  return unassignedLines(l).map((line) => {
+    let d = Infinity;
+    for (const m of line.members) { const c = l.controls.find((x) => x.id === m.c); if (c) d = Math.min(d, Math.hypot(c.x - cab.x, c.y - cab.y)); }
+    return { line, d };
+  }).sort((a, b) => a.d - b.d || a.line.id.localeCompare(b.line.id));
+}
+/** The one suggestion, or null when there is none or the two nearest are equally near (then the user picks). */
+export function bestSuggestion(l: Layout, cabinet: string): Line | null {
+  const s = suggestLines(l, cabinet);
+  if (!s.length || !Number.isFinite(s[0].d)) return null;
+  if (s.length > 1 && Math.abs(s[1].d - s[0].d) < 1) return null;
+  return s[0].line;
+}
 export const renameLine = (l: Layout, lineId: string, name: string): Layout => mapLine(l, lineId, (ln) => ({ ...ln, name: { fi: name.slice(0, LIMITS.text), en: name.slice(0, LIMITS.text) } }));
 
 export function addLight(l: Layout, x: number, y: number, backup = false): Layout {
@@ -297,3 +319,6 @@ export function setEnvRole(l: Layout, id: string, role: EnvRole): Layout {
   if (seals.length) sim.seals = seals; else delete sim.seals;
   return { ...l, sim };
 }
+
+/** Make `lineId` the one line of `cabinet`: other lines that held the cabinet become unassigned. */
+export const assignLine = (l: Layout, cabinet: string, lineId: string): Layout => setCabinet(l, lineId, cabinet);
