@@ -11,6 +11,8 @@ export interface KindSpec {
   code: string;
   /** Read-only instrument: the player cannot set it, its state is derived from `observe` rules. */
   readonly?: boolean;
+  /** Opens a card when clicked. Has no state of its own and takes no part in modes. */
+  inert?: boolean;
   /** Door-like object whose leaf swings out of its own footprint. */
   swing?: boolean;
   /** One line of plain description for the catalogue. */
@@ -36,7 +38,12 @@ export const FAMILIES: Record<Family, { name: L10n; order: number }> = {
 
 export const CONTROL_KINDS: Record<ControlKind, KindSpec> = {
   /* ---- v0.7 equipment catalogue (fictional models) ---- */
-  pdoor: { family: 'door', code: 'OV', equipment: true, swing: true, name: { fi: 'Suojaovi', en: 'Protective door' }, w: 64, h: 12, states: closedOpen, desc: { fi: 'Painava teräsovi, jonka lukitus ja saranat näkyvät. Kuvitteellinen malli.', en: 'Heavy steel door with visible locking bolts and hinges. Fictional model.' } },
+  pdoor: { family: 'door', code: 'PO', equipment: true, swing: true, name: { fi: 'Paineovi', en: 'Pressure door' }, w: 64, h: 12, states: closedOpen, desc: { fi: 'Painava teräsovi, jonka lukitus ja saranat näkyvät. Kuvitteellinen malli.', en: 'Heavy steel door with visible locking bolts and hinges. Fictional model.' } },
+  gdoor: { family: 'door', code: 'KO', equipment: true, swing: true, name: { fi: 'Kaasutiivis ovi', en: 'Gas-tight door' }, w: 64, h: 12, states: closedOpen, desc: { fi: 'Kevyempi ovi, jossa tiivistelista ja kaksi vipua. Kuvitteellinen malli.', en: 'Lighter door with a gasket and two lever latches. Fictional model.' } },
+  pesc: { family: 'door', code: 'PL', equipment: true, name: { fi: 'Varapoistumisluukku', en: 'Escape hatch' }, w: 46, h: 46, states: closedOpen, desc: { fi: 'Pyöreä luukku tikkailla ja kiertolukolla.', en: 'Round hatch with a ladder and a rotary lock.' } },
+  wvalve: { family: 'water', code: 'VV', equipment: true, name: { fi: 'Vesiventtiili', en: 'Supply-water valve' }, w: 46, h: 32, states: closedOpen, desc: { fi: 'Siniraitainen käsipyöräventtiili vesijohdossa.', en: 'Blue-banded hand-wheel valve on the water supply.' } },
+  svalve: { family: 'sanitation', code: 'VJ', equipment: true, name: { fi: 'Viemäriventtiili', en: 'Sewer valve' }, w: 46, h: 32, states: closedOpen, desc: { fi: 'Ruskearaitainen sulkuläppä viemärissä.', en: 'Brown-banded flap valve on the sewer.' } },
+  linjakaappi: { family: 'panel', code: 'LK', equipment: true, inert: true, name: { fi: 'Linjakaappi', en: 'Line cabinet' }, w: 52, h: 34, states: [st('idle', 'Valmis', 'Idle')], desc: { fi: 'Seinäkaappi, jonka linjakortti avautuu napsauttamalla.', en: 'Wall cabinet; click it to open its line card.' } },
   phatch: { family: 'door', code: 'LU', equipment: true, name: { fi: 'Suojaluukku', en: 'Protective hatch' }, w: 46, h: 46, states: closedOpen, desc: { fi: 'Kiinnipultattava luukku käsipyörällä.', en: 'Bolted hatch with a hand wheel.' } },
   fanunit: { family: 'ventilation', code: 'IK', equipment: true, name: { fi: 'Ilmanvaihtokone', en: 'Ventilation unit' }, w: 70, h: 46, states: [st('off', 'Seis', 'Stopped'), st('low', 'Hidas', 'Low'), st('high', 'Nopea', 'High')], desc: { fi: 'Puhallin, moottori ja liitosprikat. Kolme käyntiasentoa.', en: 'Fan, motor and connection flanges. Three running positions.' } },
   filter: { family: 'filter', code: 'SU', equipment: true, name: { fi: 'Suodatinyksikkö', en: 'Filter unit' }, w: 40, h: 60, states: [st('idle', 'Sivussa', 'Off line'), st('inline', 'Linjassa', 'In line')], desc: { fi: 'Sylinterimäinen suodatinkotelo ja kytkentävipu.', en: 'Cylindrical filter housing with a changeover lever.' } },
@@ -66,6 +73,7 @@ export const CONTROL_KINDS: Record<ControlKind, KindSpec> = {
   boards: { family: 'storage', code: 'LA', name: { fi: 'Kaukalon laidat', en: 'Rink boards' }, w: 200, h: 24, extendable: true, states: [st('stacked', 'Pinossa', 'Stacked'), st('set', 'Kentällä', 'On court')], desc: { fi: 'Kentän laidat.', en: 'Rink boards.' } },
 };
 
+export const isInertKind = (k: ControlKind): boolean => CONTROL_KINDS[k].inert === true;
 export const isReadonlyKind = (k: ControlKind): boolean => CONTROL_KINDS[k].readonly === true;
 
 export const DECOR_KINDS: Record<DecorKind, { name: L10n; w: number; h: number; resizable?: boolean }> = {

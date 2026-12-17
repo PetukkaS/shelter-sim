@@ -49,6 +49,7 @@ export function reconcileRun(layout: Layout, r0: unknown, trustedFp: boolean): R
     requestedMode: modeOk(r.requestedMode) ? r.requestedMode : null,
     moves: Number.isFinite(r.moves) ? r.moves : 0,
     simMs: Number.isFinite(r.simMs) ? r.simMs : 0,
+    outage: r.outage === true,
     visited: trustedFp && isObj(r.visited) ? (r.visited as Run['visited']) : {},
     latched: trustedFp && isObj(r.latched) ? (r.latched as Run['latched']) : {},
     meters: trustedFp && isObj(r.meters) ? (r.meters as Run['meters']) : base.meters,
@@ -181,3 +182,8 @@ export const setLangStore = (l: 'fi' | 'en') => { set('lang', l); };
 export type ViewPref = 'kuva' | 'tunnukset' | 'piirustus';
 export function loadView(): ViewPref { const v = get('view'); return v === 'tunnukset' || v === 'piirustus' ? v : 'kuva'; }
 export function saveView(v: ViewPref): void { set('view', v); }
+
+/** Blackout darkness preference: 'full' or the gentler 'reduced' (never flashing either way). */
+export type DarkPref = 'full' | 'reduced';
+export function loadDark(): DarkPref { return get('dark') === 'reduced' ? 'reduced' : 'full'; }
+export function saveDark(v: DarkPref): void { set('dark', v); }

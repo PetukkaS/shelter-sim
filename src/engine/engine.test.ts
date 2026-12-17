@@ -3,7 +3,7 @@ import { apartment } from '../data/apartment';
 import { school } from '../data/school';
 import { BUNDLED } from '../data';
 import { PROOFS } from '../data/proofs';
-import { activate, cycleState, deriveStates, matchingModes, meterMoving, play, requestMode, restartRun, setState, shuffleChallenges, solvedAtStart, startRun, tick, transitionOf } from './engine';
+import { activate, cycleState, deriveStates, matchingModes, meterMoving, play, requestMode, restartRun, setState, shuffleChallenges, solvedAtStart, startRun, tick, transitionOf, powerState, setOutage } from './engine';
 import type { Action } from './types';
 
 const L = school;
@@ -109,12 +109,11 @@ describe('apartment: equipment with observable instruments', () => {
   const AP = apartment;
   it('instruments follow the equipment, never the other way round', () => {
     let r = startRun(AP);
-    expect(r.states.GA1).toBe('low');
-    expect(r.states.PA1).toBe('idle');
-    r = setState(AP, r, 'IK1', 'low'); expect(r.states.GA1).toBe('mid');
-    r = setState(AP, r, 'IK1', 'high'); expect(r.states.GA1).toBe('mid');
-    r = setState(AP, r, 'PE1', 'open'); r = setState(AP, r, 'VA1', 'open'); expect(r.states.GA1).toBe('high');
-    r = setState(AP, r, 'SK1', 'mains'); expect(r.states.PA1).toBe('a');
+    expect(r.states.GA1).toBe('mid'); // readiness: fan low
+    expect(r.states.PA1).toBe('a'); // mains
+    r = setState(AP, r, 'IK1', 'off'); expect(r.states.GA1).toBe('low');
+    r = setState(AP, r, 'IK1', 'high'); expect(r.states.GA1).toBe('high');
+    r = setState(AP, r, 'PE1', 'closed'); expect(r.states.GA1).toBe('mid');
     r = setState(AP, r, 'SK1', 'backup'); expect(r.states.PA1).toBe('idle');
     r = setState(AP, r, 'VG1', 'run'); expect(r.states.PA1).toBe('b');
   });
@@ -129,14 +128,35 @@ describe('apartment: equipment with observable instruments', () => {
     expect(d.GA1).toBe('high');
     expect(deriveStates(AP, d)).toEqual(d);
   });
-  it('challenge B is solvable in two different orders and needs the instruments to agree', () => {
-    const one = play(AP, startRun(AP, 'b'), PROOFS.kerrostalo.b);
-    expect(one.status).toBe('won');
-    const two = play(AP, startRun(AP, 'b'), [...sets({ KA1: 'open', PV2: 'off', VS1: 'open', SU1: 'inline', IK1: 'high', VG1: 'run', SK1: 'backup' }).reverse(), { t: 'request', m: 'b' }, { t: 'activate' }]);
-    expect(two.status).toBe('won');
-    // A damper left half open fails the matrix and the gauge condition.
-    const bad = play(AP, startRun(AP, 'b'), [...PROOFS.kerrostalo.b.slice(0, -2), S('PE1', 'half'), { t: 'request', m: 'b' }, { t: 'activate' }]);
-    expect(bad.status).toBe('playing');
+  it('the blackout challenge is solvable in two orders and needs both lines', () => {
+    const pf = PROOFS.kerrostalo.sahkokatko;
+    const sets2 = pf.filter((a) => a.t === 'set');
+    const rest = pf.filter((a) => a.t !== 'set');
+    expect(play(AP, startRun(AP, 'sahkokatko'), pf).status).toBe('won');
+    expect(play(AP, startRun(AP, 'sahkokatko'), [...sets2.reverse(), ...rest]).status).toBe('won');
+    // near miss: backup power never started
+    const miss = pf.filter((a) => !(a.t === 'set' && a.c === 'VG1'));
+    expect(play(AP, startRun(AP, 'sahkokatko'), miss).status).toBe('playing');
+  });
+  it('every apartment challenge has a winning path and each needed step matters', () => {
+    for (const c of AP.challenges) {
+      const pf = PROOFS.kerrostalo[c.id];
+      expect(play(AP, startRun(AP, c.id), pf).status, c.id).toBe('won');
+      const need = pf.filter((a) => a.t === 'set' && startRun(AP, c.id).states[a.c] !== a.s);
+      for (const drop of need) {
+        const miss = pf.filter((a) => a !== drop);
+        expect(play(AP, startRun(AP, c.id), miss).status, `${c.id} without ${drop.t === 'set' ? drop.c : ''}`).toBe('playing');
+      }
+    }
+  });
+  it('the blackout starts at the authored time and survives reconcile', () => {
+    let r = startRun(AP, 'sahkokatko');
+    expect(r.outage).toBeFalsy();
+    r = tick(AP, r, 9000); expect(r.outage).toBeFalsy();
+    r = tick(AP, r, 1500); expect(r.outage).toBe(true);
+    expect(powerState(AP, r)).toBe('outage');
+    r = setState(AP, r, 'VG1', 'run'); expect(powerState(AP, r)).toBe('partial');
+    expect(powerState(AP, setOutage(r, false))).toBe('normal');
   });
 });
 

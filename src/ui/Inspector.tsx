@@ -1,19 +1,20 @@
 import type { Control, Lang, Layout, Run } from '../engine/types';
-import { CONTROL_KINDS, FAMILIES, isReadonlyKind } from '../engine/kinds';
+import { CONTROL_KINDS, FAMILIES, isInertKind, isReadonlyKind } from '../engine/kinds';
 import { stateLabel } from '../engine/engine';
 import { ControlSymbol } from '../render/symbols';
 import { previewBox } from './Catalogue';
 import { tr } from '../i18n';
 
 interface Props {
-  layout: Layout; lang: Lang; run: Run; id: string; onClose: () => void; onSet: (cid: string, sid: string) => void;
+  layout: Layout; lang: Lang; run: Run; id: string; onClose: () => void; onSet: (cid: string, sid: string) => void; onCabinet?: (id: string) => void;
 }
 
 /** Details of one object. State buttons give a deliberate way to change it, which also serves touch input. */
-export function Inspector({ layout, lang, run, id, onClose, onSet }: Props) {
+export function Inspector({ layout, lang, run, id, onClose, onSet, onCabinet }: Props) {
   const c: Control | undefined = layout.controls.find((x) => x.id === id);
   if (!c) return null;
   const k = CONTROL_KINDS[c.kind];
+  const inert = isInertKind(c.kind);
   const ro = isReadonlyKind(c.kind);
   const cur = run.states[c.id];
   const pb = previewBox(c.kind);
@@ -34,7 +35,8 @@ export function Inspector({ layout, lang, run, id, onClose, onSet }: Props) {
         <button className="icon" onClick={onClose} aria-label={tr(lang, 'closeInspector')} title={tr(lang, 'closeInspector')}>×</button>
       </div>
       {c.note && <p className="insp-note">{c.note[lang]}</p>}
-      {!ro && (
+      {inert && <div className="insp-states"><button data-testid="open-card" onClick={() => onCabinet?.(c.id)}>{tr(lang, 'openCard')}</button></div>}
+      {!ro && !inert && (
         <div className="insp-states" role="group" aria-label={tr(lang, 'setState')}>
           {c.states.map((s) => (
             <button key={s.id} data-sid={s.id} className={s.id === cur ? 'on' : ''} aria-pressed={s.id === cur} onClick={() => onSet(c.id, s.id)}>{s.label[lang]}</button>

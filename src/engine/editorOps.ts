@@ -22,7 +22,7 @@ export const newLayoutId = () => `u-${Date.now().toString(36)}${Math.floor(Math.
 
 export function blankLayout(): Layout {
   return {
-    schema: 2, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
+    schema: 3, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
     world: { w: 1200, h: 800 }, rooms: [], walls: [], openings: [],
     decor: [{ id: 'indikaattori', kind: 'indicator', x: 600, y: 50, rot: 0 }],
     groups: [{ id: 'ryhma1', name: { fi: 'Ryhmä 1', en: 'Group 1' } }], controls: [], modes: [], challenges: [],

@@ -128,9 +128,46 @@ const Toilet = ({ si }: SymProps) => (
   </g>
 );
 
+/* Distinct technical symbols for the door types, valves and cabinet (original, not a standard). */
+const GDoor = ({ si }: SymProps) => (
+  <g>
+    <rect {...k} x={-35} y={-5} width={6} height={10} fill={W} /><rect {...k} x={29} y={-5} width={6} height={10} fill={W} />
+    {si ? <g><path d="M-30 0V-60" {...f} strokeWidth={1.8} /><path d="M-27 0V-60" {...f} strokeWidth={0.8} /><path d="M30 0A60 60 0 0 0 -30 -60" {...f} strokeDasharray="3 3" /></g>
+      : <g><path d="M-30 -2H30M-30 2H30" {...k} strokeWidth={1.1} /><path d="M-30 0H30" {...f} strokeDasharray="1.5 2.5" /><path d="M-14 -2L-8 -9M14 -2L20 -9" {...k} /></g>}
+    <circle cx={-30} cy={0} r={2.2} fill={INK} />
+  </g>
+);
+const Esc = ({ si }: SymProps) => (
+  <g>
+    <circle {...k} r={16} fill={W} />
+    {si ? <g><path d="M-6 -12V12M6 -12V12" {...f} />{[-7, 0, 7].map((y) => <path key={y} d={`M-6 ${y}H6`} {...f} />)}</g>
+      : <g><circle {...f} r={11} /><path d="M-11 0H11M0 -11V11" {...f} /></g>}
+    <path d="M-6 21H6M2 18L6 21L2 24" {...f} />
+  </g>
+);
+const BandV = ({ si, mark }: { si: number; mark: string }) => (
+  <g>
+    <path d="M-23 0H23" {...k} />
+    <path d="M-10 -9L10 9V-9L-10 9Z" {...k} fill={si ? W : INK} />
+    <circle cx={0} cy={-15} r={6} {...f} fill={W} />
+    <text y={-12.2} textAnchor="middle" fontFamily="ui-monospace,monospace" fontSize={8} fontWeight={700} fill={INK}>{mark}</text>
+    {si ? <path d="M-19 -4L-16 0L-19 4M16 -4L19 0L16 4" {...f} /> : null}
+  </g>
+);
+const WValve = ({ si }: SymProps) => <BandV si={si} mark="V" />;
+const SValve = ({ si }: SymProps) => <g><BandV si={si} mark="J" /><path d="M-23 7H23" {...f} strokeDasharray="5 2" /></g>;
+const LinjaKaappi = () => (
+  <g>
+    <rect {...k} x={-24} y={-15} width={48} height={30} fill={W} />
+    {[-7, 0, 7].map((y, i) => <g key={y}><circle cx={-16} cy={y} r={2} {...f} fill={i === 1 ? INK : W} /><path d={`M-10 ${y}H${14 - i * 4}`} {...f} /></g>)}
+    <path d="M-24 -15H24" {...k} strokeWidth={2.6} />
+  </g>
+);
+
 const LINE: Record<ControlKind, (p: SymProps) => ReactElement> = {
   lamp: Lamp, desklamp: Small, reading: Small, switch: Switch, divider: Divider, sign: Sign, selector: Selector, cupboard: Cupboard, bin: Bin, chairs: Chairs,
   hatch: Hatch, door: Door, vent: Vent, boards: Boards,
+  gdoor: GDoor, pesc: Esc, wvalve: WValve, svalve: SValve, linjakaappi: LinjaKaappi,
   pdoor: PDoor, phatch: PHatch, fanunit: FanUnit, filter: Filter, valve: Valve, damper: Damper, gauge: Gauge, panel: Panel, elcab: ElCab, generator: Generator, watertank: WaterTank, toilet: Toilet,
 };
 export function LineSymbol(p: SymProps & { kind: ControlKind }) { const C = LINE[p.kind]; return <C {...p} />; }

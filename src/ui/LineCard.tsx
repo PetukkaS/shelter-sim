@@ -11,10 +11,12 @@ import { AMBER, INK, TEAL } from '../render/palette';
 interface MapProps {
   layout: Layout; lang: Lang; run: Run; refCol: string | null; hover: string | null; setHover: (id: string | null) => void;
   cam?: Cam; size?: { w: number; h: number }; onPick: (id: string | null, x: number, y: number) => void; compact?: boolean;
+  /** Objects of the open line: others are drawn faint. */
+  members?: Set<string>; selected?: string | null;
 }
 
 /** Locator map derived from the same geometry as the drawing. */
-export function LocatorMap({ layout, lang, run, refCol, hover, setHover, cam, size, onPick, compact }: MapProps) {
+export function LocatorMap({ layout, lang, run, refCol, hover, setHover, cam, size, onPick, compact, members, selected }: MapProps) {
   const mode = layout.modes.find((m) => m.id === refCol);
   const { w, h } = layout.world;
   const r = Math.max(7, Math.min(w, h) / (compact ? 34 : 38));
@@ -41,10 +43,11 @@ export function LocatorMap({ layout, lang, run, refCol, hover, setHover, cam, si
         const req = mode?.requires[c.id];
         const cur = run.states[c.id];
         const state = !mode ? 'n' : req === undefined ? 'd' : req === cur ? 'ok' : 'bad';
-        const hv = hover === c.id;
+        const hv = hover === c.id || selected === c.id;
+        const faint = members && !members.has(c.id) && !hv;
         const b = controlBox(c);
         return (
-          <g key={c.id} className="mapdot" data-cid={c.id}
+          <g key={c.id} className="mapdot" data-cid={c.id} opacity={faint ? 0.3 : 1}
             onPointerEnter={() => setHover(c.id)} onPointerLeave={() => setHover(null)}
             onClick={(e) => { e.stopPropagation(); onPick(c.id, c.x, c.y); }}>
             <circle cx={c.x} cy={c.y} r={(hv ? 1.7 : 1) * r + 4} fill="transparent" />

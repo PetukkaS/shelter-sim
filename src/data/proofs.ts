@@ -6,9 +6,10 @@ const sets = (o: Record<string, string>): Action[] => Object.entries(o).map(([c,
 
 export const PROOFS: Record<string, Record<string, Action[]>> = {
   kerrostalo: {
-    a: [...sets({ LU1: 'closed', KU1: 'closed', IK1: 'low', PE1: 'open', VA1: 'open', SK1: 'mains', PV1: 'on', PV2: 'on' }), { t: 'request', m: 'a' }, { t: 'activate' }],
-    b: [...sets({ SK1: 'backup', VG1: 'run', IK1: 'high', SU1: 'inline', VS1: 'open', PV2: 'off', KA1: 'open' }), { t: 'request', m: 'b' }, { t: 'activate' }],
-    c: [...sets({ KU1: 'open', LU1: 'open', VG1: 'off', SK1: 'off', IK1: 'off', SU1: 'idle', VA1: 'closed', PE1: 'closed', VS1: 'closed', PV1: 'off', KA1: 'closed' }), { t: 'request', m: 'c' }, { t: 'activate' }],
+    sulku: [...sets({ IK1: 'off', PE1: 'closed', PE2: 'closed', VA1: 'closed', VV1: 'closed', VJ1: 'closed' }), { t: 'request', m: 'sulku' }, { t: 'activate' }],
+    suodatus: [...sets({ IK1: 'high', PE1: 'open', PE2: 'half', SU1: 'inline', VA1: 'open' }), { t: 'request', m: 'suodatus' }, { t: 'activate' }],
+    sahkokatko: [...sets({ SK1: 'backup', VG1: 'run', SU1: 'inline', PE2: 'half', VV1: 'closed', VJ1: 'closed' }), { t: 'wait', ms: 11000 }, { t: 'request', m: 'suodatus' }, { t: 'activate' }],
+    valmius: [...sets({ IK1: 'low', PE2: 'open', SU1: 'idle', VV1: 'open', VJ1: 'open' }), { t: 'request', m: 'valmius' }, { t: 'activate' }],
   },
   koulu: {
     yo: [...sets({ LA: 'off', LB: 'off', LR: 'off', LU: 'off', TA: 'stacked', TB: 'stacked', TR: 'stacked', OA: 'closed', OB: 'closed', OR: 'closed', IA: 'off', IR: 'off', JA: 'extended', KV: 'closed', KS: 'night' }), S('VS', 'break'), S('VS', 'rest'), { t: 'request', m: 'yo' }, { t: 'wait', ms: 4000 }, { t: 'activate' }],

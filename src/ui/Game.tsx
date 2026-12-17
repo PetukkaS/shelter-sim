@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Lang, Layout, Run } from '../engine/types';
-import { STEP_MS, activate, cycleState, meterMoving, requestMode, restartRun, setState, shuffleChallenges, startRun, tick } from '../engine/engine';
+import { STEP_MS, activate, cycleState, powerState, requestMode, restartRun, setOutage, setState, shuffleChallenges, startRun, tick, timeMoving } from '../engine/engine';
 import { Scene } from '../render/Scene';
 import { useCamera } from '../render/useCamera';
 import { contentBounds } from '../render/bounds';
-import { listUser, loadSave, loadView, saveView, writeSave } from '../storage';
-import type { SaveBlob, ViewPref } from '../storage';
+import { listUser, loadDark, loadSave, loadView, saveDark, saveView, writeSave } from '../storage';
+import type { DarkPref, SaveBlob, ViewPref } from '../storage';
 import { Inspector } from './Inspector';
 import { Legend } from './Legend';
 import { LineCard, LocatorMap } from './LineCard';
+import { LineCards } from './Lines';
 import { Hud } from './Hud';
 import { tr } from '../i18n';
 
@@ -42,6 +43,10 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setViewState] = useState<ViewPref>(() => loadView());
   const [legend, setLegend] = useState(false);
+  const [dark, setDarkState] = useState<DarkPref>(() => loadDark());
+  const setDark = (d: DarkPref) => { setDarkState(d); saveDark(d); };
+  const [lineId, setLineId] = useState<string | null>(layout.lines?.[0]?.id ?? null);
+  const [sheetH, setSheetH] = useState<number | null>(null);
   const setView = (v: ViewPref) => { setViewState(v); saveView(v); };
   const reduced = useMemo(() => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches, []);
   const manual = useMemo(() => new URLSearchParams(location.search).has('manualClock'), []);
@@ -60,24 +65,28 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   }, [effMode, ch, order, idx, layout]);
 
   const run: Run = effMode === 'challenge' && ch ? ch : free;
+  const power = powerState(layout, run);
+  const hasPower = !!layout.lights?.length;
   const update = useCallback((fn: (r: Run) => Run) => {
     if (effMode === 'challenge') setCh((r) => (r ? fn(r) : r)); else setFree((r) => fn(r));
   }, [effMode]);
 
   // Fixed-step clock. Idle frames cost nothing: no state update unless the meter would actually move.
   const chRef = useRef(ch); chRef.current = ch;
-  const hasMeter = effMode === 'challenge' && !!ch && !!layout.challenges.find((c) => c.id === ch.challengeId)?.meter;
+  const hasMeter = effMode === 'challenge' && !!ch && !!layout.challenges.find((c) => c.id === ch.challengeId && (c.meter || c.blackoutAt !== undefined));
+  const [clockPaused, setClockPaused] = useState(false);
+  const pausedRef = useRef(false); pausedRef.current = clockPaused;
   useEffect(() => {
     if (!hasMeter || manual) return;
     let raf = 0; let last = performance.now(); let pend = 0;
     const loop = (t: number) => {
       const dt = Math.min(250, t - last); last = t;
-      if (!document.hidden) {
+      if (!document.hidden && !pausedRef.current) {
         pend += dt;
         if (pend >= STEP_MS) {
           const n = pend - (pend % STEP_MS); pend -= n;
           const cur = chRef.current;
-          if (cur && meterMoving(layout, cur)) setCh((r) => (r ? tick(layout, r, n) : r));
+          if (cur && timeMoving(layout, cur)) setCh((r) => (r ? tick(layout, r, n) : r));
         }
       }
       raf = requestAnimationFrame(loop);
@@ -132,6 +141,18 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   const onPick = (cid: string, sid: string) => update((r) => setState(layout, r, cid, sid));
   const focusOn = (id: string | null, x: number, y: number) => { cam.centerOn(x, y, id ? 1.6 : undefined); if (id) { setHover(id); setSelected(id); } };
 
+  const onCabinet = (id: string) => {
+    const ln = layout.lines?.find((l) => l.cabinet === id);
+    setSelected(id); if (ln) setLineId(ln.id); setCardOpen(true);
+  };
+  const dragSheet = (e: React.PointerEvent) => {
+    const el = (e.currentTarget as HTMLElement).closest('.workspace') as HTMLElement | null;
+    if (!el) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => { const r = el.getBoundingClientRect(); setSheetH(Math.round(Math.min(80, Math.max(18, ((r.bottom - ev.clientY) / r.height) * 100)))); };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  };
   const highlight = useMemo(() => new Set<string>(), []);
   useEffect(() => { setSelected(null); }, [layout]);
   const total = order.length;
@@ -143,7 +164,7 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
         <Scene layout={layout} run={run} lang={lang} cam={cam.cam} size={cam.size} fitZ={cam.fitZ}
           hover={hover} setHover={setHover} onControl={onToggle} onPick={onPick}
           open={openSel} setOpen={setOpenSel} dragged={cam.dragged} highlight={highlight}
-          view={view} selected={selected} onSelect={setSelected} />
+          view={view} selected={selected} onSelect={setSelected} onCabinet={onCabinet} power={power} dark={dark} />
         {banner}
         <div className="viewsw" data-ui="1" role="group" aria-label={tr(lang, 'views')}>
           {(['kuva', 'tunnukset', 'piirustus'] as const).map((v) => (
@@ -153,14 +174,29 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
           ))}
           <button data-testid="legend-btn" className={legend ? 'on' : ''} aria-pressed={legend} onClick={() => setLegend(!legend)}>{tr(lang, 'legend')}</button>
         </div>
+        {hasPower && (
+          <div className="powerbox" data-ui="1" data-testid="powerbox">
+            {effMode === 'free' && (
+              <button className={power !== 'normal' ? 'on' : ''} aria-pressed={power !== 'normal'} data-testid="outage-btn" onClick={() => update((r) => setOutage(r, !r.outage))}>{tr(lang, 'blackout')}</button>
+            )}
+            {power !== 'normal' && (
+              <div className="pnote" role="status" data-testid="outage-note">
+                <b>{power === 'partial' ? tr(lang, 'partialPower') : tr(lang, 'outage')}</b>
+                <span>{power === 'partial' ? tr(lang, 'partialNote') : tr(lang, 'outageNote')}</span>
+                <button onClick={() => setDark(dark === 'full' ? 'reduced' : 'full')} aria-pressed={dark === 'reduced'}>{tr(lang, 'reducedDark')}</button>
+                {effMode === 'challenge' && <button onClick={() => setClockPaused(!clockPaused)} aria-pressed={clockPaused}>{clockPaused ? tr(lang, 'resume') : tr(lang, 'pause')}</button>}
+              </div>
+            )}
+          </div>
+        )}
         {legend && <Legend layout={layout} lang={lang} onClose={() => setLegend(false)} />}
-        {selected && <Inspector layout={layout} lang={lang} run={run} id={selected} onClose={() => setSelected(null)} onSet={onPick} />}
+        {selected && <Inspector layout={layout} lang={lang} run={run} id={selected} onClose={() => setSelected(null)} onSet={onPick} onCabinet={onCabinet} />}
         <div className="zoombox" data-ui="1">
           <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1.3)} aria-label={tr(lang, 'zoomIn')} title={tr(lang, 'zoomIn')}>+</button>
           <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1 / 1.3)} aria-label={tr(lang, 'zoomOut')} title={tr(lang, 'zoomOut')}>−</button>
           <button onClick={cam.fit} aria-label={tr(lang, 'fit')} title={`${tr(lang, 'fit')} (0)`}>⌂</button>
           {layout.overview && <button className={overview ? 'on' : ''} onClick={() => setOverview(!overview)} aria-pressed={overview} title={tr(lang, 'overview')}>▦</button>}
-          {!cardOpen && <button onClick={() => setCardOpen(true)} aria-label={tr(lang, 'expand')} title={tr(lang, 'expand')}>☰</button>}
+          {!cardOpen && <button data-testid="card-btn" onClick={() => setCardOpen(true)} aria-label={tr(lang, 'expand')} title={tr(lang, 'expand')}>☰</button>}
         </div>
         {layout.overview && overview && (
           <div className="overview" data-ui="1">
@@ -177,8 +213,16 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
           onReset={() => { setFree(startRun(layout)); setOpenSel(null); }}
           index={idx} total={total} seed={seed} />
       </div>
-      <LineCard layout={layout} lang={lang} run={run} refCol={refCol} setRefCol={setRefCol} hover={hover} setHover={setHover}
-        open={cardOpen} setOpen={setCardOpen} cam={cam.cam} size={cam.size} onPick={focusOn} />
+      {layout.lines?.length ? (cardOpen && (
+        <aside className="card sheet" data-ui="1" data-scroll="1" aria-label={tr(lang, 'card')} style={sheetH ? ({ '--sheet': `${sheetH}%` } as React.CSSProperties) : undefined}>
+          <div className="sheet-handle" role="separator" aria-orientation="horizontal" aria-label={tr(lang, 'resize')} onPointerDown={dragSheet} />
+          <LineCards layout={layout} lang={lang} run={run} refCol={refCol} setRefCol={setRefCol} lineId={lineId} setLineId={setLineId}
+            selected={selected} onSelect={(id) => setSelected(id)} hover={hover} setHover={setHover} setOpen={setCardOpen} cam={cam.cam} size={cam.size} onFocus={focusOn} />
+        </aside>
+      )) : (
+        <LineCard layout={layout} lang={lang} run={run} refCol={refCol} setRefCol={setRefCol} hover={hover} setHover={setHover}
+          open={cardOpen} setOpen={setCardOpen} cam={cam.cam} size={cam.size} onPick={focusOn} />
+      )}
     </div>
   );
 }

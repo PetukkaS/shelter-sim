@@ -321,7 +321,7 @@ await check('layouts without challenges are free-only at every entry point', asy
   await p.click('text=Suojat'); await p.locator('.menu .mmain', { hasText: 'Vain vapaa peli' }).click();
   await p.waitForSelector('g.ctl[data-cid=K1]');
   assert.ok(await p.locator('nav button.seg', { hasText: 'Haaste' }).isDisabled(), 'challenge tab disabled');
-  assert.equal(await p.locator('.seg.on').first().innerText(), 'Vapaa peli');
+  assert.equal(await p.locator('.seg.on').first().innerText(), 'Vapaa');
   assert.equal(await stateOf(p, 'K1'), 'on', 'free state restored');
   await ctl(p, 'K1').click();
   assert.equal(await stateOf(p, 'K1'), 'off', 'free controls respond');

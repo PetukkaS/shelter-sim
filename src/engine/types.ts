@@ -7,7 +7,7 @@ export type Family =
   | 'door' | 'ventilation' | 'filter' | 'valve' | 'panel' | 'gauge' | 'electrical' | 'power' | 'water' | 'sanitation' | 'storage' | 'lighting';
 
 export type ControlKind =
-  | 'pdoor' | 'phatch' | 'fanunit' | 'filter' | 'valve' | 'damper' | 'gauge' | 'panel' | 'elcab' | 'generator' | 'watertank' | 'toilet'
+  | 'pdoor' | 'gdoor' | 'pesc' | 'wvalve' | 'svalve' | 'linjakaappi' | 'phatch' | 'fanunit' | 'filter' | 'valve' | 'damper' | 'gauge' | 'panel' | 'elcab' | 'generator' | 'watertank' | 'toilet'
   | 'lamp' | 'desklamp' | 'reading' | 'switch' | 'divider' | 'sign' | 'selector'
   | 'cupboard' | 'bin' | 'chairs' | 'hatch' | 'door' | 'vent' | 'boards';
 
@@ -93,16 +93,34 @@ export interface Challenge {
   milestones?: Milestone[];
   meter?: MeterDef;
   hint?: L10n;
+  /** Seconds of scenario time after which mains power is lost (one deterministic interruption). */
+  blackoutAt?: number;
 }
 
+/** One numbered line of a linjakaappi: an ordered set of existing objects with printed tags and a schematic. */
+export interface Line {
+  id: string; name: L10n;
+  /** Id of the linjakaappi object that opens this card. */
+  cabinet: string;
+  /** Ordered members. `tag` is the printed number shared by scene, drawing and matrix. */
+  members: { c: string; tag: string }[];
+  /** Optional schematic positions (0..100 box). Missing members get an automatic position. */
+  pos?: Record<string, { x: number; y: number }>;
+}
+/** Emergency or backup light. Illustrative: it only shapes the blackout view. */
+export interface Light { id: string; x: number; y: number; r: number; backup?: boolean }
+/** Power scenario data. The generator object decides whether backup lights are available. */
+export interface PowerDef { generator: string }
+
 export interface Layout {
-  schema: 2;
+  schema: 2 | 3;
   id: string; name: L10n; fictional: boolean; bundled?: boolean;
   blurb?: L10n;
   world: { w: number; h: number };
   rock?: boolean; overview?: boolean;
   rooms: Room[]; walls: Wall[]; openings: Opening[]; decor: Decor[];
   groups: Group[]; controls: Control[]; modes: Mode[]; challenges: Challenge[];
+  lines?: Line[]; lights?: Light[]; power?: PowerDef;
 }
 
 export interface Run {
@@ -114,6 +132,8 @@ export interface Run {
   latched: Record<string, boolean>;
   meters: Record<string, number>;
   acc: number; simMs: number; moves: number;
+  /** Mains power lost. Separate from shelter modes. */
+  outage?: boolean;
   status: 'playing' | 'won';
   broken: boolean;
   /** Last control changed, with a counter so the UI can pulse it. */
