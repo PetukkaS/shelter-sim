@@ -15,6 +15,7 @@ import type { Cam } from './useCamera';
 import { contentBounds } from './bounds';
 import { controlBox } from '../engine/geometry';
 import { NetLayer, OpenPorts } from './NetLayer';
+import { pieces } from '../engine/walls';
 import type { NetHighlight } from './NetLayer';
 import { analyse, networkOfControl, networkOf as networkOfEdge } from '../engine/network';
 import { powerAvailable } from '../engine/physics';
@@ -104,6 +105,7 @@ const WorldArt = memo(function WorldArt({ layout, lang, labelK, view }: { layout
   const rock = useMemo(() => (layout.rock && layout.rooms.length ? rockGeom(layout) : null), [layout]);
   const w = layout.world.w, h = layout.world.h;
   const tb = useMemo(() => contentBounds(layout), [layout]);
+  const wp = useMemo(() => pieces(layout), [layout.rooms, layout.walls, layout.openings, layout.cuts]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <g>
       <rect x={0} y={0} width={w} height={h} fill={draw ? DRAW_BG : PAPER} />
@@ -142,20 +144,22 @@ const WorldArt = memo(function WorldArt({ layout, lang, labelK, view }: { layout
         return <g key={d.id} transform={`translate(${d.x} ${d.y}) rotate(${d.rot})`}>{draw ? <DecorLine kind={d.kind} w={d.w ?? k.w} h={d.h ?? k.h} /> : <DecorSymbol kind={d.kind} w={d.w ?? k.w} h={d.h ?? k.h} />}</g>;
       })}
       <g filter={draw ? undefined : 'url(#wobble)'}>
-        {layout.rooms.map((r) => <rect key={'a' + r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke={INK} strokeWidth={T + 1.6} strokeLinejoin="miter" />)}
-        {layout.walls.map((s) => <line key={'b' + s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={INK} strokeWidth={T + 1.6} strokeLinecap="square" />)}
-        {layout.rooms.map((r) => <rect key={'c' + r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke={draw ? INK : WALL_FILL} strokeWidth={T - 1.6} />)}
-        {layout.walls.map((s) => <line key={'d' + s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={draw ? INK : WALL_FILL} strokeWidth={T - 1.6} strokeLinecap="square" />)}
-        {!draw && layout.rooms.map((r) => <rect key={'e' + r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke="url(#hatch)" strokeWidth={T - 1.6} />)}
-        {!draw && layout.walls.map((s) => <line key={'f' + s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke="url(#hatch)" strokeWidth={T - 1.6} strokeLinecap="square" />)}
+        {/* One stroke per wall piece. Coincident room edges are a single wall; removed shared walls and openings are real gaps, nothing is painted over. */}
+        {wp.map((q, i) => {
+          const e = (T + 1.6) / 2;
+          const x1 = q.dir === 'h' ? q.a - (q.extA ? e : 0) : q.c, x2 = q.dir === 'h' ? q.b + (q.extB ? e : 0) : q.c;
+          const y1 = q.dir === 'h' ? q.c : q.a - (q.extA ? e : 0), y2 = q.dir === 'h' ? q.c : q.b + (q.extB ? e : 0);
+          return <line key={'a' + i} data-wall={`${q.dir}${q.c}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke={INK} strokeWidth={T + 1.6} strokeLinecap="butt" />;
+        })}
+        {wp.map((q, i) => {
+          const e = (T + 1.6) / 2 - 0.8;
+          const x1 = q.dir === 'h' ? q.a - (q.extA ? e : 0) : q.c, x2 = q.dir === 'h' ? q.b + (q.extB ? e : 0) : q.c;
+          const y1 = q.dir === 'h' ? q.c : q.a - (q.extA ? e : 0), y2 = q.dir === 'h' ? q.c : q.b + (q.extB ? e : 0);
+          return <g key={'c' + i}><line x1={x1} y1={y1} x2={x2} y2={y2} stroke={draw ? INK : WALL_FILL} strokeWidth={T - 1.6} strokeLinecap="butt" />{!draw && <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="url(#hatch)" strokeWidth={T - 1.6} strokeLinecap="butt" />}</g>;
+        })}
         {layout.openings.map((o) => {
           const hz = o.dir === 'h';
-          return (
-            <g key={o.id}>
-              <rect x={hz ? o.x : o.x - (T + 2) / 2} y={hz ? o.y - (T + 2) / 2 : o.y} width={hz ? o.len : T + 2} height={hz ? T + 2 : o.len} fill={draw ? '#FFFDF5' : FLOOR.concrete} />
-              <path d={hz ? `M${o.x} ${o.y - 6}V${o.y + 6}M${o.x + o.len} ${o.y - 6}V${o.y + 6}` : `M${o.x - 6} ${o.y}H${o.x + 6}M${o.x - 6} ${o.y + o.len}H${o.x + 6}`} stroke={INK} strokeWidth={1.8} />
-            </g>
-          );
+          return <path key={o.id} d={hz ? `M${o.x} ${o.y - 6}V${o.y + 6}M${o.x + o.len} ${o.y - 6}V${o.y + 6}` : `M${o.x - 6} ${o.y}H${o.x + 6}M${o.x - 6} ${o.y + o.len}H${o.x + 6}`} stroke={INK} strokeWidth={1.8} />;
         })}
       </g>
       <g transform={`translate(${tb.x + tb.w - 190} ${tb.y + tb.h - 34})`} style={{ pointerEvents: 'none' }} opacity={0.85}>

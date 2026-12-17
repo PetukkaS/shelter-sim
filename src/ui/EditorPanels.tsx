@@ -14,11 +14,12 @@ import { isDoorLike } from '../engine/physics';
 import { DEFAULT_PARAMS, PARAM_RANGE, PROVENANCE, hasClosure, hasRelief, isDevice, paramIssues, paramsOf } from '../engine/devices';
 import { envRoleOf, setEnvRole } from '../engine/editorOps';
 import type { DeviceParams } from '../engine/types';
+import { removeShared, restoreShared, sharedBoundaries, sharedCut } from '../engine/walls';
 import { dissolveJunction, mediumName, removeEdge, removeJunction } from '../engine/netOps';
 import { edgeFault } from '../engine/network';
 import type { Endpoint } from '../engine/types';
 
-export type SelType = 'room' | 'control' | 'decor' | 'wall' | 'opening' | 'edge' | 'junction';
+export type SelType = 'room' | 'control' | 'decor' | 'wall' | 'opening' | 'edge' | 'junction' | 'boundary';
 export interface Sel { type: SelType; id: string }
 export type Tab = 'props' | 'groups' | 'lines' | 'modes' | 'challenges' | 'check';
 
@@ -237,6 +238,21 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
         {idField((to) => ({ ...draft, walls: draft.walls.map((x) => (x.id === w.id ? { ...x, id: to } : x)) }))}
         <p className="muted">{Math.round(Math.hypot(w.x2 - w.x1, w.y2 - w.y1))} {t('yksikköä', 'units')}</p>
         <div className="btnrow"><button className="t danger" onClick={() => { commit({ ...draft, walls: draft.walls.filter((x) => x.id !== w.id) }); setSel(null); }}>{t('Poista', 'Delete')}</button></div>
+      </div>
+    );
+  }
+  if (sel.type === 'boundary') {
+    const s = sharedBoundaries(draft).find((x) => x.key === sel.id); if (!s) return null;
+    const cut = sharedCut(draft, s.key);
+    const nameOf = (id: string) => draft.rooms.find((r) => r.id === id)?.name[lang] ?? id;
+    return (
+      <div className="form" data-testid="boundary-panel"><h3>{t('Jaettu väliseinä', 'Shared wall')}</h3>
+        <p className="muted">{nameOf(s.rooms[0])} | {nameOf(s.rooms[1])} · {Math.round(s.b - s.a)} {t('yksikköä', 'units')}</p>
+        <p className="muted">{cut ? t('Seinä on poistettu tältä väliltä. Huoneet, nimet ja pinta-alat säilyvät.', 'The wall is removed here. Both rooms, names and areas stay.') : t('Kahden huoneen yhteinen seinä on yksi muokattava raja.', 'The wall shared by two rooms is one editable boundary.')}</p>
+        <div className="btnrow">
+          {!cut && <button className="t danger" data-testid="remove-shared" onClick={() => { commit(removeShared(draft, s.key, `leikkaus${(draft.cuts ?? []).reduce((m, c) => Math.max(m, Number(c.id.replace(/\D/g, '')) || 0), 0) + 1}`)); }}>{t('Poista väliseinä', 'Remove shared wall')}</button>}
+          {cut && <button className="t" data-testid="restore-shared" onClick={() => commit(restoreShared(draft, s.key))}>{t('Palauta väliseinä', 'Restore wall')}</button>}
+        </div>
       </div>
     );
   }

@@ -99,7 +99,8 @@ export function renameControl(l: Layout, from: string, to: string): Layout {
 
 /** Removes the control and the mechanical references to it. Predicate references stay and get flagged by validation. */
 export function deleteControl(l0: Layout, id: string): Layout {
-  const l = detachControl(l0, id);
+  const l1 = detachControl(l0, id);
+  const l = { ...l1, openings: l1.openings.filter((o) => o.owner !== id) };
   const drop = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id));
   return {
     ...l, controls: l.controls.filter((c) => c.id !== id).map((c) => (c.observe
