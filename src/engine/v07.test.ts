@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apartment } from '../data/apartment';
+import { apartment } from '../data/legacy/apartment';
 import { school } from '../data/legacy/school';
 import { exportJson, importJson } from './io';
 import type { Layout } from './types';
@@ -11,12 +11,12 @@ import { CONTROL_KINDS, FAMILIES, isReadonlyKind } from './kinds';
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
 describe('v0.7 file format', () => {
-  it('a version 1 file (schema 1, no equipment fields) still imports and comes out as schema 4', () => {
+  it('a version 1 file (schema 1, no equipment fields) still imports and comes out as schema 5', () => {
     const o = JSON.parse(exportJson(school));
     o.version = 1; o.layout.schema = 1;
     const r = importJson(JSON.stringify(o));
     expect(r.ok).toBe(true);
-    if (r.ok) { expect(r.layout.schema).toBe(4); expect(r.layout.controls.length).toBe(school.controls.length); }
+    if (r.ok) { expect(r.layout.schema).toBe(5); expect(r.layout.controls.length).toBe(school.controls.length); }
   });
   it('equipment, observation rules and flip survive a round trip', () => {
     const l = clone(apartment); l.controls[0].flip = true;
@@ -71,7 +71,7 @@ describe('v0.7 catalogue and terminology', () => {
     for (const [k, s] of Object.entries(CONTROL_KINDS)) {
       expect(FAMILIES[s.family], k).toBeTruthy();
       expect(s.code.length, k).toBeGreaterThan(0);
-      expect(s.states.length, k).toBeGreaterThanOrEqual(s.inert ? 1 : 2);
+      expect(s.states.length, k).toBeGreaterThanOrEqual(s.inert || s.fixed ? 1 : 2);
     }
   });
   it('instruments are read only; other equipment is not', () => {

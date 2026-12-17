@@ -1,8 +1,13 @@
 import { startRun, evalPred, goalPred, solvedAtStart, withDerived } from './engine';
-import { isInertKind, isReadonlyKind } from './kinds';
+import { isFixedKind, isInertKind, isReadonlyKind } from './kinds';
 import { LIMITS, ID_RE, textOk } from './limits';
 import { bodyRect } from './geometry';
 import { isDoorLike } from './physics';
+import { edgeFault } from './network';
+import { isFreeEnd, isPortEnd } from './netgeo';
+import { edgeAtPort } from './netOps';
+import { CONTROL_KINDS } from './kinds';
+import { isDevice, paramIssues, paramsOf } from './devices';
 import type { Challenge, Layout, L10n, Pred } from './types';
 
 /** 'unverified' means the checker gave up (search budget) and could not decide. It never blocks playing. */
@@ -122,7 +127,7 @@ export function validateLayout(l: Layout): Issue[] {
   if (!l.controls.length) out.push(W('', 'Lisää esineitä, joita pelaaja voi ohjata.', 'Add objects the player can operate.'));
   for (const c of l.controls) {
     if (!c.states.some((s) => s.id === c.initial)) out.push(E(c.id, `Aloitustila "${c.initial}" ei ole kohteen tilojen joukossa.`, `Initial state "${c.initial}" is not one of the states.`));
-    if (!groupIds.has(c.group)) out.push(E(c.id, `Ryhmää "${c.group}" ei ole.`, `Group "${c.group}" does not exist.`));
+    if (c.group !== undefined && !groupIds.has(c.group)) out.push(E(c.id, `Ryhmää "${c.group}" ei ole.`, `Group "${c.group}" does not exist.`));
     if (new Set(c.states.map((s) => s.id)).size !== c.states.length) out.push(E(c.id, 'Tilojen tunnisteet toistuvat.', 'State IDs repeat.'));
     if (isReadonlyKind(c.kind)) {
       if (!c.observe) out.push(W(c.id, 'Vain lukemana toimivalla kohteella ei ole havaintosääntöjä.', 'Read-only object has no observation rules.'));
@@ -178,7 +183,7 @@ export function validateLayout(l: Layout): Issue[] {
     }
     for (const k of Object.keys(ln.pos ?? {})) if (!mem.has(k)) out.push(E(t, `Piirroksen sijainti viittaa ei-jäseneen ${k}.`, `Schematic position refers to non-member ${k}.`));
   }
-  for (const c of l.controls) if (isInertKind(c.kind) && !(l.lines ?? []).some((ln) => ln.cabinet === c.id)) out.push(W(c.id, 'Linjakaapilla ei ole linjakorttia.', 'Line cabinet has no line card.'));
+  for (const c of l.controls) if (!l.net && isInertKind(c.kind) && !(l.lines ?? []).some((ln) => ln.cabinet === c.id)) out.push(W(c.id, 'Linjakaapilla ei ole linjakorttia.', 'Line cabinet has no line card.'));
   const lightIds = new Set<string>();
   for (const li of l.lights ?? []) { if (lightIds.has(li.id)) out.push(E(`light:${li.id}`, `Valon tunniste "${li.id}" on kahdesti.`, `Light ID "${li.id}" is duplicated.`)); lightIds.add(li.id); }
   if (l.power && !l.controls.some((c) => c.id === l.power!.generator)) out.push(E('', `Sähkön varavoimakonetta "${l.power.generator}" ei ole.`, `Power generator "${l.power.generator}" does not exist.`));
@@ -188,7 +193,7 @@ export function validateLayout(l: Layout): Issue[] {
   if (lines.length) {
     const inLine = new Set(lines.flatMap((ln) => ln.members.map((m) => m.c)));
     for (const c of l.controls) {
-      if (isInertKind(c.kind) || isReadonlyKind(c.kind) || inLine.has(c.id)) continue;
+      if (isInertKind(c.kind) || (!!l.net && (isFixedKind(c.kind) || c.states.length < 2)) || isReadonlyKind(c.kind) || inLine.has(c.id)) continue;
       out.push(W(c.id, 'Ohjattava kohde ei kuulu mihinkään linjaan: se puuttuu linjakortin matriisista.', 'Controllable object is on no line: it is missing from the line card matrix.'));
     }
     for (const m of l.modes) for (const cid of Object.keys(m.requires)) if (!inLine.has(cid) && l.controls.some((c) => c.id === cid)) out.push(W(`mode:${m.id}`, `Tilan ${m.name.fi} vaatima ${cid} ei ole millään linjalla.`, `${cid}, required by ${m.name.en}, is on no line.`));
@@ -206,8 +211,9 @@ export function validateLayout(l: Layout): Issue[] {
     for (const k of ['fans', 'extract', 'supply', 'exhaust', 'seals'] as const) for (const id of l.sim[k] ?? []) known(id, k);
     for (const g of l.sim.entrances ?? []) for (const id of g) known(id, 'entrances');
     if (l.sim.electrical) known(l.sim.electrical, 'electrical');
-    if (!(l.sim.fans ?? []).length) out.push(W('sim', 'Simulaatiossa ei ole tulopuhallinta: paine ei nouse koskaan.', 'The simulation has no supply fan: pressure never rises.'));
+    if (!l.net && !(l.sim.fans ?? []).length) out.push(W('sim', 'Simulaatiossa ei ole tulopuhallinta: paine ei nouse koskaan.', 'The simulation has no supply fan: pressure never rises.'));
   }
+  if (l.net) out.push(...validateNet(l));
   const chIds = new Set<string>();
   for (const c of l.challenges) {
     if (c.blackoutAt !== undefined && !(l.lights ?? []).length) out.push(W(`challenge:${c.id}`, 'Sähkökatko ilman valoja: pimeys ei näy.', 'Blackout without lights: the darkness has nothing to show.'));
@@ -216,5 +222,48 @@ export function validateLayout(l: Layout): Issue[] {
     out.push(...validateChallenge(l, c));
   }
   if (l.modes.length && !l.challenges.length) out.push(W('', 'Ei haasteita: vain vapaa peli on käytettävissä.', 'No challenges: only free play is available.'));
+  return out;
+}
+
+/** Network checks: bad runs are errors, runs and ports that lead nowhere are warnings (they simply have no effect). */
+export function validateNet(l: Layout): Issue[] {
+  const out: Issue[] = [];
+  const net = l.net; if (!net) return out;
+  const ids = new Set<string>(); const portUse = new Map<string, string>();
+  for (const e of net.edges) {
+    if (ids.has(e.id)) out.push(E(e.id, `Yhteyden tunniste "${e.id}" toistuu.`, `Connection ID "${e.id}" repeats.`));
+    ids.add(e.id);
+    const f = edgeFault(l, e);
+    if (f === 'missing') out.push(E(e.id, `Yhteys ${e.id} viittaa puuttuvaan porttiin tai liitokseen.`, `Connection ${e.id} refers to a missing port or junction.`));
+    else if (f === 'medium') out.push(E(e.id, `Yhteys ${e.id} yhdistää eri väliaineet (kanava, vesi ja viemäri eivät yhdisty).`, `Connection ${e.id} joins different media (duct, water and sewer cannot join).`));
+    else if (f === 'self') out.push(E(e.id, `Yhteys ${e.id} alkaa ja päättyy samaan paikkaan.`, `Connection ${e.id} starts and ends at the same place.`));
+    else if (f === 'dangling') out.push(W(e.id, `Yhteys ${e.id} päättyy avoimeen päähän: se ei vaikuta mihinkään.`, `Connection ${e.id} ends in an open end: it has no effect.`));
+    for (const ep of [e.a, e.b]) if (isPortEnd(ep)) {
+      const k = `${ep.c}.${ep.p}`;
+      if (portUse.has(k)) out.push(E(e.id, `Portilla ${k} on kaksi yhteyttä (${portUse.get(k)} ja ${e.id}). Haaroita liitoksella.`, `Port ${k} has two connections (${portUse.get(k)} and ${e.id}). Branch with a junction.`));
+      portUse.set(k, e.id);
+    }
+    if (isFreeEnd(e.a) && isFreeEnd(e.b)) out.push(W(e.id, `Yhteys ${e.id} ei kiinnity mihinkään.`, `Connection ${e.id} is attached to nothing.`));
+  }
+  const jids = new Set<string>();
+  for (const j of net.junctions) {
+    if (jids.has(j.id) || ids.has(j.id)) out.push(E(j.id, `Liitoksen tunniste "${j.id}" toistuu.`, `Junction ID "${j.id}" repeats.`));
+    jids.add(j.id);
+    const n = net.edges.filter((e) => ('j' in e.a && e.a.j === j.id) || ('j' in e.b && e.b.j === j.id)).length;
+    if (n < 2) out.push(W(j.id, `Liitoksessa ${j.id} on vain ${n} yhteyttä.`, `Junction ${j.id} has only ${n} connection(s).`));
+  }
+  for (const c of l.controls) {
+    const spec = CONTROL_KINDS[c.kind];
+    if (isDevice(c.kind)) for (const p of paramIssues(paramsOf(c))) out.push(E(c.id, `${c.id}: ${p.fi}`, `${c.id}: ${p.en}`));
+    if (c.unresolved) out.push(W(c.id, `${c.id}: seinäkiinnitys on ratkaisematta.`, `${c.id}: wall anchor is unresolved.`));
+    const ports = spec.ports ?? [];
+    if (ports.length && spec.equipment && !ports.some((p) => edgeAtPort(l, c.id, p.id))) out.push(W(c.id, `${c.id} ei ole liitetty mihinkään: se ei vaikuta simulaatioon.`, `${c.id} is not connected to anything: it does not affect the simulation.`));
+  }
+  // One cabinet opens one line.
+  const byCab = new Map<string, string[]>();
+  for (const ln of l.lines ?? []) if (ln.cabinet) byCab.set(ln.cabinet, [...(byCab.get(ln.cabinet) ?? []), ln.id]);
+  for (const [cab, lines] of byCab) if (lines.length > 1) out.push(E(cab, `Linjakaapilla ${cab} on ${lines.length} linjaa (${lines.join(', ')}). Yksi kaappi avaa yhden linjan.`, `Cabinet ${cab} has ${lines.length} lines (${lines.join(', ')}). One cabinet opens one line.`));
+  for (const ln of l.lines ?? []) if (!ln.cabinet) out.push(E(`line:${ln.id}`, `Linjalle ${ln.id} ei ole valittu kaappia.`, `Line ${ln.id} has no cabinet assigned.`));
+  for (const c of l.controls) if (isInertKind(c.kind) && !byCab.has(c.id)) out.push(E(c.id, `Linjakaappi ${c.id} ei avaa mitään linjaa: valitse sille linja.`, `Line cabinet ${c.id} opens no line: assign it a line.`));
   return out;
 }

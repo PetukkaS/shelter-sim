@@ -5,6 +5,8 @@ import { PlanLegend, TechPlan } from '../render/TechPlan';
 import { lt, tr } from '../i18n';
 
 interface Props {
+  /** The cabinet that was opened. Only its line is shown, with a way to see the index of all lines. */
+  cabinet?: string;
   layout: Layout; lang: Lang; refCol: string | null; setRefCol: (m: string | null) => void; onClose: () => void;
 }
 
@@ -13,7 +15,11 @@ interface Props {
  * derived from the layout alone. This component is never given a run, so it cannot show a live state, a match or a
  * count, and it has no way to operate anything. Selection and highlighting are purely spatial identification.
  */
-export function LineCardDoc({ layout, lang, refCol, setRefCol, onClose }: Props) {
+export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, onClose }: Props) {
+  const [all, setAll] = useState(false);
+  const own = useMemo(() => (full.lines ?? []).filter((ln) => ln.cabinet === cabinet), [full.lines, cabinet]);
+  const filtered = !!cabinet && !all && own.length > 0;
+  const layout = useMemo(() => (filtered ? { ...full, lines: own } : full), [full, own, filtered]);
   const matrix = useMemo(() => referenceMatrix(layout), [layout]);
   const [sel, setSel] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -65,6 +71,9 @@ export function LineCardDoc({ layout, lang, refCol, setRefCol, onClose }: Props)
             <button key={m.id} data-mode={m.id} className={`col ${m.id === refCol ? 'on' : ''}`} aria-pressed={m.id === refCol} onClick={() => setRefCol(m.id === refCol ? null : m.id)}>{m.name[lang]}</button>
           ))}
         </div>
+        {cabinet && (full.lines?.length ?? 0) > 1 && (
+          <button className="col" data-testid="doc-index" aria-pressed={all} onClick={() => setAll(!all)}>{all ? (lang === 'fi' ? 'Vain tämän kaapin linja' : 'This cabinet only') : (lang === 'fi' ? 'Kaikki linjat' : 'All lines')}</button>
+        )}
         <button ref={closeBtn} className="doc-close" data-testid="doc-close" onClick={(e) => { e.stopPropagation(); onClose(); }} aria-label={tr(lang, 'docClose')}>
           <span aria-hidden="true">✕</span> {tr(lang, 'close')}
         </button>

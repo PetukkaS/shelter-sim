@@ -1,0 +1,116 @@
+/**
+ * Wall-mounted relief and reverse-closure devices (fictional, schema 5).
+ *
+ * Two capabilities, kept apart:
+ *   - pressure relief: opens when the game's relative pressure is at or above a response threshold;
+ *   - reverse-event closure: after a (synthetic) reverse event starts, closes after a delay and may stay leaky.
+ * Only the fictional combined variant (`reliefclosure`) has both.
+ *
+ * Every number is a labelled, dimensionless game parameter or a simulated time. None of them is a manufacturer
+ * rating, a blast threshold, a leakage rate or a real performance claim. The reverse event is a synthetic fixture
+ * that exercises the closure behaviour. Blast propagation is deliberately not modelled.
+ */
+import type { Control, ControlKind, DeviceParams, L10n } from './types';
+
+export const DEVICE_KINDS: ControlKind[] = ['relief', 'backflow', 'reliefclosure'];
+export const hasRelief = (k: ControlKind) => k === 'relief' || k === 'reliefclosure';
+export const hasClosure = (k: ControlKind) => k === 'backflow' || k === 'reliefclosure';
+export const isDevice = (k: ControlKind) => DEVICE_KINDS.includes(k);
+
+/** Length of the synthetic reverse event, simulated seconds. Fixture value, not a real event model. */
+export const EVENT_S = 12;
+/** Relative conductance of a fully open passage, and how strongly an open passage admits the synthetic event. Game values. */
+export const G_DEV = 0.5;
+export const EV_GAIN = 0.6;
+
+export const DEFAULT_PARAMS: DeviceParams = { threshold: 0.4, delay: 2, residual: 0, recovery: 'auto', recoveryTime: 6 };
+
+/** Allowed ranges. Shown in the editor next to each field and enforced by validation. */
+export const PARAM_RANGE = {
+  threshold: { min: 0.05, max: 1.2, step: 0.05, unit: { fi: 'pelin suhteellinen paine (1 = vertailu)', en: 'game relative pressure (1 = reference)' } },
+  delay: { min: 0, max: 30, step: 0.5, unit: { fi: 'simuloitua sekuntia', en: 'simulated seconds' } },
+  residual: { min: 0, max: 1, step: 0.05, unit: { fi: 'osuus avoimesta, 0 = täysin tiivis', en: 'fraction of open, 0 = perfect seal' } },
+  recoveryTime: { min: 0, max: 60, step: 1, unit: { fi: 'simuloitua sekuntia', en: 'simulated seconds' } },
+} as const;
+
+export const PROVENANCE: L10n = {
+  fi: 'Pelin oma parametri. Ei valmistajan arvo, räjähdysraja tai todellinen suoritusarvo.',
+  en: 'Game parameter. Not a manufacturer rating, blast threshold or real performance value.',
+};
+
+export const paramsOf = (c: Control): DeviceParams => ({ ...DEFAULT_PARAMS, ...(c.params ?? {}) });
+
+export function paramIssues(p: DeviceParams): { field: keyof typeof PARAM_RANGE; fi: string; en: string }[] {
+  const out: { field: keyof typeof PARAM_RANGE; fi: string; en: string }[] = [];
+  for (const k of Object.keys(PARAM_RANGE) as (keyof typeof PARAM_RANGE)[]) {
+    const r = PARAM_RANGE[k], v = p[k];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < r.min || v > r.max) out.push({ field: k, fi: `Arvon on oltava välillä ${r.min} - ${r.max}.`, en: `The value must be between ${r.min} and ${r.max}.` });
+  }
+  if (p.recovery !== 'auto' && p.recovery !== 'manual') out.push({ field: 'recoveryTime', fi: 'Palautumistapa on virheellinen.', en: 'Invalid recovery behaviour.' });
+  return out;
+}
+
+export type Phase = 'open' | 'closing' | 'closed' | 'residual';
+export interface DeviceState {
+  phase: Phase;
+  /** Passage as a fraction of fully open (dimensionless). */
+  fraction: number;
+  /** Closure progress 0..1 while closing, 1 when closed, else 0. */
+  progress: number;
+  /** 'outward' only when the model knows it; the synthetic event reads 'event'; otherwise 'unknown'. Never inferred from absence of overpressure. */
+  direction: 'outward' | 'event' | 'unknown';
+  eventActive: boolean;
+}
+
+/** Seconds since the event began, or null when there is no event or it has fully played out. */
+export const eventTime = (simMs: number, reverseAt: number | null | undefined): number | null =>
+  reverseAt === null || reverseAt === undefined || simMs < reverseAt ? null : (simMs - reverseAt) / 1000;
+
+/** When the timeline of a device has settled and the clock may stop (seconds after the event start). */
+export function settleSeconds(c: Control): number {
+  const p = paramsOf(c);
+  return hasClosure(c.kind) ? Math.max(EVENT_S, p.delay) + (p.recovery === 'auto' ? p.recoveryTime : 0) + 0.5 : EVENT_S;
+}
+/** True while any device still has a timeline to play. Lets the clock keep running only when something moves. */
+export function eventPending(controls: Control[], simMs: number, reverseAt: number | null | undefined): boolean {
+  const t = eventTime(simMs, reverseAt);
+  if (t === null) return false;
+  return controls.some((c) => isDevice(c.kind) && t < settleSeconds(c));
+}
+
+/**
+ * Pure function of the device, the relative pressure and the simulated time. `relieving` is the pressure condition
+ * for relief: p at or above the threshold.
+ */
+export function deviceState(c: Control, p: number, simMs: number, reverseAt: number | null | undefined): DeviceState {
+  const q = paramsOf(c);
+  const relieving = hasRelief(c.kind) && p >= q.threshold;
+  // Normal (no event) passage
+  const normal = c.kind === 'backflow' ? 1 : relieving ? 1 : q.residual;
+  const dt = eventTime(simMs, reverseAt);
+  const base = (f: number): DeviceState => ({
+    phase: f >= 0.999 ? 'open' : f <= 0 ? 'closed' : 'residual', fraction: f, progress: 0,
+    direction: f > 0 && (c.kind === 'backflow' ? p > 0.02 : relieving) ? 'outward' : 'unknown', eventActive: false,
+  });
+  if (!hasClosure(c.kind) || dt === null) {
+    const s = base(normal);
+    if (dt !== null && dt < EVENT_S && s.fraction > 0) return { ...s, direction: 'event', eventActive: true };
+    return { ...s, eventActive: dt !== null && dt < EVENT_S };
+  }
+  const evOn = dt < EVENT_S;
+  if (dt < q.delay) {
+    const prog = q.delay === 0 ? 1 : dt / q.delay;
+    const f = normal + (q.residual - normal) * prog;
+    return { phase: 'closing', fraction: f, progress: prog, direction: f > 0 ? 'event' : 'unknown', eventActive: evOn };
+  }
+  const recovered = q.recovery === 'auto' && dt >= Math.max(EVENT_S, q.delay) + q.recoveryTime;
+  if (recovered) return { ...base(normal), eventActive: false };
+  return { phase: q.residual > 0 ? 'residual' : 'closed', fraction: q.residual, progress: 1, direction: evOn && q.residual > 0 ? 'event' : 'unknown', eventActive: evOn };
+}
+
+export const PHASE_LABEL: Record<Phase, L10n> = {
+  open: { fi: 'Auki', en: 'Open' }, closing: { fi: 'Sulkeutuu', en: 'Closing' }, closed: { fi: 'Kiinni', en: 'Closed' }, residual: { fi: 'Jäännösvuoto', en: 'Residual passage' },
+};
+export const DIRECTION_LABEL: Record<DeviceState['direction'], L10n> = {
+  outward: { fi: 'Ulospäin', en: 'Outward' }, event: { fi: 'Tapahtuma (synteettinen)', en: 'Event (synthetic)' }, unknown: { fi: 'Suunta tuntematon', en: 'Direction unknown' },
+};

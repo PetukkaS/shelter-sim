@@ -16,7 +16,12 @@
  *   readings   -> read by the instruments from `run.env`
  */
 import { CONTROL_KINDS } from './kinds';
+import { EV_GAIN, G_DEV, deviceState, eventPending, eventTime, hasClosure, hasRelief, paramsOf } from './devices';
+import { analyse } from './network';
 import type { Control, EnvState, Layout, Run } from './types';
+
+/** What the environment needs of a run: positions, power and (for the synthetic fixture) simulated time. */
+export type EqRun = Pick<Run, 'states' | 'outage'> & { reverseAt?: number | null; simMs?: number };
 
 /** Fixed integration step in ms. Must equal the engine's STEP_MS (the engine passes it in). */
 export const TAU_P = 5;      // s, pressure responds quickly
@@ -32,7 +37,9 @@ const G_SHELL = 0.2;
 /** Conversion from net air flow over total leakage to relative pressure. */
 const P_GAIN = 0.25;
 
-export const hasSim = (l: Layout): boolean => !!l.sim;
+export const hasSim = (l: Layout): boolean => !!l.sim || !!l.net;
+/** Graph mode: the connected network decides reachability and the role lists of `sim` are ignored. */
+export const isGraph = (l: Layout): boolean => !!l.net;
 
 const ctl = (l: Layout, id: string): Control | undefined => l.controls.find((c) => c.id === id);
 
@@ -56,7 +63,7 @@ export function fanSpeed(sid: string | undefined): number {
 }
 
 /** Is electrical power available to the shelter equipment? Mains, or the generator through the cabinet's backup selector. */
-export function powerAvailable(l: Layout, run: Pick<Run, 'states' | 'outage'>): boolean {
+export function powerAvailable(l: Layout, run: Pick<EqRun, 'states' | 'outage'>): boolean {
   const gen = l.power?.generator;
   const genRun = !!gen && run.states[gen] === 'run';
   const mains = !run.outage;
@@ -134,9 +141,70 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 /** Round to 1e-6 so equal inputs always give bit-identical text and comparisons. */
 const q6 = (v: number) => Math.round(v * 1e6) / 1e6;
 
+/**
+ * Graph mode (schema 5). Supply and extract come from effective, connected drivers; exhaust leakage from the sinks that
+ * a connected path reaches; water and sewer penetrations leak only when the line really reaches inside. Entrances and
+ * door seals still come from `sim` because they describe the enclosure, not equipment connections.
+ */
+export function graphLeakage(l: Layout, run: EqRun, p: number): { total: number; ingress: number; open: number } {
+  const states = run.states;
+  const an = analyse(l, states, powerAvailable(l, run));
+  const sim = l.sim ?? {};
+  let g = G_SHELL;
+  for (const grp of sim.entrances ?? []) g += series(grp.map((id) => doorConductance(ctl(l, id), states[id])));
+  for (const id of sim.seals ?? []) { const c = ctl(l, id); if (c && isDoorLike(c)) g += penetrationConductance(c, states[id]); }
+  for (const pen of an.penetrations) {
+    const c = ctl(l, pen.id);
+    const coef = c?.kind === 'sout' ? 0.245 : 0.115;
+    g += 0.005 + coef * Math.min(1, pen.open);
+  }
+  let ingress = 0, open = 0;
+  const t = eventTime(run.simMs ?? 0, run.reverseAt);
+  for (const sk of an.sinks) {
+    const c = ctl(l, sk.id); if (!c) continue;
+    const q = paramsOf(c);
+    if (sk.kind === 'outlet') { g += G_DEV * sk.path; if (t !== null && t < 12) ingress += EV_GAIN * G_DEV * sk.path; continue; }
+    const ds = deviceState(c, p, run.simMs ?? 0, run.reverseAt);
+    // closed (or residual) conductance always counts; the part above it counts only while the device passes air
+    g += G_DEV * sk.path * (hasRelief(c.kind) ? q.residual : ds.fraction);
+    if (hasRelief(c.kind) && p >= q.threshold) { open += G_DEV * sk.path * (1 - q.residual); }
+    if (t !== null && t < 12) ingress += EV_GAIN * G_DEV * sk.path * (hasClosure(c.kind) ? Math.max(ds.fraction, hasRelief(c.kind) && p < q.threshold ? q.residual : 0) : q.residual);
+  }
+  return { total: g, ingress, open };
+}
+
+function graphEquilibrium(l: Layout, run: EqRun, powered: boolean): EnvState {
+  const an = analyse(l, run.states, powered);
+  const qin = an.supplyQ, qout = an.extractQ;
+  const t = eventTime(run.simMs ?? 0, run.reverseAt);
+  const base = graphLeakage(l, run, 0);
+  const net = qin - qout - (t !== null ? base.ingress : 0);
+  let p = clamp((net / base.total) * P_GAIN, P_MIN, P_MAX);
+  if (net > 0) {
+    // relief devices open one by one, lowest threshold first, and hold the pressure at their threshold
+    const sinks = an.sinks.filter((s) => { const c = ctl(l, s.id); return !!c && hasRelief(c.kind); }).map((s) => ({ s, c: ctl(l, s.id)!, th: paramsOf(ctl(l, s.id)!).threshold })).sort((a, b) => a.th - b.th);
+    let g = base.total;
+    for (const d of sinks) {
+      const q = paramsOf(d.c);
+      const pNow = clamp((net / g) * P_GAIN, P_MIN, P_MAX);
+      if (pNow < d.th) { p = pNow; break; }
+      const extra = G_DEV * d.s.path * (1 - q.residual);
+      const pOpen = clamp((net / (g + extra)) * P_GAIN, P_MIN, P_MAX);
+      if (pOpen >= d.th) { g += extra; p = pOpen; } else { p = d.th; break; }
+    }
+  }
+  const gen = l.power?.generator;
+  const heat = (gen && run.states[gen] === 'run' ? 3.5 : 0) + 0.8 * Math.max(qin, qout / 0.6);
+  const exchange = qin + qout + Math.max(0, base.total - G_SHELL) * 0.4;
+  const x = exchange / (exchange + 1.5);
+  const T = clamp(T_EARTH + heat - (T_EARTH - T_OUT) * x, T_MIN, T_MAX);
+  return { p: q6(p), T: q6(T) };
+}
+
 /** Steady state of the environment under the current positions and power. */
-export function equilibrium(l: Layout, run: Pick<Run, 'states' | 'outage'>): EnvState {
+export function equilibrium(l: Layout, run: EqRun): EnvState {
   const powered = powerAvailable(l, run);
+  if (isGraph(l)) return graphEquilibrium(l, run, powered);
   const lk = leakage(l, run.states);
   const qin = supplyFlow(l, run.states, powered);
   const qout = extractFlow(l, run.states, powered);
@@ -151,7 +219,7 @@ export function equilibrium(l: Layout, run: Pick<Run, 'states' | 'outage'>): Env
 }
 
 /** Advance the environment by dtMs (exact exponential approach, so the step size does not matter for stability). */
-export function stepEnv(l: Layout, run: Pick<Run, 'states' | 'outage'>, env: EnvState, dtMs: number): EnvState {
+export function stepEnv(l: Layout, run: EqRun, env: EnvState, dtMs: number): EnvState {
   const eq = equilibrium(l, run);
   const kp = Math.exp(-dtMs / 1000 / TAU_P), kt = Math.exp(-dtMs / 1000 / TAU_T);
   let p = eq.p + (env.p - eq.p) * kp;
@@ -163,15 +231,15 @@ export function stepEnv(l: Layout, run: Pick<Run, 'states' | 'outage'>, env: Env
 
 /** True while the environment is still moving towards its steady state (lets callers skip idle frames). */
 export function envMoving(l: Layout, run: Run): boolean {
-  if (!l.sim || !run.env) return false;
+  if (!hasSim(l) || !run.env) return false;
   const eq = equilibrium(l, run);
-  return run.env.p !== eq.p || run.env.T !== eq.T;
+  return run.env.p !== eq.p || run.env.T !== eq.T || eventPending(l.controls, run.simMs, run.reverseAt);
 }
 
 export type Trend = -1 | 0 | 1;
 /** Direction of change: derived from where the reading is heading, so it is reproducible. */
 export function trendOf(l: Layout, run: Run): { p: Trend; T: Trend } {
-  if (!l.sim || !run.env) return { p: 0, T: 0 };
+  if (!hasSim(l) || !run.env) return { p: 0, T: 0 };
   const eq = equilibrium(l, run);
   const t = (v: number, e: number, thr: number): Trend => (Math.abs(e - v) <= thr ? 0 : e > v ? 1 : -1);
   return { p: t(run.env.p, eq.p, 0.01), T: t(run.env.T, eq.T, 0.08) };

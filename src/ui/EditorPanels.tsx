@@ -10,8 +10,17 @@ import { addLight, addLine, addMember, clone, copyLine, defaultDrawing, deleteCo
 import type { Issue } from '../engine/validate';
 import { validateChallenge } from '../engine/validate';
 import { solvedAtStart } from '../engine/engine';
+import { isDoorLike } from '../engine/physics';
+import { DEFAULT_PARAMS, PARAM_RANGE, PROVENANCE, hasClosure, hasRelief, isDevice, paramIssues, paramsOf } from '../engine/devices';
+import { envRoleOf, setEnvRole } from '../engine/editorOps';
+import type { DeviceParams } from '../engine/types';
+import { assignLine, bestSuggestion, suggestLines } from '../engine/editorOps';
+import { removeShared, restoreShared, sharedBoundaries, sharedCut } from '../engine/walls';
+import { dissolveJunction, mediumName, removeEdge, removeJunction } from '../engine/netOps';
+import { edgeFault } from '../engine/network';
+import type { Endpoint } from '../engine/types';
 
-export type SelType = 'room' | 'control' | 'decor' | 'wall' | 'opening';
+export type SelType = 'room' | 'control' | 'decor' | 'wall' | 'opening' | 'edge' | 'junction' | 'boundary';
 export interface Sel { type: SelType; id: string }
 export type Tab = 'props' | 'groups' | 'lines' | 'modes' | 'challenges' | 'check';
 
@@ -162,8 +171,9 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
         {idField((to) => renameControl(draft, c.id, to))}
         <Field label={t('Nimi', 'Name')}><TextIn v={c.name.fi} on={(s) => up({ name: { fi: s, en: s } })} aria-label="name" /></Field>
         <Field label={t('Ryhmä', 'Group')}>
-          <select value={c.group} onChange={(e) => up({ group: e.target.value })}>
-            {!draft.groups.some((g) => g.id === c.group) && <option value={c.group}>{c.group} ?</option>}
+          <select value={c.group ?? ''} onChange={(e) => up({ group: e.target.value || undefined })}>
+            <option value="">{t('Ei ryhmää', 'No group')}</option>
+            {c.group && !draft.groups.some((g) => g.id === c.group) && <option value={c.group}>{c.group} ?</option>}
             {draft.groups.map((g) => <option key={g.id} value={g.id}>{g.name[lang]}</option>)}
           </select>
         </Field>
@@ -195,6 +205,9 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
             {t('Poisto päivittää viitteet:', 'Deleting updates these references:')} {refsOf.join(', ')}
           </div>
         )}
+        {isInertKind(c.kind) && <CabinetLine c={c} draft={draft} commit={commit} lang={lang} />}
+        {draft.net && (isDoorLike(c) || c.kind === 'elcab') && <EnvelopeRole c={c} draft={draft} commit={commit} lang={lang} />}
+        {draft.net && isDevice(c.kind) && <DeviceParamsEditor c={c} lang={lang} up={up} />}
         {isReadonlyKind(c.kind) && <ObserveEditor c={c} draft={draft} lang={lang} up={up} />}
         <IssueList issues={mine} lang={lang} />
       </div>
@@ -230,6 +243,46 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
       </div>
     );
   }
+  if (sel.type === 'boundary') {
+    const s = sharedBoundaries(draft).find((x) => x.key === sel.id); if (!s) return null;
+    const cut = sharedCut(draft, s.key);
+    const nameOf = (id: string) => draft.rooms.find((r) => r.id === id)?.name[lang] ?? id;
+    return (
+      <div className="form" data-testid="boundary-panel"><h3>{t('Jaettu väliseinä', 'Shared wall')}</h3>
+        <p className="muted">{nameOf(s.rooms[0])} | {nameOf(s.rooms[1])} · {Math.round(s.b - s.a)} {t('yksikköä', 'units')}</p>
+        <p className="muted">{cut ? t('Seinä on poistettu tältä väliltä. Huoneet, nimet ja pinta-alat säilyvät.', 'The wall is removed here. Both rooms, names and areas stay.') : t('Kahden huoneen yhteinen seinä on yksi muokattava raja.', 'The wall shared by two rooms is one editable boundary.')}</p>
+        <div className="btnrow">
+          {!cut && <button className="t danger" data-testid="remove-shared" onClick={() => { commit(removeShared(draft, s.key, `leikkaus${(draft.cuts ?? []).reduce((m, c) => Math.max(m, Number(c.id.replace(/\D/g, '')) || 0), 0) + 1}`)); }}>{t('Poista väliseinä', 'Remove shared wall')}</button>}
+          {cut && <button className="t" data-testid="restore-shared" onClick={() => commit(restoreShared(draft, s.key))}>{t('Palauta väliseinä', 'Restore wall')}</button>}
+        </div>
+      </div>
+    );
+  }
+  if (sel.type === 'edge') {
+    const e = draft.net?.edges.find((x) => x.id === sel.id); if (!e) return null;
+    const fault = edgeFault(draft, e);
+    const endName = (x: Endpoint) => ('c' in x ? `${x.c}.${x.p}` : 'j' in x ? x.j : t('avoin pää', 'open end'));
+    return (
+      <div className="form" data-testid="edge-panel"><h3>{mediumName(e.medium, lang)} {e.id}</h3>
+        <p className="muted">{endName(e.a)} → {endName(e.b)}</p>
+        {fault === 'dangling' && <p className="warn">{t('Avoin pää ei johda mihinkään: tämä linja ei vaikuta mihinkään ennen kuin pää liitetään porttiin.', 'An open end leads nowhere: this run has no effect until the end is attached to a port.')}</p>}
+        <p className="muted">{t('Vedä keskikahvaa siirtääksesi osuutta, kaksoisnapsauta lisätäksesi mutkan, vedä päätä liittääksesi uudelleen.', 'Drag the middle handle to move a segment, double-click to add a bend, drag an end to reattach.')}</p>
+        <div className="btnrow"><button className="t danger" onClick={() => { commit(removeEdge(draft, e.id)); setSel(null); }}>{t('Poista linja', 'Delete run')}</button></div>
+      </div>
+    );
+  }
+  if (sel.type === 'junction') {
+    const j = draft.net?.junctions.find((x) => x.id === sel.id); if (!j) return null;
+    return (
+      <div className="form"><h3>{t('Liitos', 'Junction')} {j.id}</h3>
+        <p className="muted">{mediumName(j.medium, lang)}</p>
+        <div className="btnrow">
+          <button className="t" onClick={() => { commit(dissolveJunction(draft, j.id)); setSel(null); }}>{t('Yhdistä läpi', 'Join through')}</button>
+          <button className="t danger" onClick={() => { commit(removeJunction(draft, j.id)); setSel(null); }}>{t('Poista', 'Delete')}</button>
+        </div>
+      </div>
+    );
+  }
   const o = draft.openings.find((x) => x.id === sel.id); if (!o) return null;
   return (
     <div className="form"><h3>{t('Aukko', 'Opening')}</h3>
@@ -249,9 +302,9 @@ export function GroupsPanel({ lang, draft, commit, setSel }: PanelProps) {
       {draft.groups.map((g) => (
         <div key={g.id} className="row2">
           <TextIn v={g.name.fi} aria-label={`${t('Ryhmän nimi', 'Group name')} ${g.id}`} on={(s) => commit({ ...draft, groups: draft.groups.map((x) => (x.id === g.id ? { ...x, name: { fi: s, en: s } } : x)) })} />
-          <button className="t danger" disabled={draft.groups.length < 2} title={t('Poista ryhmä', 'Delete group')} onClick={() => {
+          <button className="t danger" title={t('Poista ryhmä (kohteet jäävät ilman ryhmää)', 'Delete group (objects stay, without a group)')} onClick={() => {
             const rest = draft.groups.filter((x) => x.id !== g.id);
-            commit({ ...draft, groups: rest, controls: draft.controls.map((c) => (c.group === g.id ? { ...c, group: rest[0].id } : c)) });
+            commit({ ...draft, groups: rest, controls: draft.controls.map((c) => { if (c.group !== g.id) return c; const { group: _g, ...r } = c; return r; }) });
           }}>✕</button>
         </div>
       ))}
@@ -262,8 +315,9 @@ export function GroupsPanel({ lang, draft, commit, setSel }: PanelProps) {
         {draft.controls.map((c) => (
           <tr key={c.id}>
             <th><button className="link" onClick={() => setSel({ type: 'control', id: c.id })}><span className="rid">{c.id}</span> {c.name[lang]}</button></th>
-            <td><select aria-label={`${t('Ryhmä', 'Group')} ${c.id}`} value={c.group} onChange={(e) => commit({ ...draft, controls: draft.controls.map((x) => (x.id === c.id ? { ...x, group: e.target.value } : x)) })}>
-              {!draft.groups.some((g) => g.id === c.group) && <option value={c.group}>{c.group} ?</option>}
+            <td><select aria-label={`${t('Ryhmä', 'Group')} ${c.id}`} value={c.group ?? ''} onChange={(e) => commit({ ...draft, controls: draft.controls.map((x) => { if (x.id !== c.id) return x; const { group: _g, ...rest } = x; return e.target.value ? { ...rest, group: e.target.value } : rest; }) })}>
+              <option value="">{t('Ei ryhmää', 'No group')}</option>
+              {c.group && !draft.groups.some((g) => g.id === c.group) && <option value={c.group}>{c.group} ?</option>}
               {draft.groups.map((g) => <option key={g.id} value={g.id}>{g.name[lang]}</option>)}
             </select></td>
           </tr>
@@ -514,7 +568,7 @@ export function LinesPanel({ lang, draft, commit, setSel }: PanelProps) {
           {lines.map((l) => <option key={l.id} value={l.id}>{l.id} {l.name.fi}</option>)}
           {!lines.length && <option value="">{t('(ei linjoja)', '(no lines)')}</option>}
         </select>
-        <button className="t" data-testid="line-add" disabled={!cabinets.length} onClick={() => { const r = addLine(draft, (cabinets.find((c) => !lines.some((l) => l.cabinet === c.id)) ?? cabinets[0]).id); if (r) { commit(r.layout); setCur(r.id); } }}>{t('+ Uusi linja', '+ New line')}</button>
+        <button className="t" data-testid="line-add" onClick={() => { const r = addLine(draft, cabinets.find((c) => !lines.some((l) => l.cabinet === c.id))?.id ?? ''); if (r) { commit(r.layout); setCur(r.id); } }}>{t('+ Uusi linja', '+ New line')}</button>
       </div>
       {line && (
         <>
@@ -522,9 +576,11 @@ export function LinesPanel({ lang, draft, commit, setSel }: PanelProps) {
             <input type="text" aria-label="line-name" maxLength={LIMITS.text} value={line.name.fi} onChange={(e) => commit(renameLine(draft, line.id, e.target.value))} /></label>
           <label className="fld"><span>{t('Linjakaappi', 'Line cabinet')}</span>
             <select aria-label="line-cabinet" value={line.cabinet} onChange={(e) => commit(setCabinet(draft, line.id, e.target.value))}>
-              {!cabinets.some((c) => c.id === line.cabinet) && <option value={line.cabinet}>{line.cabinet} ?</option>}
-              {cabinets.map((c) => <option key={c.id} value={c.id}>{c.id} {c.name[lang]}</option>)}
+              <option value="">{t('(ei kaappia)', '(no cabinet)')}</option>
+              {line.cabinet && !cabinets.some((c) => c.id === line.cabinet) && <option value={line.cabinet}>{line.cabinet} ?</option>}
+              {cabinets.map((c) => { const other = lines.find((x) => x.id !== line.id && x.cabinet === c.id); return <option key={c.id} value={c.id}>{c.id} {c.name[lang]}{other ? ` (${t('avaa nyt linjan', 'now opens line')} ${other.id})` : ''}</option>; })}
             </select></label>
+          {!line.cabinet && <p className="warn" role="alert">{t('Linjalla ei ole kaappia: mikään kaappi ei avaa sitä.', 'This line has no cabinet: nothing opens it.')}</p>}
           <table className="mini" data-testid="line-members"><thead><tr><th>{t('Kohde', 'Object')}</th><th>{t('Nro', 'No.')}</th><th>x</th><th>y</th><th /></tr></thead><tbody>
             {line.members.map((m, i) => (
               <tr key={m.c}>
@@ -587,3 +643,83 @@ export function LinesPanel({ lang, draft, commit, setSel }: PanelProps) {
     </div>
   );
 }
+
+function EnvelopeRole({ c, draft, commit, lang }: { c: Control; draft: Layout; commit: (l: Layout) => void; lang: Lang }) {
+  const t = tt(lang);
+  const role = envRoleOf(draft, c.id);
+  const value = role.kind === 'entrance' ? `e${role.group}` : role.kind;
+  const door = c.kind !== 'elcab';
+  return (
+    <Field label={t('Rooli suojassa', 'Role in the shelter')}>
+      <select data-testid="env-role" value={value} onChange={(e) => {
+        const v = e.target.value;
+        commit(setEnvRole(draft, c.id, v.startsWith('e') ? { kind: 'entrance', group: Number(v.slice(1)) } : v === 'seal' ? { kind: 'seal' } : v === 'electrical' ? { kind: 'electrical' } : { kind: 'none' }));
+      }}>
+        <option value="none">{t('Ei roolia', 'No role')}</option>
+        {door && [1, 2, 3, 4].map((n) => <option key={n} value={`e${n}`}>{t(`Sisäänkäynti ${n} (sarjassa saman numeron kanssa)`, `Entrance ${n} (in series with the same number)`)}</option>)}
+        {door && <option value="seal">{t('Yksittäinen läpivienti', 'Single penetration')}</option>}
+        {!door && <option value="electrical">{t('Sähkökeskus (valitsee verkon tai varavoiman)', 'Electrical cabinet (selects mains or backup)')}</option>}
+      </select>
+    </Field>
+  );
+}
+
+/** Game parameters of a pressure-relief or reverse-closure device. Dimensionless game values, not ratings. */
+function DeviceParamsEditor({ c, lang, up }: { c: Control; lang: Lang; up: (p: Partial<Control>) => void }) {
+  const t = tt(lang);
+  const p = paramsOf(c);
+  const set = (k: keyof DeviceParams, v: number | string) => up({ params: { ...p, [k]: v } as DeviceParams });
+  const problems = paramIssues(p);
+  const bad = (f: string) => problems.find((x) => x.field === f);
+  const row = (k: 'threshold' | 'delay' | 'residual' | 'recoveryTime', fi: string, en: string) => (
+    <Field label={`${t(fi, en)} (${PARAM_RANGE[k].unit[lang]})`}>
+      <NumIn v={p[k]} min={PARAM_RANGE[k].min} max={PARAM_RANGE[k].max} step={PARAM_RANGE[k].step} on={(n) => set(k, n)} />
+      {bad(k) && <span className="warn" role="alert">{bad(k)![lang]}</span>}
+    </Field>
+  );
+  return (
+    <details data-testid="device-params">
+      <summary>{t('Pelin ominaisuudet', 'Game properties')}</summary>
+      <p className="muted">{PROVENANCE[lang]}</p>
+      {hasRelief(c.kind) && row('threshold', 'Avautumiskynnys', 'Response threshold')}
+      {hasClosure(c.kind) && <>
+        {row('delay', 'Sulkeutumisviive', 'Closure delay')}
+        {row('residual', 'Jäännösvuoto', 'Residual leakage')}
+        <Field label={t('Palautuminen', 'Recovery')}>
+          <select value={p.recovery} onChange={(e) => set('recovery', e.target.value)}><option value="auto">{t('Automaattinen', 'Automatic')}</option><option value="manual">{t('Käsin', 'Manual')}</option></select>
+        </Field>
+        {p.recovery === 'auto' && row('recoveryTime', 'Palautumisaika', 'Recovery time')}
+      </>}
+      <button className="t" onClick={() => up({ params: undefined })} disabled={!c.params}>{t('Palauta oletukset', 'Restore defaults')}</button>
+      <small className="muted"> {t('Oletus', 'Default')}: {DEFAULT_PARAMS.threshold} / {DEFAULT_PARAMS.delay} s</small>
+    </details>
+  );
+}
+
+/** The line a cabinet opens. One cabinet, one line: pick, take a suggestion, or make a new line for it. */
+function CabinetLine({ c, draft, commit, lang }: { c: Control; draft: Layout; commit: (l: Layout) => void; lang: Lang }) {
+  const t = tt(lang);
+  const lines = draft.lines ?? [];
+  const mine = lines.filter((ln) => ln.cabinet === c.id);
+  const best = bestSuggestion(draft, c.id);
+  const sug = suggestLines(draft, c.id);
+  return (
+    <div className="cabline" data-testid="cabinet-line">
+      <Field label={t('Linja, jonka kaappi avaa', 'Line this cabinet opens')}>
+        <select data-testid="cabinet-line-select" value={mine[0]?.id ?? ''} onChange={(e) => commit(e.target.value ? assignLine(draft, c.id, e.target.value) : unassignCab(draft, c.id))}>
+          <option value="">{t('(ei linjaa)', '(no line)')}</option>
+          {lines.map((ln) => <option key={ln.id} value={ln.id}>{ln.id} {ln.name[lang]}{ln.cabinet && ln.cabinet !== c.id ? ` (${t('nyt', 'now')} ${ln.cabinet})` : ''}</option>)}
+        </select>
+      </Field>
+      {mine.length > 1 && <p className="warn" role="alert">{t(`Kaapilla on ${mine.length} linjaa. Yksi kaappi avaa yhden linjan: valitse yksi.`, `This cabinet has ${mine.length} lines. One cabinet opens one line: choose one.`)}</p>}
+      {!mine.length && (
+        <div className="btnrow">
+          {best && <button className="t" data-testid="suggest-line" onClick={() => commit(assignLine(draft, c.id, best.id))}>{t(`Lähin linja: ${best.id}`, `Nearest line: ${best.id}`)}</button>}
+          {!best && sug.length > 1 && <span className="muted">{t('Useampi linja on yhtä lähellä. Valitse käsin.', 'Several lines are equally near. Choose by hand.')}</span>}
+          <button className="t" onClick={() => { const r = addLine(draft, c.id); if (r) commit(r.layout); }}>{t('Luo uusi linja', 'Create a new line')}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+const unassignCab = (l: Layout, cab: string): Layout => ({ ...l, lines: (l.lines ?? []).map((ln) => (ln.cabinet === cab ? { ...ln, cabinet: '' } : ln)) });

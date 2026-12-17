@@ -190,15 +190,16 @@ describe('bundled layouts', () => {
   it('all bundled layouts: four ministry-named columns, lines, technical objectives, no lamp or furniture puzzles', () => {
     for (const l of BUNDLED) {
       expect(l.modes.map((m) => m.term)).toEqual(['valmiustila', 'ohituskaytto', 'sulkukaytto', 'suodatuskaytto']);
-      expect((l.lines ?? []).length, l.id).toBeGreaterThanOrEqual(2);
+      expect((l.lines ?? []).length, l.id).toBeGreaterThanOrEqual(1);
       expect(l.challenges.length, l.id).toBeGreaterThanOrEqual(3);
       for (const k of ['lamp', 'desklamp', 'reading', 'cupboard', 'chairs', 'sign', 'selector', 'bin', 'divider', 'boards']) expect(l.controls.some((c) => c.kind === k), `${l.id} ${k}`).toBe(false);
       expect(l.challenges.some((c) => c.meter), l.id).toBe(false);
       expect(l.challenges.some((c) => c.blackoutAt !== undefined), l.id).toBe(true);
     }
   });
-  it('line counts per example: apartment 3, school 4, rock shelter 6 lines', () => {
-    expect(BUNDLED.map((l) => l.lines!.length)).toEqual([3, 4, 6]);
+  it('line counts per example: apartment 1, school 3, rock shelter 4 lines, one cabinet each', () => {
+    expect(BUNDLED.map((l) => l.lines!.length)).toEqual([1, 3, 4]);
+    for (const l of BUNDLED) expect(new Set(l.lines!.map((ln) => ln.cabinet)).size, l.id).toBe(l.lines!.length);
     for (const l of BUNDLED) for (const ln of l.lines!) expect(l.controls.find((c) => c.id === ln.cabinet)?.kind).toBe('linjakaappi');
   });
   it('every mode-required object of every bundled shelter is on a line card', () => {
@@ -220,7 +221,7 @@ describe('bundled layouts', () => {
       const m = l.modes.find((x) => x.id === ch.target)!;
       const ids = [...Object.keys(m.requires), 'SK1', 'VG1'];
       const touched = new Set(l.lines!.filter((ln) => ln.members.some((mm) => ids.includes(mm.c))).map((ln) => ln.id));
-      expect(touched.size, l.id).toBeGreaterThanOrEqual(2);
+      expect(touched.size, l.id).toBeGreaterThanOrEqual(Math.min(2, l.lines!.length));
     }
   });
 });

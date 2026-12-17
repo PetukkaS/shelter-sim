@@ -1,3 +1,4 @@
+import { Backflow, Diffuser, Diverter, ExhIn, Intake, IvUnit, Outlet, Relief, ReliefClosure, SOut, WMain } from './netequip';
 import type { ReactElement } from 'react';
 import type { ControlKind, DecorKind, Lang, Mode } from '../engine/types';
 import { AMBER, INK, MONO, PAPER, SERIF, TEAL } from './palette';
@@ -341,6 +342,7 @@ const SYMBOLS: Record<ControlKind, (p: SymProps) => ReactElement> = {
   cupboard: Cupboard, bin: Bin, chairs: Chairs, hatch: Hatch, door: Door, vent: Vent, boards: Boards,
   gdoor: GDoor, pesc: PEsc, wvalve: WValve, svalve: SValve, linjakaappi: LinjaKaappi,
   pdoor: PDoor, phatch: PHatch, fanunit: FanUnit, filter: FilterUnit, valve: Valve, damper: Damper, gauge: Gauge, panel: Panel, elcab: ElCab, generator: Generator, watertank: WaterTank, toilet: Toilet,
+  ivunit: IvUnit, diverter: Diverter, intake: Intake, diffuser: Diffuser, exhin: ExhIn, outlet: Outlet, relief: Relief, backflow: Backflow, reliefclosure: ReliefClosure, wmain: WMain, sout: SOut,
 };
 export function ControlSymbol(p: SymProps & { kind: ControlKind; view?: View }) {
   if (p.view === 'piirustus') return <LineSymbol {...p} />;

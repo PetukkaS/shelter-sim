@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Lang, Layout, Run } from '../engine/types';
-import { STEP_MS, activate, cycleState, powerState, requestMode, restartRun, setOutage, setState, shuffleChallenges, startRun, tick, timeMoving } from '../engine/engine';
+import { STEP_MS, activate, triggerEvent, cycleState, powerState, requestMode, restartRun, setOutage, setState, shuffleChallenges, startRun, tick, timeMoving } from '../engine/engine';
 import { Scene } from '../render/Scene';
 import { useCamera } from '../render/useCamera';
 import { contentBounds } from '../render/bounds';
-import { listUser, loadDark, loadSave, saveDark, writeSave } from '../storage';
-import type { DarkPref, SaveBlob } from '../storage';
+import { listUser, loadDark, loadSave, loadView, saveDark, saveView, writeSave } from '../storage';
+import { ViewToggle } from './ViewToggle';
+import { analyse } from '../engine/network';
+import { hasSim, powerAvailable } from '../engine/physics';
+import { isDevice, EVENT_S, eventTime } from '../engine/devices';
+import { reasonText } from './status';
+import type { DarkPref, SaveBlob, ViewPref } from '../storage';
 import { Inspector } from './Inspector';
 import { LineCardDoc } from './LineCardDoc';
 import { Instruments } from './Instruments';
@@ -38,6 +43,7 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   const [refCol, setRefCol] = useState<string | null>(saved?.blob.refCol ?? null);
   const [done, setDone] = useState<string[]>(saved?.blob.done ?? []);
   const [docOpen, setDocOpen] = useState(false);
+  const [docCab, setDocCab] = useState<string | undefined>(undefined);
   const [hover, setHover] = useState<string | null>(null);
   const [openSel, setOpenSel] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -48,6 +54,7 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   const renders = useRef(0); renders.current++;
 
   const bounds = useMemo(() => contentBounds(layout), [layout]);
+  const [view, setView] = useState<ViewPref>(() => loadView());
   const cam = useCamera({ world: layout.world, view: bounds, edgePan: !paused && !openSel && !docOpen, paused: paused || docOpen, reduced });
   const camRef = useRef(cam.cam); camRef.current = cam.cam;
   const sizeRef = useRef(cam.size); sizeRef.current = cam.size;
@@ -156,7 +163,7 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   const onToggle = (cid: string) => update((r) => cycleState(layout, r, cid));
   const onPick = (cid: string, sid: string) => update((r) => setState(layout, r, cid, sid));
   const returnFocus = useRef<string | null>(null);
-  const onCabinet = (id: string) => { returnFocus.current = id; setSelected(null); setOpenSel(null); setDocOpen(true); };
+  const onCabinet = (id: string) => { returnFocus.current = id; setDocCab(id); setSelected(null); setOpenSel(null); setDocOpen(true); };
   const closeDoc = () => {
     // The pointer that closes the card must not also operate whatever lies underneath it.
     cam.dragged.current = true; window.setTimeout(() => { cam.dragged.current = false; }, 400);
@@ -168,11 +175,18 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   const onSceneFocus = (id: string | null) => { setHover(id); if (id && power !== 'normal') { const c = layout.controls.find((x) => x.id === id); if (c) fl.aimAtWorld(c.x, c.y); } };
 
   const solvedBefore = !!run.challengeId && done.includes(run.challengeId);
-  const simControls = (hasPower || layout.sim) ? (
+  const hasDevices = layout.controls.some((c) => isDevice(c.kind));
+  const evT = eventTime(run.simMs, run.reverseAt);
+  const simControls = (hasPower || hasSim(layout)) ? (
     <>
       <button onClick={() => setClockPaused(!clockPaused)} aria-pressed={clockPaused} data-testid="clock-btn">{clockPaused ? tr(lang, 'resume') : tr(lang, 'pause')}</button>
       {hasPower && effMode === 'free' && (
         <button className={power !== 'normal' ? 'on' : ''} aria-pressed={power !== 'normal'} data-testid="outage-btn" onClick={() => update((r) => setOutage(r, !r.outage))}>{tr(lang, 'blackout')}</button>
+      )}
+      {hasDevices && (
+        <button data-testid="event-btn" disabled={evT !== null} onClick={() => update((r) => triggerEvent(layout, r))} title={lang === 'fi' ? `Synteettinen testitapahtuma, ${EVENT_S} s simuloitua aikaa. Ei todellinen ilmiö.` : `Synthetic test event, ${EVENT_S} s of simulated time. Not a real phenomenon.`}>
+          {evT !== null ? (lang === 'fi' ? `Tapahtuma ${evT.toFixed(0)} s` : `Event ${evT.toFixed(0)} s`) : (lang === 'fi' ? 'Käynnistä testitapahtuma' : 'Start test event')}
+        </button>
       )}
       {power !== 'normal' && (
         <>
@@ -185,6 +199,13 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
     </>
   ) : null;
 
+  // A command that changed an object but has no effect in the drawn network is explained next to the object.
+  const noEffect = useMemo(() => {
+    const lc = run.lastChanged; if (!lc || !layout.net) return null;
+    const an = analyse(layout, run.states, powerAvailable(layout, run));
+    const r = an.reason[lc.id]; const c = layout.controls.find((x) => x.id === lc.id);
+    return r && ['unpowered', 'no-source', 'no-sink', 'disconnected'].includes(r) && c ? { id: lc.id, text: reasonText(r, lang), n: lc.n } : null;
+  }, [layout, run.states, run.lastChanged, run.outage, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const selectedVisible = selected && (!lit || lit.has(selected)) ? selected : null;
   return (
     <div className="workspace">
@@ -200,10 +221,12 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
           <Scene layout={layout} run={run} lang={lang} cam={cam.cam} size={cam.size} fitZ={cam.fitZ}
             hover={hover} setHover={onSceneFocus} onControl={onToggle} onPick={onPick}
             open={openSel} setOpen={setOpenSel} dragged={cam.dragged}
-            view="kuva" selected={selectedVisible} onSelect={setSelected} onCabinet={onCabinet}
+            view={view} reducedMotion={reduced} selected={selectedVisible} onSelect={setSelected} onCabinet={onCabinet}
             power={power} dark={dark} camRef={camRef} sizeRef={sizeRef} beam={fl.beam} lit={lit} cabinetOpen={docOpen} />
           {banner}
+          {noEffect && <div className="noeffect" role="status" data-ui="1" data-testid="no-effect" key={noEffect.n}><b>{noEffect.id}</b> {noEffect.text}</div>}
           {selectedVisible && <Inspector layout={layout} lang={lang} run={run} id={selectedVisible} onClose={() => setSelected(null)} onSet={onPick} onCabinet={onCabinet} />}
+          <ViewToggle lang={lang} view={view} onChange={(v) => { setView(v); saveView(v); }} />
           <div className="zoombox" data-ui="1">
             <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1.3)} aria-label={tr(lang, 'zoomIn')} title={tr(lang, 'zoomIn')}>+</button>
             <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1 / 1.3)} aria-label={tr(lang, 'zoomOut')} title={tr(lang, 'zoomOut')}>−</button>
@@ -212,7 +235,7 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
         </div>
         <Instruments layout={layout} run={run} lang={lang} />
       </div>
-      {docOpen && layout.lines?.length ? <LineCardDoc layout={layout} lang={lang} refCol={refCol} setRefCol={setRefCol} onClose={closeDoc} /> : null}
+      {docOpen && layout.lines?.length ? <LineCardDoc layout={layout} cabinet={docCab} lang={lang} refCol={refCol} setRefCol={setRefCol} onClose={closeDoc} /> : null}
     </div>
   );
 }

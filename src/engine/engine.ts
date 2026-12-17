@@ -1,5 +1,7 @@
 import { isReadonlyKind } from './kinds';
-import { envMoving, equilibrium, hasSim, stepEnv } from './physics';
+import { envMoving, equilibrium, hasSim, powerAvailable, stepEnv } from './physics';
+import { eventPending, isDevice } from './devices';
+import { analyse } from './network';
 import type { Action, Challenge, Control, Failure, L10n, Layout, Mode, Pred, Run } from './types';
 
 export const STEP_MS = 50;
@@ -47,7 +49,7 @@ export function startRun(l: Layout, challengeId: string | null = null): Run {
   const run: Run = {
     states, activeMode: ch ? ch.startMode : null, requestedMode: null,
     challengeId: ch ? ch.id : null, visited: {}, latched: {}, meters, acc: 0, simMs: 0, moves: 0,
-    status: 'playing', broken: false, lastChanged: null, failures: null, attempts: 0,
+    status: 'playing', broken: false, lastChanged: null, failures: null, attempts: 0, reverseAt: null,
   };
   // The environment starts in the steady state of the starting configuration, so a scenario begins consistently.
   if (hasSim(l)) run.env = equilibrium(l, run);
@@ -74,6 +76,19 @@ export function evalPred(l: Layout, run: Run, p: Pred, optimistic = false, depth
       return p.op === '>=' ? n >= p.n : p.op === '<=' ? n <= p.n : n === p.n;
     }
     case 'same': return run.states[p.a] !== undefined && run.states[p.a] === run.states[p.b];
+    case 'net': {
+      if (optimistic) return true;
+      const an = analyse(l, run.states, powerAvailable(l, run));
+      switch (p.k) {
+        case 'supply': return an.supplyQ > 0;
+        case 'filtered': return an.supplyFiltered === true;
+        case 'unfiltered': return an.supplyFiltered === false;
+        case 'extract': return an.extractQ > 0;
+        case 'water': return Object.values(an.water).some((r) => r === 'ok');
+        case 'sewer': return Object.values(an.sewer).some((r) => r === 'ok');
+      }
+      return false;
+    }
     case 'env': {
       if (optimistic) return true;
       const v = run.env ? (p.k === 'p' ? run.env.p : run.env.T) : null;
@@ -160,6 +175,9 @@ export function cycleState(l: Layout, run: Run, cid: string): Run {
   return setState(l, run, cid, c.states[(i + 1) % c.states.length].id);
 }
 
+/** Start (or restart) the synthetic reverse event. A fixture for the closure behaviour, not a real event model. */
+export const triggerEvent = (l: Layout, run: Run): Run => (l.controls.some((c) => isDevice(c.kind)) ? { ...run, reverseAt: run.simMs, lastChanged: { id: l.controls.find((c) => isDevice(c.kind))!.id, n: (run.lastChanged?.n ?? 0) + 1 } } : run);
+
 /** Choosing a target never touches objects. */
 export const requestMode = (run: Run, m: string | null): Run => ({ ...run, requestedMode: m, failures: null });
 
@@ -174,7 +192,7 @@ export function meterMoving(l: Layout, run: Run): boolean {
 /** True when advancing time would change anything: a moving meter or a pending timed power interruption. */
 export function timeMoving(l: Layout, run: Run): boolean {
   const ch = challengeOf(l, run);
-  return meterMoving(l, run) || (ch?.blackoutAt !== undefined && !run.latched.blackout) || envMoving(l, run);
+  return meterMoving(l, run) || (ch?.blackoutAt !== undefined && !run.latched.blackout) || envMoving(l, run) || eventPending(l.controls, run.simMs, run.reverseAt);
 }
 
 export function tick(l: Layout, run: Run, dtMs: number): Run {
@@ -190,7 +208,7 @@ export function tick(l: Layout, run: Run, dtMs: number): Run {
     acc -= STEP_MS; simMs += STEP_MS;
     // The scheduled interruption is applied inside the step so the environment sees power vanish at the exact tick.
     if (ch?.blackoutAt !== undefined && !latched.blackout && simMs >= ch.blackoutAt * 1000) { latched = { ...latched, blackout: true }; outage = true; }
-    if (env) env = stepEnv(l, { states: r.states, outage }, env, STEP_MS);
+    if (env) env = stepEnv(l, { states: r.states, outage, reverseAt: r.reverseAt, simMs }, env, STEP_MS);
     r = { ...r, outage, latched, ...(env ? { env } : {}) };
     if (ch?.meter) {
       const m = ch.meter;
@@ -290,6 +308,7 @@ export function describePred(l: Layout, p: Pred): L10n {
       return k === 'fi' ? `${opf} ${p.n} kohteesta [${p.cs.join(', ')}] tilassa ${st}` : `${opf} ${p.n} of [${p.cs.join(', ')}] in state ${st}`;
     });
     case 'same': return both((k) => k === 'fi' ? `${nm(p.a).fi} ja ${nm(p.b).fi} samassa tilassa` : `${nm(p.a).en} and ${nm(p.b).en} in the same state`);
+    case 'net': return both((k) => ({ supply: ['tuloilma kulkee', 'supply air flows'], filtered: ['kaikki tuloilma suodatettua', 'all supply air filtered'], unfiltered: ['tuloilmaa suodattamatta', 'unfiltered supply air'], extract: ['poisto toimii', 'extract works'], water: ['vesi saatavilla', 'water available'], sewer: ['viemäri toimii', 'sewer drains'] }[p.k][k === 'fi' ? 0 : 1]));
   }
 }
 
@@ -312,6 +331,7 @@ export function play(l: Layout, run: Run, actions: Action[]): Run {
     if (a.t === 'set') r = setState(l, r, a.c, a.s);
     else if (a.t === 'wait') r = tick(l, r, a.ms);
     else if (a.t === 'request') r = requestMode(r, a.m);
+    else if (a.t === 'event') r = triggerEvent(l, r);
     else r = activate(l, r).run;
   }
   return r;

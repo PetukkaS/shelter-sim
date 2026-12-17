@@ -63,6 +63,8 @@ export function reconcileRun(layout: Layout, r0: unknown, trustedFp: boolean): R
   run = withDerived(layout, run);
   // The environment is kept when it is valid for this layout; otherwise it restarts in the steady state of the stored positions.
   if (hasSim(layout)) run = { ...run, env: sanitiseEnv(r.env) ?? equilibrium(layout, run) }; else delete run.env;
+  // The synthetic event clock only survives when it lies inside the stored simulated time.
+  run = { ...run, reverseAt: typeof r.reverseAt === 'number' && Number.isFinite(r.reverseAt) && r.reverseAt >= 0 && r.reverseAt <= run.simMs ? r.reverseAt : null };
   // Even with a matching fingerprint an active mode must still hold; recompute rather than trust.
   if (run.activeMode && !activeModeHolds(layout, run)) run = { ...run, activeMode: null };
   if (run.status === 'won' && !(ch && run.activeMode === ch.target)) run = { ...run, status: 'playing' };

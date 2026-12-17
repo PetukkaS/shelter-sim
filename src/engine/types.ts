@@ -9,7 +9,9 @@ export type Family =
 export type ControlKind =
   | 'pdoor' | 'gdoor' | 'pesc' | 'wvalve' | 'svalve' | 'linjakaappi' | 'phatch' | 'fanunit' | 'filter' | 'valve' | 'damper' | 'gauge' | 'panel' | 'elcab' | 'generator' | 'watertank' | 'toilet'
   | 'lamp' | 'desklamp' | 'reading' | 'switch' | 'divider' | 'sign' | 'selector'
-  | 'cupboard' | 'bin' | 'chairs' | 'hatch' | 'door' | 'vent' | 'boards';
+  | 'cupboard' | 'bin' | 'chairs' | 'hatch' | 'door' | 'vent' | 'boards'
+  /* v1.2 connected equipment: ports, media and roles are defined in kinds.ts */
+  | 'ivunit' | 'diverter' | 'intake' | 'diffuser' | 'exhin' | 'outlet' | 'relief' | 'backflow' | 'reliefclosure' | 'wmain' | 'sout';
 
 export type DecorKind =
   | 'table' | 'shelf' | 'bench' | 'lockers' | 'pillar' | 'goal' | 'court' | 'crates'
@@ -23,10 +25,49 @@ export interface StateDef { id: string; label: L10n }
 export interface Room {
   id: string; name: L10n; x: number; y: number; w: number; h: number; floor: FloorKind;
 }
+/** Edge of a room rectangle. */
+export type Edge = 'n' | 'e' | 's' | 'w';
+/**
+ * Wall anchor (schema 5). The object sits on a wall and follows it when rooms are resized. `ref` is a room id (with
+ * `edge`) or a free wall id. `at` is the position along the wall in world units. `side` is the side of the wall the
+ * body faces: -1 = north or west, 1 = south or east.
+ */
+export interface Anchor { ref: string; edge?: Edge; at: number; side: 1 | -1 }
+/** Medium carried by a connection. Kanava = air, Vesiputki = water, Viemäri = sewer. */
+export type Medium = 'air' | 'water' | 'sewer';
+/** Typed local port of an equipment kind. Local coordinates, `dir` is the outward direction in degrees (0 = +x, 90 = +y). */
+export interface PortDef { id: string; medium: Medium; x: number; y: number; dir: 0 | 90 | 180 | 270 }
+/** End of a connection: an equipment port, an explicit junction, or a free (dangling) end that contributes nothing. */
+export type Endpoint = { c: string; p: string } | { j: string } | { x: number; y: number };
+export interface NetEdge { id: string; medium: Medium; a: Endpoint; b: Endpoint; /** World-coordinate bends, in order from a to b. */ bends: { x: number; y: number }[] }
+export interface Junction { id: string; medium: Medium; x: number; y: number }
+/** The functional network (schema 5). When present it alone decides reachability. */
+export interface Network { edges: NetEdge[]; junctions: Junction[] }
+/**
+ * Illustrative game parameters of a wall-mounted relief or reverse-closure device. Dimensionless game values and
+ * simulated seconds. They are NOT manufacturer ratings, blast thresholds or leakage rates.
+ */
+export interface DeviceParams {
+  /** Relief response threshold on the game's relative pressure scale (1 = the game's reference overpressure). */
+  threshold: number;
+  /** Closure delay after a reverse event starts, simulated seconds. */
+  delay: number;
+  /** Residual passage while closed, 0 = perfect seal, 1 = fully open (dimensionless). */
+  residual: number;
+  /** After the event: 'auto' reopens after `recoveryTime`, 'manual' stays closed until the run is reset. */
+  recovery: 'auto' | 'manual';
+  recoveryTime: number;
+}
 /** Axis-aligned extra wall segment. */
 export interface Wall { id: string; x1: number; y1: number; x2: number; y2: number }
-/** Gap cut through walls, axis-aligned. (x,y) is the start, len along `dir`. */
-export interface Opening { id: string; x: number; y: number; len: number; dir: 'h' | 'v' }
+/** Gap cut through walls, axis-aligned. (x,y) is the start, len along `dir`. `owner` is the object whose aperture it is (schema 5). */
+export interface Opening { id: string; x: number; y: number; len: number; dir: 'h' | 'v'; owner?: string }
+/**
+ * Persistent removal of part of the boundary shared by two rooms (schema 5). `a`..`b` is the removed range along the
+ * wall axis in world units. Both room ids, names and floor areas stay untouched; the override simply stops the wall
+ * being generated there. Restoring deletes the override.
+ */
+export interface BoundaryCut { id: string; rooms: [string, string]; a: number; b: number }
 export interface Decor {
   id: string; kind: DecorKind; x: number; y: number; rot: 0 | 90 | 180 | 270; w?: number; h?: number;
 }
@@ -38,8 +79,16 @@ export interface Group { id: string; name: L10n }
 export interface Observation { rules: { when: Record<string, string>; show: string }[]; fallback: string }
 
 export interface Control {
-  id: string; kind: ControlKind; name: L10n; group: string;
+  id: string; kind: ControlKind; name: L10n;
+  /** Optional group membership (schema 5). Independent equipment has none. */
+  group?: string;
   x: number; y: number; rot: 0 | 90 | 180 | 270;
+  /** Wall anchor (schema 5). Independent of group membership. */
+  anchor?: Anchor;
+  /** The wall this object was anchored to is gone and the player chose to detach it. Shown as unresolved in the editor. */
+  unresolved?: boolean;
+  /** Game parameters of relief and reverse-closure devices. */
+  params?: DeviceParams;
   /** Mirror the symbol (door handing, valve side). A generic visual variant. */
   flip?: boolean;
   /** Only for read-only kinds (gauge, panel). */
@@ -74,7 +123,9 @@ export type Pred =
   | { t: 'same'; a: string; b: string }
   | { t: 'meter'; id: string; min: number }
   /** Measured environment (illustrative simulation): relative pressure `p` or temperature `T` compared with a value. */
-  | { t: 'env'; k: 'p' | 'T'; op: '>=' | '<='; v: number };
+  | { t: 'env'; k: 'p' | 'T'; op: '>=' | '<='; v: number }
+  /** Connected supply (schema 5): `supply` = at least one effective supply path, `filtered` = every effective supply path passes a filter. */
+  | { t: 'net'; k: 'supply' | 'filtered' | 'unfiltered' | 'extract' | 'water' | 'sewer' };
 
 export interface Milestone { id: string; label: L10n; when: Pred }
 export interface MeterDef {
@@ -138,7 +189,7 @@ export interface SimDef {
 }
 
 export interface Layout {
-  schema: 2 | 3 | 4;
+  schema: 2 | 3 | 4 | 5;
   id: string; name: L10n; fictional: boolean; bundled?: boolean;
   blurb?: L10n;
   world: { w: number; h: number };
@@ -146,6 +197,10 @@ export interface Layout {
   rooms: Room[]; walls: Wall[]; openings: Opening[]; decor: Decor[];
   groups: Group[]; controls: Control[]; modes: Mode[]; challenges: Challenge[];
   lines?: Line[]; lights?: Light[]; power?: PowerDef; sim?: SimDef;
+  /** Functional network (schema 5). Present = the network decides reachability and `sim` role lists are ignored. */
+  net?: Network;
+  /** Persistent removals of shared room boundaries (schema 5). */
+  cuts?: BoundaryCut[];
 }
 
 /** Illustrative environment: p is relative differential pressure (0 = equalised with outside), T is an illustrative temperature in degrees C. */
@@ -170,6 +225,8 @@ export interface Run {
   lastChanged: { id: string; n: number } | null;
   failures: Failure[] | null;
   attempts: number;
+  /** Simulated time (ms) at which the synthetic reverse event was started, or null. Fixture only: not a real event model. */
+  reverseAt?: number | null;
 }
 
 export interface Failure { code: 'no-target' | 'mode' | 'goal' | 'milestone' | 'meter'; text: L10n; detail: L10n[] }
@@ -178,4 +235,5 @@ export type Action =
   | { t: 'set'; c: string; s: string }
   | { t: 'wait'; ms: number }
   | { t: 'request'; m: string }
-  | { t: 'activate' };
+  | { t: 'activate' }
+  | { t: 'event' };

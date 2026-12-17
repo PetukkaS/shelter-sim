@@ -14,6 +14,12 @@ import { AMBER, FLOOR, INK, MONO, PAPER, SERIF, TEAL, WALL_FILL } from './palett
 import type { Cam } from './useCamera';
 import { contentBounds } from './bounds';
 import { controlBox } from '../engine/geometry';
+import { NetLayer, OpenPorts } from './NetLayer';
+import { pieces } from '../engine/walls';
+import type { NetHighlight } from './NetLayer';
+import { analyse, networkOfControl, networkOf as networkOfEdge } from '../engine/network';
+import { powerAvailable } from '../engine/physics';
+import { PHASE_LABEL, deviceState, isDevice } from '../engine/devices';
 
 const T = 8; // wall thickness
 const DRAW_BG = '#FBF7EA';
@@ -99,6 +105,7 @@ const WorldArt = memo(function WorldArt({ layout, lang, labelK, view }: { layout
   const rock = useMemo(() => (layout.rock && layout.rooms.length ? rockGeom(layout) : null), [layout]);
   const w = layout.world.w, h = layout.world.h;
   const tb = useMemo(() => contentBounds(layout), [layout]);
+  const wp = useMemo(() => pieces(layout), [layout.rooms, layout.walls, layout.openings, layout.cuts]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <g>
       <rect x={0} y={0} width={w} height={h} fill={draw ? DRAW_BG : PAPER} />
@@ -137,20 +144,22 @@ const WorldArt = memo(function WorldArt({ layout, lang, labelK, view }: { layout
         return <g key={d.id} transform={`translate(${d.x} ${d.y}) rotate(${d.rot})`}>{draw ? <DecorLine kind={d.kind} w={d.w ?? k.w} h={d.h ?? k.h} /> : <DecorSymbol kind={d.kind} w={d.w ?? k.w} h={d.h ?? k.h} />}</g>;
       })}
       <g filter={draw ? undefined : 'url(#wobble)'}>
-        {layout.rooms.map((r) => <rect key={'a' + r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke={INK} strokeWidth={T + 1.6} strokeLinejoin="miter" />)}
-        {layout.walls.map((s) => <line key={'b' + s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={INK} strokeWidth={T + 1.6} strokeLinecap="square" />)}
-        {layout.rooms.map((r) => <rect key={'c' + r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke={draw ? INK : WALL_FILL} strokeWidth={T - 1.6} />)}
-        {layout.walls.map((s) => <line key={'d' + s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={draw ? INK : WALL_FILL} strokeWidth={T - 1.6} strokeLinecap="square" />)}
-        {!draw && layout.rooms.map((r) => <rect key={'e' + r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke="url(#hatch)" strokeWidth={T - 1.6} />)}
-        {!draw && layout.walls.map((s) => <line key={'f' + s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke="url(#hatch)" strokeWidth={T - 1.6} strokeLinecap="square" />)}
+        {/* One stroke per wall piece. Coincident room edges are a single wall; removed shared walls and openings are real gaps, nothing is painted over. */}
+        {wp.map((q, i) => {
+          const e = (T + 1.6) / 2;
+          const x1 = q.dir === 'h' ? q.a - (q.extA ? e : 0) : q.c, x2 = q.dir === 'h' ? q.b + (q.extB ? e : 0) : q.c;
+          const y1 = q.dir === 'h' ? q.c : q.a - (q.extA ? e : 0), y2 = q.dir === 'h' ? q.c : q.b + (q.extB ? e : 0);
+          return <line key={'a' + i} data-wall={`${q.dir}${q.c}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke={INK} strokeWidth={T + 1.6} strokeLinecap="butt" />;
+        })}
+        {wp.map((q, i) => {
+          const e = (T + 1.6) / 2 - 0.8;
+          const x1 = q.dir === 'h' ? q.a - (q.extA ? e : 0) : q.c, x2 = q.dir === 'h' ? q.b + (q.extB ? e : 0) : q.c;
+          const y1 = q.dir === 'h' ? q.c : q.a - (q.extA ? e : 0), y2 = q.dir === 'h' ? q.c : q.b + (q.extB ? e : 0);
+          return <g key={'c' + i}><line x1={x1} y1={y1} x2={x2} y2={y2} stroke={draw ? INK : WALL_FILL} strokeWidth={T - 1.6} strokeLinecap="butt" />{!draw && <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="url(#hatch)" strokeWidth={T - 1.6} strokeLinecap="butt" />}</g>;
+        })}
         {layout.openings.map((o) => {
           const hz = o.dir === 'h';
-          return (
-            <g key={o.id}>
-              <rect x={hz ? o.x : o.x - (T + 2) / 2} y={hz ? o.y - (T + 2) / 2 : o.y} width={hz ? o.len : T + 2} height={hz ? T + 2 : o.len} fill={draw ? '#FFFDF5' : FLOOR.concrete} />
-              <path d={hz ? `M${o.x} ${o.y - 6}V${o.y + 6}M${o.x + o.len} ${o.y - 6}V${o.y + 6}` : `M${o.x - 6} ${o.y}H${o.x + 6}M${o.x - 6} ${o.y + o.len}H${o.x + 6}`} stroke={INK} strokeWidth={1.8} />
-            </g>
-          );
+          return <path key={o.id} d={hz ? `M${o.x} ${o.y - 6}V${o.y + 6}M${o.x + o.len} ${o.y - 6}V${o.y + 6}` : `M${o.x - 6} ${o.y}H${o.x + 6}M${o.x - 6} ${o.y + o.len}H${o.x + 6}`} stroke={INK} strokeWidth={1.8} />;
         })}
       </g>
       <g transform={`translate(${tb.x + tb.w - 190} ${tb.y + tb.h - 34})`} style={{ pointerEvents: 'none' }} opacity={0.85}>
@@ -189,10 +198,15 @@ export interface SceneProps {
   onCabinet?: (id: string) => void;
   /** The line card is open: cabinet doors are drawn open. */
   cabinetOpen?: boolean;
+  /** Draw edge ids and show unconnected ports (editor and Tunnukset). */
+  netDetail?: boolean;
+  /** Highlight this network only (edge id of an edge in it) and dim the rest. */
+  netEdge?: string | null;
+  reducedMotion?: boolean;
 }
 
 /** Fields of the run that change what the scene draws. The environment (pressure, temperature) is not one of them. */
-const runView = (r: Run | null) => (r ? [r.states, r.activeMode, r.requestedMode, r.status, r.lastChanged, r.outage] : []);
+const runView = (r: Run | null) => (r ? [r.states, r.activeMode, r.requestedMode, r.status, r.lastChanged, r.outage, r.reverseAt, r.reverseAt != null ? Math.floor(r.simMs / 200) : 0] : []);
 const sameProps = (a: SceneProps, b: SceneProps): boolean => {
   const ka = Object.keys(a) as (keyof SceneProps)[], kb = Object.keys(b) as (keyof SceneProps)[];
   if (ka.length !== kb.length) return false;
@@ -223,6 +237,15 @@ function SceneImpl(p: SceneProps) {
   const stateOf = (c: Control) => (run ? run.states[c.id] : c.initial);
   const siOf = (c: Control) => (c.kind === 'linjakaappi' ? (p.cabinetOpen ? 1 : 0) : Math.max(0, c.states.findIndex((st) => st.id === stateOf(c))));
   const hov = p.hover && visible(p.hover) ? layout.controls.find((c) => c.id === p.hover) : undefined;
+  const net = layout.net;
+  const sel = p.selected ? layout.controls.find((c) => c.id === p.selected) : undefined;
+  const netHi: NetHighlight | null = useMemo(() => {
+    if (!net) return null;
+    if (p.netEdge) { const e = net.edges.find((x) => x.id === p.netEdge); if (e) return networkOfEdge(layout, e.id); }
+    if (sel && net.edges.some((e) => ('c' in e.a && e.a.c === sel.id) || ('c' in e.b && e.b.c === sel.id))) return networkOfControl(layout, sel.id);
+    return null;
+  }, [net, layout, p.netEdge, sel]);
+  const flow = useMemo(() => (net && run ? analyse(layout, run.states, powerAvailable(layout, run)).flowEdges : undefined), [net, layout, run?.states, run?.outage]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickable = layout.controls.filter((c) => visible(c.id));
 
   return (
@@ -238,6 +261,7 @@ function SceneImpl(p: SceneProps) {
               <DecorSymbol kind="indicator" w={indicator.w ?? 150} h={indicator.h ?? 34} modes={layout.modes} activeMode={run?.activeMode ?? null} settling={false} lang={lang} />
             </g>
           )}
+          {net && <NetLayer layout={layout} view={view} lang={lang} flow={flow} highlight={netHi} selectedEdge={p.netEdge} s={s} reduced={p.reducedMotion} ids={p.netDetail || view === 'tunnukset'} />}
           {ordered.map((c) => {
             const sid = stateOf(c);
             const si = siOf(c);
@@ -256,6 +280,17 @@ function SceneImpl(p: SceneProps) {
                     <g transform="scale(0.5)"><ControlSymbol kind={c.kind} si={si} n={c.states.length} len={CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} view="piirustus" /></g>
                   </g>
                 )}
+                {run && isDevice(c.kind) && (() => {
+                  const ds = deviceState(c, run.env?.p ?? 0, run.simMs, run.reverseAt);
+                  const k = Math.max(1, s * 0.9);
+                  return (
+                    <g data-device={c.id} data-phase={ds.phase} transform={`translate(0 ${b.h / 2 + 8 * k}) scale(${k})`}>
+                      <rect x={-26} y={-6} width={52} height={12} rx={6} fill="#FFFBEF" stroke={INK} strokeWidth={0.9} />
+                      <rect x={-24} y={-4} width={Math.max(0, 48 * (ds.phase === 'open' ? 0 : ds.phase === 'closing' ? ds.progress : 1))} height={8} rx={4} fill={ds.phase === 'residual' ? AMBER : TEAL} opacity={0.75} />
+                      <text y={3} textAnchor="middle" fontFamily={MONO} fontSize={7.5} fill={INK}>{PHASE_LABEL[ds.phase][lang]}</text>
+                    </g>
+                  );
+                })()}
                 {pulse > 0 && <circle key={pulse} className="pulse" r={Math.max(b.lw, b.lh) / 2 + 4} fill="none" stroke={AMBER} strokeWidth={2} />}
                 {active && <rect x={-b.lw / 2 - 4} y={-b.lh / 2 - 4 + b.lcy} width={b.lw + 8} height={b.lh + 8} rx={5} fill="none" stroke={TEAL} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
               </g>
@@ -280,6 +315,7 @@ function SceneImpl(p: SceneProps) {
               </g>
             );
           })}
+          {net && (p.netDetail || view === 'tunnukset') && <OpenPorts layout={layout} s={s} hi={netHi} />}
           {p.worldOverlay}
           {won && indicator && (
             <g transform={`translate(${indicator.x} ${indicator.y})`}>

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 (2026-12-17)
+
+* Connection-based editor and simulation (schema 5). Drawn ducts, water pipes and sewers decide what each object does: reachability, flow, filtering and pressure come from the network, not from role lists. Ports, junctions (T-branches), crossings that never connect, medium checks.
+* Drawing tools: drag from a port or click with waypoints, live orthogonal preview, snapping, Esc/Backspace/Enter, edge handles, branching from an existing run, inline insertion; touch bar. Views Kuva, Tunnukset, Piirustus, also in play.
+* Run status per object (power, switch, effective operation, short reason), no-effect notice, relief/closure devices with game properties and a synthetic test event. No real-world ratings.
+* Walls: live door/hatch ghost with snapping, R rotates, Shift+R reverses, M mirrors, owned openings, "Poista väliseinä" removes shared walls in one undoable action, orphan dialog.
+* Independent objects (no mandatory groups, "Ei ryhmää"); one cabinet opens one line, suggestions and conflict handling, cabinet-scoped line card with an index of all lines.
+* Inert decorations removed from the palette and bundled shelters; the three shelters are rebuilt as connected networks (basement simple, school branching, rock shelter with four cabinets and a shared electrical cabinet). Older layouts keep legacy semantics; see `docs/MIGRATION.md`.
+* 224 unit tests, 18 browser checks.
+
 ## 1.1.0 (2026-12-17)
 
 * Darkness hides all physical equipment, labels and indicators; only objects lit by normal, emergency, generator or flashlight light can be seen, hovered, focused and operated. Flashlight for pointer, keyboard (F, L, arrows) and touch.

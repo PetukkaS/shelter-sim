@@ -1,3 +1,4 @@
+import { detachControl } from './netOps';
 import { CONTROL_KINDS, DECOR_KINDS, isInertKind } from './kinds';
 import { LIMITS } from './limits';
 import type { Challenge, Control, ControlKind, DecorKind, Layout, Light, Line, Pred, SimDef } from './types';
@@ -22,10 +23,11 @@ export const newLayoutId = () => `u-${Date.now().toString(36)}${Math.floor(Math.
 
 export function blankLayout(): Layout {
   return {
-    schema: 4, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
+    schema: 5, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
     world: { w: 1200, h: 800 }, rooms: [], walls: [], openings: [],
     decor: [{ id: 'indikaattori', kind: 'indicator', x: 600, y: 50, rot: 0 }],
-    groups: [{ id: 'ryhma1', name: { fi: 'Ryhmä 1', en: 'Group 1' } }], controls: [], modes: [], challenges: [],
+    groups: [], controls: [], modes: [], challenges: [],
+    net: { edges: [], junctions: [] },
   };
 }
 
@@ -50,14 +52,13 @@ export function growWorld(l: Layout): Layout {
 export function addControl(l: Layout, kind: ControlKind, x: number, y: number, rot: 0 | 90 | 180 | 270 = 0): { layout: Layout; id: string } {
   const spec = CONTROL_KINDS[kind];
   const id = uniqueId(l, spec.code);
-  const groups = l.groups.length ? l.groups : [{ id: 'ryhma1', name: { fi: 'Ryhmä 1', en: 'Group 1' } }];
   const n = l.controls.filter((c) => c.kind === kind).length + 1;
   const ctl: Control = {
-    id, kind, name: { fi: `${spec.name.fi} ${n}`, en: `${spec.name.en} ${n}` }, group: groups[0].id, x, y, rot,
+    id, kind, name: { fi: `${spec.name.fi} ${n}`, en: `${spec.name.en} ${n}` }, x, y, rot,
     ...(spec.extendable ? { len: spec.w } : {}), states: clone(spec.states), initial: spec.states[0].id,
     ...(spec.readonly ? { observe: { rules: [], fallback: spec.states[0].id } } : {}),
   };
-  return { layout: { ...l, groups, controls: [...l.controls, ctl] }, id };
+  return { layout: { ...l, controls: [...l.controls, ctl] }, id };
 }
 export function addDecor(l: Layout, kind: DecorKind, x: number, y: number): { layout: Layout; id: string } {
   const id = uniqueId(l, 'sis');
@@ -97,7 +98,9 @@ export function renameControl(l: Layout, from: string, to: string): Layout {
 }
 
 /** Removes the control and the mechanical references to it. Predicate references stay and get flagged by validation. */
-export function deleteControl(l: Layout, id: string): Layout {
+export function deleteControl(l0: Layout, id: string): Layout {
+  const l1 = detachControl(l0, id);
+  const l = { ...l1, openings: l1.openings.filter((o) => o.owner !== id) };
   const drop = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id));
   return {
     ...l, controls: l.controls.filter((c) => c.id !== id).map((c) => (c.observe
@@ -106,7 +109,7 @@ export function deleteControl(l: Layout, id: string): Layout {
     modes: l.modes.map((m) => ({ ...m, requires: drop(m.requires) })),
     challenges: l.challenges.map((c) => ({ ...c, start: drop(c.start) })),
     // A deleted cabinet takes its line card with it; a deleted member leaves its line.
-    ...(l.lines ? { lines: l.lines.filter((ln) => ln.cabinet !== id).map((ln) => ({ ...ln, members: ln.members.filter((m) => m.c !== id), ...(ln.links ? { links: ln.links.filter(([a, b]) => a !== id && b !== id) } : {}), ...(ln.pos ? { pos: Object.fromEntries(Object.entries(ln.pos).filter(([k]) => k !== id)) } : {}) })) } : {}),
+    ...(l.lines ? { lines: (l.net ? l.lines.map((ln) => (ln.cabinet === id ? { ...ln, cabinet: '' } : ln)) : l.lines.filter((ln) => ln.cabinet !== id)).map((ln) => ({ ...ln, members: ln.members.filter((m) => m.c !== id), ...(ln.links ? { links: ln.links.filter(([a, b]) => a !== id && b !== id) } : {}), ...(ln.pos ? { pos: Object.fromEntries(Object.entries(ln.pos).filter(([k]) => k !== id)) } : {}) })) } : {}),
     ...(l.power && l.power.generator === id ? { power: undefined } : {}),
     ...(l.sim ? { sim: dropSim(l.sim, id) } : {}),
   };
@@ -142,7 +145,7 @@ function tagFor(l: Layout, ln: Line, cid: string): string {
 
 /** New empty line for a cabinet. The id is L1, L2 ... */
 export function addLine(l: Layout, cabinet: string): { layout: Layout; id: string } | null {
-  if (!l.controls.some((c) => c.id === cabinet && isInertKind(c.kind)) || (l.lines ?? []).length >= LIMITS.lines) return null;
+  if ((cabinet && !l.controls.some((c) => c.id === cabinet && isInertKind(c.kind))) || (l.lines ?? []).length >= LIMITS.lines) return null;
   const used = new Set((l.lines ?? []).map((x) => x.id));
   let n = used.size + 1; while (used.has(`L${n}`)) n++;
   const id = `L${n}`;
@@ -184,7 +187,29 @@ export const setPos = (l: Layout, lineId: string, cid: string, x: number, y: num
   mapLine(l, lineId, (ln) => ({ ...ln, pos: { ...(ln.pos ?? {}), [cid]: { x: Math.min(100, Math.max(0, Math.round(x))), y: Math.min(100, Math.max(0, Math.round(y))) } } }));
 /** Back to the automatic drawing: drops authored positions. */
 export const defaultDrawing = (l: Layout, lineId: string): Layout => mapLine(l, lineId, ({ pos: _p, ...ln }) => { void _p; return ln; });
-export const setCabinet = (l: Layout, lineId: string, cabinet: string): Layout => mapLine(l, lineId, (ln) => ({ ...ln, cabinet }));
+/** Assign a cabinet to a line. A cabinet opens one line: a line that held it before becomes unassigned (kept, not deleted). */
+export function setCabinet(l: Layout, lineId: string, cabinet: string): Layout {
+  const freed: Layout = cabinet ? { ...l, lines: (l.lines ?? []).map((ln) => (ln.id !== lineId && ln.cabinet === cabinet ? { ...ln, cabinet: '' } : ln)) } : l;
+  return mapLine(freed, lineId, (ln) => ({ ...ln, cabinet }));
+}
+/** Lines nothing opens (empty cabinet id or a cabinet that no longer exists). */
+export const unassignedLines = (l: Layout): Line[] => (l.lines ?? []).filter((ln) => !ln.cabinet || !l.controls.some((c) => c.id === ln.cabinet && isInertKind(c.kind)));
+/** Unassigned lines ordered by the distance from the cabinet to the nearest member of each line (lines without members last). */
+export function suggestLines(l: Layout, cabinet: string): { line: Line; d: number }[] {
+  const cab = l.controls.find((c) => c.id === cabinet); if (!cab) return [];
+  return unassignedLines(l).map((line) => {
+    let d = Infinity;
+    for (const m of line.members) { const c = l.controls.find((x) => x.id === m.c); if (c) d = Math.min(d, Math.hypot(c.x - cab.x, c.y - cab.y)); }
+    return { line, d };
+  }).sort((a, b) => a.d - b.d || a.line.id.localeCompare(b.line.id));
+}
+/** The one suggestion, or null when there is none or the two nearest are equally near (then the user picks). */
+export function bestSuggestion(l: Layout, cabinet: string): Line | null {
+  const s = suggestLines(l, cabinet);
+  if (!s.length || !Number.isFinite(s[0].d)) return null;
+  if (s.length > 1 && Math.abs(s[1].d - s[0].d) < 1) return null;
+  return s[0].line;
+}
 export const renameLine = (l: Layout, lineId: string, name: string): Layout => mapLine(l, lineId, (ln) => ({ ...ln, name: { fi: name.slice(0, LIMITS.text), en: name.slice(0, LIMITS.text) } }));
 
 export function addLight(l: Layout, x: number, y: number, backup = false): Layout {
@@ -264,3 +289,36 @@ export function addOpening(l: Layout, x: number, y: number, tol: number, len = 6
 }
 
 export const kindName = (k: ControlKind | DecorKind) => (k in CONTROL_KINDS ? CONTROL_KINDS[k as ControlKind].name : DECOR_KINDS[k as DecorKind].name);
+
+/* ---------------------------------------------------------------- envelope roles (graph layouts) */
+export type EnvRole = { kind: 'none' } | { kind: 'entrance'; group: number } | { kind: 'seal' } | { kind: 'electrical' };
+
+/** What this object currently does for the shelter envelope: entrance group (1-based), seal, electrical cabinet or nothing. */
+export function envRoleOf(l: Layout, id: string): EnvRole {
+  const g = (l.sim?.entrances ?? []).findIndex((grp) => grp.includes(id));
+  if (g >= 0) return { kind: 'entrance', group: g + 1 };
+  if (l.sim?.seals?.includes(id)) return { kind: 'seal' };
+  if (l.sim?.electrical === id) return { kind: 'electrical' };
+  return { kind: 'none' };
+}
+
+/** Assign an envelope role. Entrance groups are series paths: objects with the same group number are in series. */
+export function setEnvRole(l: Layout, id: string, role: EnvRole): Layout {
+  const sim: SimDef = { ...(l.sim ?? {}) };
+  const groups = (sim.entrances ?? []).map((g) => g.filter((x) => x !== id)).filter((g) => g.length);
+  const seals = (sim.seals ?? []).filter((x) => x !== id);
+  if (sim.electrical === id) delete sim.electrical;
+  if (role.kind === 'entrance') {
+    while (groups.length < role.group) groups.push([]);
+    groups[role.group - 1] = [...groups[role.group - 1], id];
+  }
+  if (role.kind === 'seal') seals.push(id);
+  if (role.kind === 'electrical') sim.electrical = id;
+  const out = groups.filter((g) => g.length);
+  if (out.length) sim.entrances = out; else delete sim.entrances;
+  if (seals.length) sim.seals = seals; else delete sim.seals;
+  return { ...l, sim };
+}
+
+/** Make `lineId` the one line of `cabinet`: other lines that held the cabinet become unassigned. */
+export const assignLine = (l: Layout, cabinet: string, lineId: string): Layout => setCabinet(l, lineId, cabinet);

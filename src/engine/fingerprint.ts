@@ -27,9 +27,20 @@ export function hash53(s: string): string {
  * Names, labels, positions, artwork kind, rooms and decoration are cosmetic and excluded.
  */
 function rules(l: Layout) {
-  return {
+  const base = {
     controls: l.controls.map((c) => ({ id: c.id, initial: c.initial, states: c.states.map((s) => s.id), observe: c.observe })).sort((a, b) => a.id.localeCompare(b.id)),
     modes: l.modes.map((m) => ({ id: m.id, requires: m.requires })),
+  };
+  // The drawn network decides the simulated response, so it is part of the rules. Legacy layouts keep their old fingerprint.
+  if (!l.net) return base;
+  return {
+    ...base,
+    net: {
+      edges: l.net.edges.map((e) => ({ id: e.id, m: e.medium, a: e.a, b: e.b })).sort((a, b) => a.id.localeCompare(b.id)),
+      junctions: l.net.junctions.map((j) => ({ id: j.id, m: j.medium })).sort((a, b) => a.id.localeCompare(b.id)),
+    },
+    params: l.controls.filter((c) => c.params).map((c) => ({ id: c.id, p: c.params })),
+    env: { entrances: l.sim?.entrances, seals: l.sim?.seals, electrical: l.sim?.electrical, generator: l.power?.generator },
   };
 }
 export const layoutFingerprint = (l: Layout): string => hash53(canon(rules(l)));

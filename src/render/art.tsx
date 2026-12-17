@@ -33,5 +33,6 @@ export const Flange = ({ x, y, w, h }: { x: number; y: number; w: number; h: num
   );
 };
 
-export type SymProps = { si: number; n: number; len?: number; lang: 'fi' | 'en'; stateLabel: string; names?: string[] };
+/** `dev` carries the time-dependent state of a wall-mounted relief or closure device (phase and closure progress). */
+export type SymProps = { si: number; n: number; len?: number; lang: 'fi' | 'en'; stateLabel: string; names?: string[]; dev?: { phase: 'open' | 'closing' | 'closed' | 'residual'; progress: number } };
 export type Wrap = (p: { children: ReactNode }) => ReactNode;
