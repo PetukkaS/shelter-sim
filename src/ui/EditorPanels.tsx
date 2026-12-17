@@ -1,9 +1,12 @@
 import { ID_RE, LIMITS } from '../engine/limits';
+import { damperSteps, driveOf, withDrive, withSteps } from '../engine/drive';
+import type { DriveCfg } from '../engine/drive';
 import { useMemo, useState } from 'react';
 import type { Observation, TermId } from '../engine/types';
 import type { ReactNode } from 'react';
 import type { Challenge, Control, Lang, Layout, Pred } from '../engine/types';
-import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, isInertKind, isReadonlyKind } from '../engine/kinds';
+import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, connOf, isInertKind, isReadonlyKind, isWallDevKind } from '../engine/kinds';
+import { OUT, defaultFlow, wallInfo } from '../engine/wallconn';
 import { TERMS, TERM_IDS } from '../engine/terminology';
 import { KindPreview } from './Catalogue';
 import { addLight, addLine, addMember, clone, copyLine, defaultDrawing, deleteControl, duplicateItem, moveMember, removeLight, removeLine, removeMember, renameControl, renameLine, rotate90, seedLineFromGroup, setCabinet, setPos, setTag, uniqueId, updateLight } from '../engine/editorOps';
@@ -16,7 +19,7 @@ import { envRoleOf, setEnvRole } from '../engine/editorOps';
 import type { DeviceParams } from '../engine/types';
 import { assignLine, bestSuggestion, suggestLines } from '../engine/editorOps';
 import { removeShared, restoreShared, sharedBoundaries, sharedCut } from '../engine/walls';
-import { dissolveJunction, mediumName, removeEdge, removeJunction } from '../engine/netOps';
+import { detachControl, dissolveJunction, mediumName, removeEdge, removeJunction } from '../engine/netOps';
 import { edgeFault } from '../engine/network';
 import type { Endpoint } from '../engine/types';
 
@@ -207,6 +210,10 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
         )}
         {isInertKind(c.kind) && <CabinetLine c={c} draft={draft} commit={commit} lang={lang} />}
         {draft.net && (isDoorLike(c) || c.kind === 'elcab') && <EnvelopeRole c={c} draft={draft} commit={commit} lang={lang} />}
+        {(c.kind === 'floordrain' || c.kind === 'sink' || c.kind === 'wc') && <TrapPanel c={c} draft={draft} commit={commit} lang={lang} />}
+        {c.kind === 'fanunit' && <DrivePanel c={c} draft={draft} commit={commit} lang={lang} />}
+        {c.kind === 'damper' && <StepsPanel c={c} draft={draft} commit={commit} lang={lang} />}
+        {draft.net && isWallDevKind(c.kind) && <WallPanel c={c} draft={draft} commit={commit} lang={lang} />}
         {draft.net && isDevice(c.kind) && <DeviceParamsEditor c={c} lang={lang} up={up} />}
         {isReadonlyKind(c.kind) && <ObserveEditor c={c} draft={draft} lang={lang} up={up} />}
         <IssueList issues={mine} lang={lang} />
@@ -342,7 +349,6 @@ export function ModesPanel({ lang, draft, commit, setSel, issues }: PanelProps) 
   return (
     <div className="form wide">
       <h3>{t('Tilat ja matriisi', 'Modes and matrix')}</h3>
-      <p className="muted">{t('Termi on pelkkä nimike Sisäministeriön julkaisun 2026:1 kohdasta 5.3. Se ei määritä laitteiden asentoja eikä ole ohje.', 'A term is only a label from section 5.3 of Ministry of the Interior publication 2026:1. It does not set equipment positions and is not guidance.')}</p>
       <p className="muted">{t('Jokainen sarake on peliin kuuluva tila. Valitse jokaiselle kohteelle vaadittu tila tai jätä rajaamatta (–).', 'Each column is a game mode. Pick the required state per object or leave it unconstrained (–).')}</p>
       <div className="mtx" data-scroll="1">
         <table className="matrix ed">
@@ -723,3 +729,110 @@ function CabinetLine({ c, draft, commit, lang }: { c: Control; draft: Layout; co
   );
 }
 const unassignCab = (l: Layout, cab: string): Layout => ({ ...l, lines: (l.lines ?? []).map((ln) => (ln.cabinet === cab ? { ...ln, cabinet: '' } : ln)) });
+
+/* ---------------------------------------------------------------- wall devices (schema 6) */
+const SPACE_NAME = (draft: Layout, id: string | null, lang: Lang): string => (id === null ? '?' : id === OUT ? (lang === 'fi' ? 'Ulkopuoli' : 'Outside') : draft.rooms.find((r) => r.id === id)?.name[lang] ?? id);
+
+/** The wall is the connection: which two spaces it joins, which way air may pass, and whether it is ducted at all. */
+function WallPanel({ c, draft, commit, lang }: { c: Control; draft: Layout; commit: (l: Layout) => void; lang: Lang }) {
+  const t = tt(lang);
+  const conn = connOf(c);
+  const info = wallInfo(draft, c);
+  const flow = c.flow ?? defaultFlow(c.kind);
+  const up = (p: Partial<Control>) => commit({ ...draft, controls: draft.controls.map((x) => (x.id === c.id ? { ...x, ...p } : x)) });
+  const setConn = (to: 'wall' | 'duct') => {
+    if (to === conn) return;
+    // Leaving the duct model keeps every run: the ends stay as open ends where the port was.
+    commit(to === 'wall' ? { ...detachControl(draft, c.id), controls: draft.controls.map((x) => (x.id === c.id ? { ...x, conn: 'wall' } : x)) } : { ...draft, controls: draft.controls.map((x) => (x.id === c.id ? { ...x, conn: 'duct' } : x)) });
+  };
+  const spaces = [{ id: OUT, name: SPACE_NAME(draft, OUT, lang) }, ...draft.rooms.map((r) => ({ id: r.id, name: r.name[lang] }))];
+  const sel = (side: 'front' | 'back') => (
+    <select aria-label={side === 'front' ? t('Edessä oleva tila', 'Space in front') : t('Takana oleva tila', 'Space behind')} data-testid={`wall-${side}`} value={c.sides?.[side] ?? ''}
+      onChange={(e) => up({ sides: { ...c.sides, [side]: e.target.value || undefined } })}>
+      <option value="">{t('Automaattinen', 'Automatic')}: {SPACE_NAME(draft, info.sides[side], lang)}</option>
+      {spaces.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+    </select>
+  );
+  return (
+    <details open data-testid="wall-panel">
+      <summary>{t('Seinäliitäntä', 'Wall connection')}</summary>
+      {c.kind !== 'wallvent' && (
+        <Field label={t('Liitäntätapa', 'Connection type')}>
+          <select value={conn} data-testid="wall-conn" onChange={(e) => setConn(e.target.value as 'wall' | 'duct')}>
+            <option value="wall">{t('Pelkkä seinä (ei kanavaa)', 'The wall itself (no duct)')}</option>
+            <option value="duct">{t('Kanavapääte (vanha malli)', 'Ducted endpoint (legacy variant)')}</option>
+          </select>
+        </Field>
+      )}
+      {conn === 'wall' && (
+        <>
+          <p className="muted" data-testid="wall-summary">
+            {info.sides.valid
+              ? `${SPACE_NAME(draft, info.sides.front, lang)} ⇄ ${SPACE_NAME(draft, info.sides.back, lang)} · ${info.exterior ? t('ulkoseinä', 'exterior wall') : info.internal ? t('sisäseinä: ei ulkoista virtausta', 'interior wall: no exterior flow') : t('epäselvä', 'ambiguous')}`
+              : t('Ei seinää: aseta laite seinälle.', 'No wall: place the device on a wall.')}
+          </p>
+          {info.problem === 'ambiguous' && <p className="warn" role="alert">{t('Seinän puolet ovat epäselvät. Valitse ne alta.', 'The sides of the wall are ambiguous. Choose them below.')}</p>}
+          <Field label={t('Edessä (laitteen kasvot)', 'Front (the side it faces)')}>{sel('front')}</Field>
+          <Field label={t('Takana', 'Behind')}>{sel('back')}</Field>
+          <Field label={t('Sallittu suunta', 'Allowed direction')}>
+            <select value={flow} data-testid="wall-flow" disabled={c.kind !== 'wallvent'} onChange={(e) => up({ flow: e.target.value as 'out' | 'in' | 'both' })}>
+              <option value="out">{t('Vain ulospäin (suojatilasta poispäin)', 'Outward only (away from the protected side)')}</option>
+              <option value="in">{t('Vain sisäänpäin', 'Inward only')}</option>
+              <option value="both">{t('Molempiin suuntiin', 'Both directions')}</option>
+            </select>
+          </Field>
+          <p className="muted">{t('Avoin aukko sallii virtauksen, mutta ei määrää sen suuntaa tai määrää. Käännä laite (R) vaihtaaksesi puolet.', 'An open aperture permits flow; it does not prescribe its direction or amount. Rotate the device (R) to swap the sides.')}</p>
+        </>
+      )}
+    </details>
+  );
+}
+
+function DrivePanel({ c, draft, commit, lang }: { c: Control; draft: Layout; commit: (l: Layout) => void; lang: Lang }) {
+  const t = tt(lang);
+  const d = driveOf(c);
+  const set = (nd: DriveCfg) => commit({ ...draft, controls: draft.controls.map((x) => (x.id === c.id ? withDrive(x, nd) : x)) });
+  return (
+    <fieldset className="field" data-testid="drive-panel">
+      <legend>{t('Käyttö', 'Drive')}</legend>
+      <label><input type="checkbox" checked={d.electric} disabled={!d.manual} onChange={(e) => set({ ...d, electric: e.target.checked })} /> {t('Sähkökäyttö', 'Electric drive')}</label>
+      <label><input type="checkbox" checked={d.manual} disabled={!d.electric} onChange={(e) => set({ ...d, manual: e.target.checked })} /> {t('Käsikäyttö (veivi)', 'Manual drive (crank)')}</label>
+      {d.electric && (
+        <label>{t('Sähkönopeudet', 'Electric speeds')}{' '}
+          <select value={d.speeds} onChange={(e) => set({ ...d, speeds: Number(e.target.value) as 1 | 2 | 3 })}>
+            <option value={1}>1</option><option value={2}>2 ({t('hidas, nopea', 'low, high')})</option><option value={3}>3 (I, II, III)</option>
+          </select>
+        </label>
+      )}
+      <p className="muted">{t('Tilat vaihtuvat; vanhat tilavaatimukset, jotka viittaavat poistuneeseen tilaan, tarkistetaan tallennettaessa.', 'The state list changes; modes that require a removed state are flagged on save.')}</p>
+    </fieldset>
+  );
+}
+function StepsPanel({ c, draft, commit, lang }: { c: Control; draft: Layout; commit: (l: Layout) => void; lang: Lang }) {
+  const t = tt(lang);
+  return (
+    <fieldset className="field" data-testid="steps-panel">
+      <legend>{t('Säätöportaat', 'Adjustment steps')}</legend>
+      <select value={damperSteps(c)} onChange={(e) => commit({ ...draft, controls: draft.controls.map((x) => (x.id === c.id ? withSteps(x, Number(e.target.value) as 3 | 5) : x)) })}>
+        <option value={3}>{t('3: kiinni, puoliksi, auki', '3: closed, half, open')}</option>
+        <option value={5}>{t('5: terän kulma 0 / 22 / 45 / 67 / 90 °', '5: blade angle 0 / 22 / 45 / 67 / 90 deg')}</option>
+      </select>
+    </fieldset>
+  );
+}
+
+function TrapPanel({ c, draft, commit, lang }: { c: Control; draft: Layout; commit: (l: Layout) => void; lang: Lang }) {
+  const t = tt(lang);
+  const up = (trap: Control['trap']) => commit({ ...draft, controls: draft.controls.map((x) => { if (x.id !== c.id) return x; const { trap: _o, ...rest } = x; void _o; return trap ? { ...rest, trap } : rest; }) });
+  return (
+    <fieldset className="field" data-testid="trap-panel">
+      <legend>{t('Vesilukko', 'Trap (water seal)')}</legend>
+      <select value={c.trap ?? 'unknown'} onChange={(e) => up(e.target.value as Control['trap'])}>
+        <option value="intact">{t('Ehjä: estää ilmareitin', 'Intact: blocks the air path')}</option>
+        <option value="ineffective">{t('Tehoton: ilmareitti on mahdollinen', 'Ineffective: an air path is possible')}</option>
+        <option value="unknown">{t('Tuntematon: ei päätellä mitään', 'Unknown: nothing is inferred')}</option>
+      </select>
+      <p className="muted">{t('Ilmavuoto vaatii tehottoman vesilukon ja yhtenäisen viemärireitin ulos. Veden saatavuus ei ole ilmareitti.', 'Air leakage needs an ineffective trap and a continuous drain route to the outside. Water supply is not an air path.')}</p>
+    </fieldset>
+  );
+}

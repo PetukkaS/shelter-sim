@@ -15,7 +15,7 @@ export function KindPreview({ kind, si, lang, view = 'kuva', size = 1 }: { kind:
   const k = CONTROL_KINDS[kind]; const b = previewBox(kind);
   return (
     <svg viewBox={`${b.x} ${b.y} ${b.w} ${b.h}`} width={Math.round(b.w * 1.15 * size)} height={Math.round(b.h * 1.15 * size)} role="img" aria-label={`${k.name[lang]}: ${k.states[si]?.label[lang] ?? ''}`}>
-      <ControlSymbol kind={kind} view={view} si={si} n={k.states.length} len={Math.min(k.w, 100)} lang={lang} stateLabel={k.states[si]?.label[lang] ?? ''} names={k.states.map((s) => s.label[lang])} />
+      <ControlSymbol kind={kind} view={view} si={si} n={k.states.length} len={Math.min(k.w, 100)} lang={lang} stateLabel={k.states[si]?.label[lang] ?? ''} names={k.states.map((s) => s.label[lang])} wall={k.walldev ? { pass: 'f2b' } : undefined} />
     </svg>
   );
 }
@@ -31,7 +31,7 @@ export function Catalogue({ lang, onPick, onClose, standalone }: Props) {
       <svg width={0} height={0} aria-hidden="true" style={{ position: 'absolute' }}><Defs /></svg>
       <header className="cat-head">
         <h2>{L('Laitekatalogi', 'Equipment catalogue')}</h2>
-        <p>{L('Kuvitteellisia malleja. Jokainen asento näkyy sekä kuvana että piirustussymbolina. Mittarit ja paneelit ovat vain lukemia.', 'Fictional models. Every state is shown as an illustration and as a drawing symbol. Gauges and panels are readings only.')}</p>
+        <p>{L('Jokainen asento näkyy kuvana ja piirustussymbolina.', 'Every state shows as an illustration and as a drawing symbol.')}</p>
         {onClose && <button className="t" onClick={onClose}>{L('Sulje', 'Close')}</button>}
       </header>
       {fam.map(([id, f]) => {

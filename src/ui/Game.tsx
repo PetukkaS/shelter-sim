@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { InfoPanel } from './InfoPanel';
 import type { Lang, Layout, Run } from '../engine/types';
 import { STEP_MS, activate, triggerEvent, cycleState, powerState, requestMode, restartRun, setOutage, setState, shuffleChallenges, startRun, tick, timeMoving } from '../engine/engine';
 import { Scene } from '../render/Scene';
@@ -8,7 +9,7 @@ import { listUser, loadDark, loadSave, loadView, saveDark, saveView, writeSave }
 import { ViewToggle } from './ViewToggle';
 import { analyse } from '../engine/network';
 import { hasSim, powerAvailable } from '../engine/physics';
-import { isDevice, EVENT_S, eventTime } from '../engine/devices';
+import { hasEventResponse, EVENT_S, eventTime } from '../engine/devices';
 import { reasonText } from './status';
 import type { DarkPref, SaveBlob, ViewPref } from '../storage';
 import { Inspector } from './Inspector';
@@ -47,6 +48,8 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   const [hover, setHover] = useState<string | null>(null);
   const [openSel, setOpenSel] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [pinned, setPinned] = useState<string | null>(null);
+  const [infoMode, setInfoMode] = useState(false);
   const [dark, setDarkState] = useState<DarkPref>(() => loadDark());
   const setDark = (d: DarkPref) => { setDarkState(d); saveDark(d); };
   const reduced = useMemo(() => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches, []);
@@ -156,12 +159,20 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
     if (!lit) return;
     if (selected && !lit.has(selected)) setSelected(null);
     if (hover && !lit.has(hover)) setHover(null);
+    if (pinned && !lit.has(pinned)) setPinned(null);
     if (openSel && !lit.has(openSel)) setOpenSel(null);
-  }, [lit, selected, hover, openSel]);
+  }, [lit, selected, hover, openSel, pinned]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { setPinned(null); setHover(null); setInfoMode(false); } };
+    document.addEventListener('keydown', k);
+    return () => document.removeEventListener('keydown', k);
+  }, []);
 
   const startAt = (i: number, ord = order) => { setIdx(i); setCh(startRun(layout, ord[i])); setOpenSel(null); setSelected(null); };
-  const onToggle = (cid: string) => update((r) => cycleState(layout, r, cid));
-  const onPick = (cid: string, sid: string) => update((r) => setState(layout, r, cid, sid));
+  // With the info button on, a tap or click only shows information. It never changes equipment.
+  const onToggle = (cid: string) => { if (infoMode) { setPinned(cid); return; } update((r) => cycleState(layout, r, cid)); };
+  const onPick = (cid: string, sid: string) => { if (infoMode) return; update((r) => setState(layout, r, cid, sid)); };
+  const setOpenGuard = (id: string | null) => { if (infoMode && id) { setPinned(id); setOpenSel(null); return; } setOpenSel(id); };
   const returnFocus = useRef<string | null>(null);
   const onCabinet = (id: string) => { returnFocus.current = id; setDocCab(id); setSelected(null); setOpenSel(null); setDocOpen(true); };
   const closeDoc = () => {
@@ -170,12 +181,12 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
     setDocOpen(false);
     window.setTimeout(() => { const id = returnFocus.current; const el = id ? document.querySelector<SVGGElement>(`[data-testid=stage] g.ctl[data-cid="${id}"]`) : null; (el ?? stageEl)?.focus?.(); }, 30);
   };
-  useEffect(() => { setSelected(null); }, [layout]);
+  useEffect(() => { setSelected(null); setPinned(null); setHover(null); }, [layout]);
   const total = order.length;
   const onSceneFocus = (id: string | null) => { setHover(id); if (id && power !== 'normal') { const c = layout.controls.find((x) => x.id === id); if (c) fl.aimAtWorld(c.x, c.y); } };
 
   const solvedBefore = !!run.challengeId && done.includes(run.challengeId);
-  const hasDevices = layout.controls.some((c) => isDevice(c.kind));
+  const hasDevices = layout.controls.some((c) => hasEventResponse(c.kind));
   const evT = eventTime(run.simMs, run.reverseAt);
   const simControls = (hasPower || hasSim(layout)) ? (
     <>
@@ -206,6 +217,7 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
     const r = an.reason[lc.id]; const c = layout.controls.find((x) => x.id === lc.id);
     return r && ['unpowered', 'no-source', 'no-sink', 'disconnected'].includes(r) && c ? { id: lc.id, text: reasonText(r, lang), n: lc.n } : null;
   }, [layout, run.states, run.lastChanged, run.outage, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cranking = layout.controls.filter((c) => run.states[c.id] === 'crank');
   const selectedVisible = selected && (!lit || lit.has(selected)) ? selected : null;
   return (
     <div className="workspace">
@@ -216,17 +228,29 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
         onNext={() => startAt((idx + 1) % Math.max(1, total))}
         onShuffle={() => { const s = seed + 1; setSeed(s); const o = shuffleChallenges(layout, s * 7919); if (!o.length) return; setOrder(o); startAt(0, o); }}
         onReset={() => { setFree(startRun(layout)); setOpenSel(null); setSelected(null); }} />
+      {cranking.length > 0 && (
+        <div className="crankbar" role="status" data-testid="crank-bar" data-ui="1">
+          {cranking.map((c) => (
+            <span key={c.id} data-crank={c.id}>
+              <b>{lang === 'fi' ? 'Veivaus käynnissä' : 'Cranking'} · {c.id}</b>
+              <button onClick={() => update((r) => setState(layout, r, c.id, 'manual'))}>{lang === 'fi' ? 'Lopeta veivaus' : 'Stop cranking'}</button>
+            </span>
+          ))}
+        </div>
+      )}
       <div className="main">
         <div className="stage" ref={setStage} tabIndex={-1} data-testid="stage" data-power={power} data-aim={fl.aim ? '1' : undefined}>
           <Scene layout={layout} run={run} lang={lang} cam={cam.cam} size={cam.size} fitZ={cam.fitZ}
             hover={hover} setHover={onSceneFocus} onControl={onToggle} onPick={onPick}
-            open={openSel} setOpen={setOpenSel} dragged={cam.dragged}
-            view={view} reducedMotion={reduced} selected={selectedVisible} onSelect={setSelected} onCabinet={onCabinet}
+            open={openSel} setOpen={setOpenGuard} dragged={cam.dragged}
+            view={view} reducedMotion={reduced} selected={selectedVisible} onSelect={(id) => { setSelected(id); if (infoMode && id) setPinned(id); }} onCabinet={onCabinet}
             power={power} dark={dark} camRef={camRef} sizeRef={sizeRef} beam={fl.beam} lit={lit} cabinetOpen={docOpen} />
           {banner}
           {noEffect && <div className="noeffect" role="status" data-ui="1" data-testid="no-effect" key={noEffect.n}><b>{noEffect.id}</b> {noEffect.text}</div>}
+          <InfoPanel layout={layout} run={run} lang={lang} hover={hover && (!lit || lit.has(hover)) ? hover : null} pinned={pinned && (!lit || lit.has(pinned)) ? pinned : null} cam={cam.cam} size={cam.size} onPin={setPinned} />
           {selectedVisible && <Inspector layout={layout} lang={lang} run={run} id={selectedVisible} onClose={() => setSelected(null)} onSet={onPick} onCabinet={onCabinet} />}
           <ViewToggle lang={lang} view={view} onChange={(v) => { setView(v); saveView(v); }} />
+          <button className="infotoggle" data-ui="1" data-testid="info-btn" aria-pressed={infoMode} aria-label={lang === 'fi' ? 'Näytä tiedot' : 'Show info'} title={lang === 'fi' ? 'Näytä tiedot' : 'Show info'} onClick={() => { setInfoMode(!infoMode); setOpenSel(null); }}>ⓘ</button>
           <div className="zoombox" data-ui="1">
             <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1.3)} aria-label={tr(lang, 'zoomIn')} title={tr(lang, 'zoomIn')}>+</button>
             <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1 / 1.3)} aria-label={tr(lang, 'zoomOut')} title={tr(lang, 'zoomOut')}>−</button>

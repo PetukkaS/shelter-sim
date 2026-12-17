@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0 (2026-12-17) Equipment and flow corrections (schema 6)
+
+* Wall-mounted devices (ylipaineventtiili, takaiskuventtiili, ylipaine- ja sulkupelti, new Seinäpelti) work without any duct: they act on the wall they sit in, between the two spaces it separates. Ducted use stays available (`conn: 'duct'`).
+* Blower drive: one blower, one state at a time. Electric speeds (1, 2 or 3 steps), hand crank (`manual`, `crank`) that needs no power. Power loss never starts cranking, and a restored session never resumes cranking. Buttons read "Aloita veivaus" / "Lopeta veivaus".
+* Graduated damper (3 or 5 steps) with visible blade angle and a non-linear game curve.
+* Equipment dictionary (FI/EN) behind a hover detail panel on every control; the air shut-off is now "Sulkupelti".
+* Sink, water closet, dry toilet and floor drain. Water, drainage and air are separate: air leakage exists only for an explicitly ineffective trap with a continuous drain route to the sewer boundary. The old "water or sewer pipe leaks air" rule is removed. The old `toilet` kind stays as "Käymälä (vanha malli)"; its type is not guessed.
+* The three bundled shelters are rebuilt from a coordinate table: As Oy Koivurinne (`kerrostalo`), Kuusimäen koulu (`koulu`) and Kalliohalli (`halli`). Each door owns one wall opening cut from the symbol width. A test checks the rendered wall intervals against the door table and the room graph (every room reachable, entrance alcoves isolated when the KO door is shut). Layout IDs are unchanged. Saves made on the old drawings are dropped for the bundled layouts and reported; saves of your own layouts are untouched.
+* Equipment information is an HTML panel with a pin button, a visible info button for touch, Escape to close, and it respects blackout visibility.
+* While a blower is cranked a bar under the mode controls shows "Veivaus käynnissä · ID" with "Lopeta veivaus".
+* Interface text: the sample-data disclaimers, the "Ei mittakaavassa" note, the standards footnote and the "Vain lukema" labels are gone in FI and EN. The Tietoja button links to `docs/equipment-sources.md`.
+* Solver: `satisfiable` reduces the search domain per control and gives the same verdict as full enumeration on the bundled modes (tested). Budget unchanged.
+* Tests: 278 unit tests, 30 browser checks. Every bundled challenge (13) is replayed through ordinary actions and time, a near miss is rejected, and one challenge per shelter is played on screen. Screenshots: `docs/screenshots/v1.3/`.
+* Editor: ordinary doors, the water container and toilets no longer raise the "on no line" warning. Drive panel fields are stacked.
+
 ## 1.2.0 (2026-12-17)
 
 * Connection-based editor and simulation (schema 5). Drawn ducts, water pipes and sewers decide what each object does: reachability, flow, filtering and pressure come from the network, not from role lists. Ports, junctions (T-branches), crossings that never connect, medium checks.

@@ -8,7 +8,8 @@
  * STATUS: a game-design model. Factors are relative game values, not calculated flow rates, and nothing here claims
  * to describe real equipment.
  */
-import { CONTROL_KINDS } from './kinds';
+import { portsFor } from './kinds';
+import { damperFactor, driveMode, driverRuns, speedOf } from './drive';
 import { endpointPos, isFreeEnd, isJunctionEnd, isPortEnd } from './netgeo';
 import type { Control, Layout, Medium, NetEdge, Run } from './types';
 
@@ -21,10 +22,7 @@ export const isNetLayout = (l: Layout): boolean => !!l.net;
 /** One internal passage of an equipment object: ports `a` and `b` are joined with a relative factor. */
 export interface Passage { a: string; b: string; f: number; filter: boolean }
 
-/** Fan speed from its state id (relative flow). */
-export function speedOf(sid: string | undefined): number {
-  switch (sid) { case 'high': case 'run': return 1; case 'on': return 0.7; case 'low': return 0.4; default: return 0; }
-}
+export { speedOf };
 export const isDriverKind = (k: Control['kind']) => k === 'fanunit' || k === 'ivunit' || k === 'vent';
 
 /**
@@ -32,14 +30,14 @@ export const isDriverKind = (k: Control['kind']) => k === 'fanunit' || k === 'iv
  * a path", used to tell a closed component from a missing connection.
  */
 export function passages(c: Control, sid: string | undefined, structural = false, running = false): Passage[] {
-  const ports = CONTROL_KINDS[c.kind].ports ?? [];
+  const ports = portsFor(c);
   if (ports.length < 2) return [];
   const has = (id: string) => ports.some((p) => p.id === id);
   switch (c.kind) {
     case 'valve': case 'wvalve': case 'svalve':
       return structural || sid === 'open' ? [{ a: 'a', b: 'b', f: 1, filter: false }] : [];
     case 'damper': {
-      const f = sid === 'open' ? 1 : sid === 'half' ? 0.5 : 0;
+      const f = damperFactor(sid);
       return structural ? [{ a: 'a', b: 'b', f: 1, filter: false }] : f > 0 ? [{ a: 'a', b: 'b', f, filter: false }] : [];
     }
     case 'filter':
@@ -68,7 +66,7 @@ export function edgeNodes(l: Layout, e: NetEdge): [string, string] | null {
     if (isFreeEnd(x)) return null;
     if (isPortEnd(x)) {
       const c = l.controls.find((q) => q.id === x.c);
-      const pd = c ? CONTROL_KINDS[c.kind].ports?.find((q) => q.id === x.p) : undefined;
+      const pd = c ? portsFor(c).find((q) => q.id === x.p) : undefined;
       return pd ? { n: nodeOfPort(x.c, x.p), m: pd.medium } : null;
     }
     const j = l.net?.junctions.find((q) => q.id === x.j);
@@ -97,7 +95,7 @@ function build(l: Layout, states: States, structural: boolean, powered: boolean)
     if (n) addArc(adj, n[0], n[1], 1, false, e.id);
   }
   for (const c of l.controls) {
-    const run = isDriverKind(c.kind) && powered && speedOf(states[c.id]) > 0;
+    const run = isDriverKind(c.kind) && driverRuns(states[c.id], powered);
     for (const p of passages(c, states[c.id], structural, run)) addArc(adj, nodeOfPort(c.id, p.a), nodeOfPort(c.id, p.b), p.f, p.filter, undefined, c.id);
   }
   return adj;
@@ -158,15 +156,17 @@ export function traceTo(r: Reach, n: string): { edges: string[]; ctls: string[] 
 
 /* ---------------------------------------------------------------- reasons */
 export type Reason =
-  | 'unpowered' | 'off' | 'no-source' | 'no-sink' | 'blocked' | 'disconnected' | 'closed' | 'filter-off' | 'ok';
+  | 'unpowered' | 'not-cranking' | 'off' | 'no-source' | 'no-sink' | 'blocked' | 'disconnected' | 'closed' | 'filter-off' | 'ok';
 export interface DriverStatus {
   id: string;
   /** Electrical availability, independent of the switch. */
   power: boolean;
   /** The switch position asks for operation. */
   switchOn: boolean;
-  /** Effective, connected operation: power AND switch AND a connected path. */
+  /** Effective, connected operation: (power OR manual drive) AND a selected drive AND a connected path. */
   effective: boolean;
+  /** The selected drive (the user's setting) and whether a person is cranking. Distinct from observed output. */
+  drive: 'off' | 'electric' | 'manual'; cranking: boolean;
   role: 'supply' | 'extract' | 'none';
   flow: number;
   filtered: boolean | null;
@@ -194,7 +194,7 @@ const SUPPLY_SRC = ['intake'], SUPPLY_SNK = ['diffuser'], EXH_SRC = ['exhin'], E
 
 function nodesOfKind(l: Layout, kinds: string[]): { c: Control; node: string }[] {
   const out: { c: Control; node: string }[] = [];
-  for (const c of l.controls) if (kinds.includes(c.kind)) for (const p of CONTROL_KINDS[c.kind].ports ?? []) out.push({ c, node: nodeOfPort(c.id, p.id) });
+  for (const c of l.controls) if (kinds.includes(c.kind)) for (const p of portsFor(c)) out.push({ c, node: nodeOfPort(c.id, p.id) });
   return out;
 }
 
@@ -231,7 +231,9 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
     const works = (u: string, d: string) => { const ru = reach(adj, u, c.id), rd = reach(adj, d, c.id); return (best0(ru, srcN) > 0 && best0(rd, snkN) > 0) || (best0(ru, exSrcN) > 0 && best0(rd, exSnkN) > 0); };
     const pa = nodeOfPort(c.id, 'a'), pb = nodeOfPort(c.id, 'b');
     const [aN, bN] = !works(pa, pb) && works(pb, pa) ? [pb, pa] : [pa, pb];
-    const st: DriverStatus = { id: c.id, power: powered, switchOn: sp > 0, effective: false, role: 'none', flow: 0, filtered: null, reason: 'ok' };
+    const dm = driveMode(sid);
+    const canRun = driverRuns(sid, powered);
+    const st: DriverStatus = { id: c.id, power: powered, switchOn: sp > 0, drive: dm.mode, cranking: dm.cranking, effective: false, role: 'none', flow: 0, filtered: null, reason: 'ok' };
     out.drivers[c.id] = st;
     // Structural checks first: is there any connection at all, regardless of valve positions?
     const upA = reach(adj, aN, c.id), dnA = reach(adj, bN, c.id);
@@ -242,8 +244,9 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
     const supStr = best(upS, srcN) > 0 && best(dnS, snkN) > 0, exStr = best(upS, exSrcN) > 0 && best(dnS, exSnkN) > 0;
     const anyStr = supStr || exStr || best(upS, [...srcN, ...exSrcN]) > 0 || best(dnS, [...snkN, ...exSnkN]) > 0;
     const supplyOk = supUp > 0 && supDn > 0, extractOk = exUp > 0 && exDn > 0;
-    if (sp === 0) st.reason = 'off';
-    else if (!powered) st.reason = 'unpowered';
+    if (sid === 'manual') st.reason = 'not-cranking';
+    else if (sp === 0) st.reason = 'off';
+    else if (!canRun) st.reason = 'unpowered';
     else if (supplyOk || extractOk) st.reason = 'ok';
     else if (!supStr && !exStr) {
       // Which side is missing?
@@ -251,7 +254,7 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
       st.reason = !anyStr ? 'disconnected' : !upAny ? 'no-source' : !dnAny ? 'no-sink' : 'disconnected';
     } else st.reason = 'blocked';
     out.reason[c.id] = st.reason;
-    if (sp > 0 && powered && supplyOk) {
+    if (sp > 0 && canRun && supplyOk) {
       // A source counts once, however many paths reconverge on the sink.
       const u = bestSplit(upA, srcN), d = bestSplit(dnA, snkN);
       const free = u.free * d.free;
@@ -262,7 +265,7 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
       for (const s of srcN) if (anyOf(upA, s.node) > 0) { const t = traceTo(upA, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); }
       for (const s of snkN) if (anyOf(dnA, s.node) > 0) { const t = traceTo(dnA, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); }
       out.flowCtls.add(c.id);
-    } else if (sp > 0 && powered && extractOk) {
+    } else if (sp > 0 && canRun && extractOk) {
       st.effective = true; st.role = 'extract'; st.flow = sp * Math.min(exUp, exDn) * 0.6; out.extractQ += st.flow;
       for (const s of [...exSrcN]) if (anyOf(upA, s.node) > 0) { const t = traceTo(upA, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); }
       for (const s of exSnkN) if (anyOf(dnA, s.node) > 0) { const t = traceTo(dnA, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); }
@@ -301,20 +304,30 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
       if (open) { const r = reach(adj, n); for (const s of sSnk) if (anyOf(r, s.node) > 0) { const t = traceTo(r, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); } }
     }
   }
-  const consumers = (kind: 'watertank' | 'toilet') => l.controls.filter((c) => c.kind === kind);
-  for (const s of wSrc) {
-    const r = reach(adj, s.node);
-    out.penetrations.push({ id: s.c.id, open: consumers('watertank').reduce((m2, t) => Math.max(m2, anyOf(r, nodeOfPort(t.id, 'in'))), 0) });
-  }
-  for (const s of sSnk) {
-    const r = reach(adj, s.node);
-    out.penetrations.push({ id: s.c.id, open: consumers('toilet').reduce((m2, t) => Math.max(m2, anyOf(r, nodeOfPort(t.id, 'out'))), 0) });
+  // Fixtures (v1.3): water supply and drainage are separate connections; usability is derived from both.
+  // Air leakage is a THIRD, separate thing: it exists only when a fixture's trap is explicitly ineffective AND its drain
+  // has a continuous open route to the sewer boundary. An intact or unknown trap adds nothing.
+  for (const c of l.controls) {
+    if (c.kind !== 'sink' && c.kind !== 'wc' && c.kind !== 'floordrain') continue;
+    if (c.kind !== 'floordrain') {
+      const n = nodeOfPort(c.id, 'w');
+      const open = wSrc.some((s) => anyOf(reach(adj, n), s.node) > 0), str2 = wSrc.some((s) => anyOf(reach(str, n), s.node) > 0);
+      out.water[c.id] = open ? 'ok' : str2 ? 'blocked' : 'disconnected';
+      if (open) { const r = reach(adj, n); for (const s of wSrc) if (anyOf(r, s.node) > 0) { const t = traceTo(r, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); } }
+    }
+    const dn = nodeOfPort(c.id, 'd');
+    const dOpen = sSnk.some((s) => anyOf(reach(adj, dn), s.node) > 0), dStr = sSnk.some((s) => anyOf(reach(str, dn), s.node) > 0);
+    out.sewer[c.id] = dOpen ? 'ok' : dStr ? 'blocked' : 'disconnected';
+    if (dOpen) { const r = reach(adj, dn); for (const s of sSnk) if (anyOf(r, s.node) > 0) { const t = traceTo(r, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); } }
+    const bad = c.kind !== 'floordrain' && out.water[c.id] !== 'ok' ? out.water[c.id] : out.sewer[c.id];
+    out.reason[c.id] = bad;
+    if (dOpen && c.trap === 'ineffective') out.penetrations.push({ id: c.id, open: 1 });
   }
 
   // Reasons for in-line equipment: has the object any effect right now?
   for (const c of l.controls) {
     if (out.reason[c.id]) continue;
-    const ports = CONTROL_KINDS[c.kind].ports ?? [];
+    const ports = portsFor(c);
     if (!ports.length) continue;
     const inline = ['valve', 'damper', 'filter', 'diverter', 'wvalve', 'svalve'].includes(c.kind);
     if (inline) {

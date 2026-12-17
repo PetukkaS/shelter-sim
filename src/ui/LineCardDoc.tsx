@@ -131,7 +131,6 @@ export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, on
           </div>
         </section>
       </div>
-      <footer className="doc-foot">{tr(lang, 'cardNote')}</footer>
     </div>
   );
 }

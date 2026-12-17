@@ -1,7 +1,8 @@
 // Original illustrated equipment. Every model here is fictional.
-import { AMBER, INK, PAPER, TEAL } from './palette';
+import { AMBER, INK, PAPER, SERIF, TEAL } from './palette';
 import { Bolt, Box, Flange, hair, ln, shadow, thin } from './art';
 import type { SymProps } from './art';
+import { bladeAngle, speedLevel } from '../engine/drive';
 
 const rad = (deg: number) => (deg * Math.PI) / 180;
 const FACE = '#FFFBEF';
@@ -93,9 +94,11 @@ export function PHatch({ si }: SymProps) {
 }
 
 /* ----------------------------------------------------------- ventilation unit */
-export function FanUnit({ si }: SymProps) {
+export function FanUnit({ si, sid, drive }: SymProps) {
   const on = si > 0;
-  const hi = si > 1;
+  const lvl = drive ? speedLevel(sid, drive) : si;
+  const hi = drive ? (drive.speeds === 3 ? lvl > 1 : lvl > 1 || sid === 'crank') : si > 1;
+  const crank = sid === 'crank', hasCrank = !!drive?.manual;
   return (
     <g>
       <rect x={-33} y={-19} width={70} height={40} rx={6} {...shadow} />
@@ -121,7 +124,10 @@ export function FanUnit({ si }: SymProps) {
       {/* run lamp and hand crank */}
       <circle cx={26} cy={-17} r={2.6} {...ln} fill={on ? AMBER : PAPER} />
       {on && <circle cx={26} cy={-17} r={6} fill="url(#glow)" />}
-      <path d="M-6 21v5l5 0" {...ln} strokeWidth={1.3} /><circle cx={-1} cy={26} r={1.8} {...ln} fill={PAPER} />
+      {hasCrank
+        ? <g transform={`translate(-1 30) rotate(${crank ? 50 : 0})`}><circle r={4.2} {...ln} fill={crank ? AMBER : PAPER} /><path d="M0 0H10" {...ln} strokeWidth={1.8} /><circle cx={10.5} r={2} {...ln} fill={PAPER} /></g>
+        : <g><path d="M-6 21v5l5 0" {...ln} strokeWidth={1.3} /><circle cx={-1} cy={26} r={1.8} {...ln} fill={PAPER} /></g>}
+      {drive && drive.electric && drive.speeds === 3 && [1, 2, 3].map((i) => <circle key={i} cx={12 + i * 5} cy={17} r={1.5} {...ln} strokeWidth={0.7} fill={lvl >= i ? AMBER : PAPER} />)}
       {[[-31, -17], [31, -17], [-31, 17], [31, 17]].map(([x, y], i) => <Bolt key={i} x={x} y={y} r={1} />)}
     </g>
   );
@@ -183,10 +189,13 @@ export function Valve({ si }: SymProps) {
 }
 
 /* ------------------------------------------------------------------- damper */
-export function Damper({ si, n }: SymProps) {
+const BLADE: Record<string, true> = { closed: true, quarter: true, half: true, threeq: true, open: true };
+export function Damper({ si, n, sid, steps }: SymProps) {
   // Butterfly damper: a round bore with a disc on a shaft. Closed = disc across the bore, half = turned, open = edge-on.
-  const k = [1, 0.5, 0.06][Math.min(si, 2)] ?? 1;
-  const lev = [-52, 0, 52][Math.min(si, 2)] ?? 0;
+  const grad = steps === 5 || (sid && sid in BLADE);
+  const ang = bladeAngle(sid);
+  const k = grad ? Math.max(0.06, Math.cos(rad(ang))) : [1, 0.5, 0.06][Math.min(si, 2)] ?? 1;
+  const lev = grad ? ang - 45 : [-52, 0, 52][Math.min(si, 2)] ?? 0;
   void n;
   return (
     <g>
@@ -204,6 +213,7 @@ export function Damper({ si, n }: SymProps) {
       {/* lever on a three-notch quadrant */}
       <path d="M-14 12L-14 16A14 14 0 0 0 14 16V12" {...thin} />
       {[-52, 0, 52].map((d) => <path key={d} d={`M${Math.sin(rad(d)) * 12} ${12 + (1 - Math.cos(rad(d))) * 4 + 2}l${Math.sin(rad(d)) * 3} 3`} {...ln} strokeWidth={0.8} />)}
+      {grad && <text y={-14} textAnchor="middle" fontSize={6.5} fontFamily={SERIF} fill={INK}>{ang}°</text>}
       <g transform={`translate(0 11) rotate(${lev})`}><path d="M0 0V14" {...ln} strokeWidth={1.7} /><circle cy={14.5} r={2} {...ln} fill={PAPER} /></g>
       <circle cy={11} r={1.7} {...ln} fill={INK} />
     </g>
@@ -344,6 +354,39 @@ export function WaterTank({ si }: SymProps) {
       <circle cx={31} cy={5} r={2.3} {...ln} fill={PAPER} />
       <g transform="translate(25 2)"><path d={open ? 'M0 0H-0.01' : 'M0 0V-8'} {...ln} strokeWidth={2} /><circle cy={open ? 0 : -8.4} r={2} {...ln} fill={INK} /></g>
       {open && <g><path d="M33 8v4M33 14v3" stroke={TEAL} strokeWidth={1.4} strokeLinecap="round" /><path d="M30.6 -1l5.6 -3" {...ln} strokeWidth={2} /><circle cx={36.6} cy={-4.4} r={2} {...ln} fill={INK} /></g>}
+    </g>
+  );
+}
+
+/* -------------------------------------------------------- sink, floor drain */
+export function Sink({ si }: SymProps) {
+  const on = si === 1;
+  return (
+    <g>
+      <rect x={-20} y={-17} width={44} height={40} rx={7} {...shadow} />
+      <rect {...ln} x={-22} y={-19} width={44} height={40} rx={7} fill={PAPER} />
+      <ellipse {...ln} cx={0} cy={3} rx={15} ry={12} fill={FACE} />
+      <ellipse {...thin} cx={0} cy={4} rx={11} ry={8} fill="url(#hatchSoft)" />
+      <circle cx={0} cy={8} r={1.8} {...ln} fill={INK} />
+      {/* tap on the back edge, water inlet above */}
+      <path d="M-14 -22V-14" {...ln} strokeWidth={2.2} />
+      <path d="M-14 -14Q-14 -9 -9 -9H-3" {...ln} strokeWidth={2} />
+      <circle cx={-18} cy={-14} r={2.2} {...ln} fill={on ? AMBER : PAPER} />
+      {on && <path d="M-3 -9V1" stroke={TEAL} strokeWidth={1.4} strokeDasharray="2 2" />}
+    </g>
+  );
+}
+export function FloorDrain({ trap }: SymProps) {
+  return (
+    <g>
+      <rect x={-15} y={-15} width={34} height={34} rx={4} {...shadow} />
+      <rect {...ln} x={-17} y={-17} width={34} height={34} rx={4} fill={PAPER} />
+      <circle {...ln} r={12} fill={FACE} />
+      <circle {...thin} r={9} fill="url(#hatchSoft)" />
+      {[-6, -2, 2, 6].map((x) => <path key={x} d={`M${x} -8V8`} {...ln} strokeWidth={0.9} />)}
+      {/* trap: water seal drawn as a small U beneath the grate; dashed = ineffective, question mark = unknown */}
+      <path d="M-6 13V16Q0 21 6 16V13" {...ln} strokeWidth={1.2} strokeDasharray={trap === 'ineffective' ? '2 2' : undefined} fill={trap === 'intact' ? 'rgba(81,123,120,0.45)' : 'none'} />
+      {trap === 'unknown' && <text y={-19.5} textAnchor="middle" fontSize={9} fontWeight={700} fill={INK}>?</text>}
     </g>
   );
 }

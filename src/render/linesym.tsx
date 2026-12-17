@@ -4,6 +4,8 @@ import type { ReactElement } from 'react';
 import type { ControlKind, DecorKind } from '../engine/types';
 import { INK } from './palette';
 import type { SymProps } from './art';
+import { WallMark } from './netequip';
+import { bladeAngle } from '../engine/drive';
 
 const W = '#FFFEFA';
 const k = { stroke: INK, strokeWidth: 1.5, fill: 'none', strokeLinejoin: 'round', strokeLinecap: 'round' } as const;
@@ -45,12 +47,13 @@ const PHatch = ({ si }: SymProps) => (
     <circle r={4} {...k} fill={si ? W : INK} />
   </g>
 );
-const FanUnit = ({ si }: SymProps) => (
+const FanUnit = ({ si, sid, drive }: SymProps) => (
   <g>
     <rect {...k} x={-34} y={-20} width={68} height={40} rx={4} fill={W} />
     <circle {...k} cx={-12} r={14} fill={W} />
     <g transform="translate(-12 0)">{[0, 1, 2, 3].map((i) => <path key={i} transform={`rotate(${i * 90 + si * 18})`} d="M0 0C1 -5 7 -10 11 -6C8 -3 4 -1 0 0Z" {...f} fill={si ? INK : W} />)}</g>
     <rect {...k} x={8} y={-10} width={22} height={20} fill={W} /><path d="M8 0H3" {...k} />
+    {drive?.manual && <g><circle cx={-1} cy={27} r={3} {...k} fill={sid === 'crank' ? INK : W} /><path d="M-1 27H9" {...k} /></g>}
     {si > 0 && <path d="M-34 -6q-5 -3 -9 0M-34 6q-5 3 -9 0" {...f} />}{si > 1 && <path d="M-34 0q-6 0 -10 0" {...f} />}
   </g>
 );
@@ -70,8 +73,8 @@ const Valve = ({ si }: SymProps) => (
     {si ? <path d="M-19 -4L-16 0L-19 4M16 -4L19 0L16 4" {...f} /> : null}
   </g>
 );
-const Damper = ({ si }: SymProps) => {
-  const a = [90, 45, 0][Math.min(si, 2)] ?? 0;
+const Damper = ({ si, sid, steps }: SymProps) => {
+  const a = steps === 5 || (sid && ['quarter', 'threeq'].includes(sid)) ? 90 - bladeAngle(sid) : [90, 45, 0][Math.min(si, 2)] ?? 0;
   return (
     <g>
       <rect {...k} x={-25} y={-12} width={50} height={24} fill={W} />
@@ -118,6 +121,22 @@ const WaterTank = ({ si }: SymProps) => (
     <circle {...k} r={20} fill={W} />
     <path d="M-12 -4q3 -3 6 0t6 0t6 0M-12 4q3 -3 6 0t6 0t6 0" {...f} />
     <path d="M20 5H30" {...k} />{si ? <path d="M30 5V15M27 12L30 15L33 12" {...f} /> : <path d="M30 -2V12" {...k} strokeWidth={2.6} />}
+  </g>
+);
+const Sink = ({ si }: SymProps) => (
+  <g>
+    <rect {...k} x={-22} y={-19} width={44} height={40} rx={7} fill={W} />
+    <ellipse {...k} cy={3} rx={14} ry={11} fill={W} />
+    <path d="M-14 -22V-12H-3" {...k} />{si === 1 && <path d="M-3 -12V0" {...f} strokeDasharray="2 2" />}
+  </g>
+);
+const FloorDrain = ({ trap }: SymProps) => (
+  <g>
+    <rect {...k} x={-17} y={-17} width={34} height={34} fill={W} />
+    <circle {...k} r={11} fill={W} />
+    {[-5, 0, 5].map((x) => <path key={x} d={`M${x} -8V8`} {...f} />)}
+    <path d="M-6 13V16Q0 21 6 16V13" {...k} strokeDasharray={trap === 'ineffective' ? '2 2' : undefined} />
+    {trap === 'unknown' && <text y={-20} textAnchor="middle" fontSize={9} fill={INK}>?</text>}
   </g>
 );
 const Toilet = ({ si }: SymProps) => (
@@ -177,22 +196,28 @@ const WMain = () => <Grille out={false} mark="V" />;
 const SOut = () => <Grille out mark="J" />;
 const Diffuser = () => <g><rect {...k} x={-20} y={-13} width={40} height={26} fill={W} /><circle {...f} r={9} /><circle {...f} r={4.5} /><path d="M-24 0H-20" {...k} /><path d="M-9 -20L0 -16L9 -20" {...f} /></g>;
 const ExhIn = () => <g><rect {...k} x={-20} y={-13} width={40} height={26} fill={W} /><circle {...f} r={9} /><circle {...f} r={4.5} /><path d="M20 0H24" {...k} /><path d="M-9 -16L0 -20L9 -16" {...f} /></g>;
-const Dev = ({ relief, closure, dev }: { relief: boolean; closure: boolean; dev?: SymProps['dev'] }) => (
-  <g><rect {...k} x={-20} y={-4} width={40} height={16} fill={W} /><path d="M0 -4V-16" {...k} />
+const Dev = ({ relief, closure, dev, wall }: { relief: boolean; closure: boolean; dev?: SymProps['dev']; wall?: SymProps['wall'] }) => (
+  <g><rect {...k} x={-20} y={-4} width={40} height={16} fill={W} />{wall ? <WallMark pass={wall.pass} line /> : <path d="M0 -4V-16" {...k} />}
     {relief && <path d="M-15 8C-13 3 -11 13 -9 8S-5 3 -3 8" {...f} />}
     {closure && <path d={`M10 8L${dev?.phase === 'closed' || dev?.phase === 'residual' ? '1 8' : '2 0'}`} {...k} />}
     <text x={0} y={-19} textAnchor="middle" fontFamily="ui-monospace,monospace" fontSize={6.5} fontWeight={700} fill={INK}>{relief && closure ? 'P+S' : relief ? 'P' : 'S'}</text></g>
 );
-const Relief = (p: SymProps) => <Dev relief closure={false} dev={p.dev} />;
-const Backflow = (p: SymProps) => <Dev relief={false} closure dev={p.dev} />;
-const ReliefClosure = (p: SymProps) => <Dev relief closure dev={p.dev} />;
+const Relief = (p: SymProps) => <Dev relief closure={false} dev={p.dev} wall={p.wall} />;
+const Backflow = (p: SymProps) => <Dev relief={false} closure dev={p.dev} wall={p.wall} />;
+const ReliefClosure = (p: SymProps) => <Dev relief closure dev={p.dev} wall={p.wall} />;
+const WallVent = ({ si, wall }: SymProps) => (
+  <g><rect {...k} x={-20} y={-4} width={40} height={16} fill={W} />
+    {[-12, -6, 0, 6, 12].map((x) => <path key={x} d={si ? `M${x} -1V9` : `M${x - 3} 4H${x + 3}`} {...f} />)}
+    <WallMark pass={wall?.pass ?? 'both'} line />
+    <text x={0} y={-8} textAnchor="middle" fontFamily="ui-monospace,monospace" fontSize={6.5} fontWeight={700} fill={INK}>SP</text></g>
+);
 
 const LINE: Record<ControlKind, (p: SymProps) => ReactElement> = {
   lamp: Lamp, desklamp: Small, reading: Small, switch: Switch, divider: Divider, sign: Sign, selector: Selector, cupboard: Cupboard, bin: Bin, chairs: Chairs,
   hatch: Hatch, door: Door, vent: Vent, boards: Boards,
   gdoor: GDoor, pesc: Esc, wvalve: WValve, svalve: SValve, linjakaappi: LinjaKaappi,
-  pdoor: PDoor, phatch: PHatch, fanunit: FanUnit, filter: Filter, valve: Valve, damper: Damper, gauge: Gauge, panel: Panel, elcab: ElCab, generator: Generator, watertank: WaterTank, toilet: Toilet,
-  ivunit: IvUnit, diverter: Diverter, intake: Intake, diffuser: Diffuser, exhin: ExhIn, outlet: Outlet, relief: Relief, backflow: Backflow, reliefclosure: ReliefClosure, wmain: WMain, sout: SOut,
+  pdoor: PDoor, phatch: PHatch, fanunit: FanUnit, filter: Filter, valve: Valve, damper: Damper, gauge: Gauge, panel: Panel, elcab: ElCab, generator: Generator, watertank: WaterTank, toilet: Toilet, sink: Sink, wc: Toilet, drytoilet: Toilet, floordrain: FloorDrain,
+  ivunit: IvUnit, diverter: Diverter, intake: Intake, diffuser: Diffuser, exhin: ExhIn, outlet: Outlet, relief: Relief, backflow: Backflow, reliefclosure: ReliefClosure, wmain: WMain, sout: SOut, wallvent: WallVent,
 };
 export function LineSymbol(p: SymProps & { kind: ControlKind }) { const C = LINE[p.kind]; return <C {...p} />; }
 

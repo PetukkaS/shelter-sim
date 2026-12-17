@@ -2,9 +2,9 @@
 
 *Väestönsuojasimulaattori · Civil Protection Shelter Simulator*
 
-A Finnish-first browser game about bringing a **fictional** shelter into a requested configuration, plus a graphical editor for drawing your own shelter and playing it with exactly the same engine.
+A Finnish-first browser game about bringing a shelter into a requested configuration, plus a graphical editor for drawing your own shelter and playing it with exactly the same engine.
 
-All content is invented game material. Nothing here depicts a real facility or protective system, gives operating instructions, or claims real-world readiness. A game state only means the puzzle is solved.
+The drawings and numbers are game material. They do not describe a real facility and give no operating instructions. A solved state only means the puzzle is solved.
 
 Live site: https://petukkas.github.io/shelter-sim/
 
@@ -13,6 +13,10 @@ Stack: Vite, strict TypeScript, React and inline SVG. No backend, no login, no W
 ## v1.2: connected equipment
 
 Draw ducts (Kanava), water pipes (Vesiputki) and sewers (Viemäri) between equipment ports in the editor (Piirrä). The drawn network decides what the equipment does in play: cut a duct and the air stops, add a junction and the air branches, put a filter on the route and the supply is filtered. Walls and doors snap and rotate live; one line cabinet opens one line. Details: `CHANGELOG.md`, `docs/MIGRATION.md`, `docs/SIMULATION.md`. Screenshots: `npm run build && node e2e/shots12.mjs` (writes `e2e/out/v12`).
+
+## v1.3
+
+Wall devices work without ducts, blowers have electric speeds and a hand crank, dampers have steps, and sinks, water closets, dry toilets and floor drains have separate water, drain and air behaviour. Sources and modelling limits: `docs/equipment-sources.md`. Tests: `npm test` (unit), `npm run e2e` (browser, includes replay of every bundled challenge).
 
 ## Run it
 
@@ -109,8 +113,10 @@ The Vite production base is `/shelter-sim/` (vite.config.ts), assets are relativ
 
 ## Screenshots
 
+`docs/screenshots/v1.3/` (`npm run build && npm run shots:v13`): the three shelters in all three views, Finnish and English, desktop and 390 px, blackout, flashlight, partial generator lighting, the crank bar, an open information panel, a line card per shelter and the editor panels.
+
 `docs/screenshots/v1.1/` (`npm run shots:v11` after `npm run build`): the three shelters in normal light and blackout, flashlight reveal, partial generator lighting, the VSS cabinet, a line card per shelter, paired PO/KO doors, a failed configuration with abnormal instruments, a successful configuration, phone and English. Older sets: `docs/screenshots/v1.0`, `v0.7` and v0.5.
 
 ## Limitations
 
-Symbols and equipment are fictional and unverified against any drawing standard. The pressure and temperature behaviour is a deterministic game model with invented constants, not a validated physical model (see `docs/SIMULATION.md`). The English terminology is a proposed translation. No real procedures, facility configurations or performance values are modelled. Layout choice is not remembered across reloads (progress per shelter is). Instructor features, accounts, backend services and external-event visualisations are not part of this version.
+Symbols and equipment are original drawings and are not checked against any drawing standard. The pressure and temperature behaviour is a deterministic game model with invented constants, not a validated physical model (see `docs/SIMULATION.md`). The English terminology is a proposed translation. No real procedures, facility configurations or performance values are modelled. Layout choice is not remembered across reloads (progress per shelter is). Instructor features, accounts, backend services and external-event visualisations are not part of this version.

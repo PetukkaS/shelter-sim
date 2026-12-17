@@ -6,9 +6,10 @@ import { isDoorLike } from './physics';
 import { edgeFault } from './network';
 import { isFreeEnd, isPortEnd } from './netgeo';
 import { edgeAtPort } from './netOps';
-import { CONTROL_KINDS } from './kinds';
+import { CONTROL_KINDS, connOf, isWallDevKind, portsFor } from './kinds';
+import { wallInfo } from './wallconn';
 import { isDevice, paramIssues, paramsOf } from './devices';
-import type { Challenge, Layout, L10n, Pred } from './types';
+import type { Challenge, Control, Layout, L10n, Pred } from './types';
 
 /** 'unverified' means the checker gave up (search budget) and could not decide. It never blocks playing. */
 export interface Issue { sev: 'error' | 'warn' | 'unverified'; target: string; msg: L10n }
@@ -34,7 +35,7 @@ export type Sat = 'yes' | 'no' | 'unknown';
 export const SEARCH_BUDGET = 300_000;
 
 /** Is there some assignment satisfying the final-state predicate? Exhaustive within the budget; beyond it the answer is 'unknown', never 'yes'. */
-export function satisfiable(l: Layout, p: Pred, budget: number = SEARCH_BUDGET): Sat {
+export function satisfiable(l: Layout, p: Pred, budget: number = SEARCH_BUDGET, reduce = true): Sat {
   const refs = { controls: new Set<string>(), modes: new Set<string>(), states: [] as [string, string][] };
   predRefs(p, refs);
   for (const m of refs.modes) { const md = l.modes.find((x) => x.id === m); if (md) for (const c of Object.keys(md.requires)) refs.controls.add(c); }
@@ -47,16 +48,28 @@ export function satisfiable(l: Layout, p: Pred, budget: number = SEARCH_BUDGET):
     for (const r of c.observe?.rules ?? []) for (const k of Object.keys(r.when)) if (!refs.controls.has(k)) { refs.controls.add(k); queue.push(k); }
   }
   const cs = [...refs.controls].map((id) => l.controls.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c && !isReadonlyKind(c.kind));
+  // Search domain per control. When nothing measures the environment, a state that no mode, goal or rule names behaves like
+  // any other unnamed state of the same control (the final-state predicate only reads named states), so one stand-in is enough.
+  const measuresEnv = !reduce || JSON.stringify(p).includes('"t":"env"');
+  const named = new Set(refs.states.map(([c, s2]) => `${c}\u0000${s2}`));
+  for (const m of refs.modes) { const md = l.modes.find((x) => x.id === m); if (md) for (const [c, s2] of Object.entries(md.requires)) named.add(`${c}\u0000${s2}`); }
+  for (const c of cs) for (const r of l.controls.filter((x) => isReadonlyKind(x.kind) && x.observe)) for (const ru of r.observe!.rules) if (ru.when[c.id]) named.add(`${c.id}\u0000${ru.when[c.id]}`);
+  const domain = cs.map((c) => {
+    if (measuresEnv) return c.states;
+    const keep = c.states.filter((x) => named.has(`${c.id}\u0000${x.id}`));
+    const other = c.states.find((x) => !named.has(`${c.id}\u0000${x.id}`));
+    return other ? [...keep, other] : keep;
+  });
   let total = 1;
-  for (const c of cs) { total *= c.states.length; if (total > budget) return 'unknown'; }
+  for (const d of domain) { total *= d.length; if (total > budget) return 'unknown'; }
   const base = startRun(l);
   const idx = cs.map(() => 0);
   for (let n = 0; n < total; n++) {
     const raw = { ...base.states };
-    cs.forEach((c, i) => { raw[c.id] = c.states[idx[i]].id; });
+    cs.forEach((c, i) => { raw[c.id] = domain[i][idx[i]].id; });
     const run = withDerived(l, { ...base, states: raw });
     if (evalPred(l, run, p, true)) return 'yes';
-    for (let i = 0; i < idx.length; i++) { if (++idx[i] < cs[i].states.length) break; idx[i] = 0; }
+    for (let i = 0; i < idx.length; i++) { if (++idx[i] < domain[i].length) break; idx[i] = 0; }
   }
   return 'no';
 }
@@ -130,7 +143,7 @@ export function validateLayout(l: Layout): Issue[] {
     if (c.group !== undefined && !groupIds.has(c.group)) out.push(E(c.id, `Ryhmää "${c.group}" ei ole.`, `Group "${c.group}" does not exist.`));
     if (new Set(c.states.map((s) => s.id)).size !== c.states.length) out.push(E(c.id, 'Tilojen tunnisteet toistuvat.', 'State IDs repeat.'));
     if (isReadonlyKind(c.kind)) {
-      if (!c.observe) out.push(W(c.id, 'Vain lukemana toimivalla kohteella ei ole havaintosääntöjä.', 'Read-only object has no observation rules.'));
+      if (!c.observe) out.push(W(c.id, 'Mittarin sääntö puuttuu.', 'The gauge has no rule.'));
       for (const r of c.observe?.rules ?? []) {
         for (const [k, v] of Object.entries(r.when)) {
           const t = l.controls.find((x) => x.id === k);
@@ -141,7 +154,7 @@ export function validateLayout(l: Layout): Issue[] {
         if (!c.states.some((s) => s.id === r.show)) out.push(E(c.id, `Sääntö näyttää tilaa "${r.show}", jota ei ole.`, `Rule shows state "${r.show}", which does not exist.`));
       }
       if (c.observe && !c.states.some((s) => s.id === c.observe!.fallback)) out.push(E(c.id, 'Oletuslukemaa ei ole kohteen tilojen joukossa.', 'Fallback reading is not one of the states.'));
-    } else if (c.observe) out.push(W(c.id, 'Havaintosäännöt vaikuttavat vain lukemana toimiviin kohteisiin.', 'Observation rules only apply to read-only objects.'));
+    } else if (c.observe) out.push(W(c.id, 'Säännöt kuuluvat vain mittareille ja paneeleille.', 'Rules belong only to gauges and panels.'));
     if (!l.rooms.some((r) => c.x >= r.x && c.x <= r.x + r.w && c.y >= r.y && c.y <= r.y + r.h)) out.push(W(c.id, 'Esine on huoneiden ulkopuolella.', 'Object is outside every room.'));
   }
   for (const m of l.modes) {
@@ -192,8 +205,11 @@ export function validateLayout(l: Layout): Issue[] {
   const lines = l.lines ?? [];
   if (lines.length) {
     const inLine = new Set(lines.flatMap((ln) => ln.members.map((m) => m.c)));
+    const wired = new Set([...(l.sim?.entrances ?? []).flat(), ...(l.sim?.seals ?? [])]);
+    // Ordinary doors and loose fixtures (water container, toilets) are used by hand and belong to no line.
+    const loose = (c: Control) => (c.kind === 'door' && !wired.has(c.id)) || c.kind === 'watertank' || c.kind === 'wc' || c.kind === 'drytoilet';
     for (const c of l.controls) {
-      if (isInertKind(c.kind) || (!!l.net && (isFixedKind(c.kind) || c.states.length < 2)) || isReadonlyKind(c.kind) || inLine.has(c.id)) continue;
+      if (loose(c) || isInertKind(c.kind) || (!!l.net && (isFixedKind(c.kind) || c.states.length < 2)) || isReadonlyKind(c.kind) || inLine.has(c.id)) continue;
       out.push(W(c.id, 'Ohjattava kohde ei kuulu mihinkään linjaan: se puuttuu linjakortin matriisista.', 'Controllable object is on no line: it is missing from the line card matrix.'));
     }
     for (const m of l.modes) for (const cid of Object.keys(m.requires)) if (!inLine.has(cid) && l.controls.some((c) => c.id === cid)) out.push(W(`mode:${m.id}`, `Tilan ${m.name.fi} vaatima ${cid} ei ole millään linjalla.`, `${cid}, required by ${m.name.en}, is on no line.`));
@@ -256,7 +272,17 @@ export function validateNet(l: Layout): Issue[] {
     const spec = CONTROL_KINDS[c.kind];
     if (isDevice(c.kind)) for (const p of paramIssues(paramsOf(c))) out.push(E(c.id, `${c.id}: ${p.fi}`, `${c.id}: ${p.en}`));
     if (c.unresolved) out.push(W(c.id, `${c.id}: seinäkiinnitys on ratkaisematta.`, `${c.id}: wall anchor is unresolved.`));
-    const ports = spec.ports ?? [];
+    const ports = portsFor(c);
+    if (isWallDevKind(c.kind) && connOf(c) === 'wall') {
+      // A standalone wall device needs a wall, not a duct. It never gets a dangling-port warning.
+      if (!c.anchor) out.push(E(c.id, `${c.id}: seinälaite tarvitsee seinän. Aseta se seinälle tai valitse kanavaliitäntä.`, `${c.id}: a wall device needs a wall. Place it on a wall or choose a duct connection.`));
+      else {
+        const w = wallInfo(l, c);
+        if (w.problem === 'ambiguous') out.push(W(c.id, `${c.id}: seinän kaksi puolta ovat epäselvät. Valitse puolet käsin.`, `${c.id}: the two sides of the wall are ambiguous. Choose the sides by hand.`));
+        else if (w.problem === 'same-space') out.push(W(c.id, `${c.id}: seinän molemmin puolin on sama tila. Laite ei yhdistä mitään.`, `${c.id}: the same space lies on both sides of the wall. The device connects nothing.`));
+        else if (w.problem === 'internal') out.push(W(c.id, `${c.id}: sisäinen seinäyhteys. Pelin yksi paineylue ei erota sisätilojen paineita, joten ulkoista virtausta ei synny.`, `${c.id}: internal wall connection. The game has one pressure zone, so no exterior flow is produced.`));
+      }
+    }
     if (ports.length && spec.equipment && !ports.some((p) => edgeAtPort(l, c.id, p.id))) out.push(W(c.id, `${c.id} ei ole liitetty mihinkään: se ei vaikuta simulaatioon.`, `${c.id} is not connected to anything: it does not affect the simulation.`));
   }
   // One cabinet opens one line.

@@ -1,6 +1,6 @@
 // Geometry of the connected network: where ports are in the world, where edges run, and orthogonal routing.
 // Pure functions of the layout. Nothing here looks at run state and nothing is inferred from graphics.
-import { CONTROL_KINDS } from './kinds';
+import { portsFor } from './kinds';
 import type { Control, Endpoint, Layout, Medium, NetEdge, PortDef } from './types';
 
 export interface Pt { x: number; y: number }
@@ -17,7 +17,7 @@ export function portWorld(c: Control, p: PortDef): PortPos {
   const cs = Math.cos(rad(c.rot)), sn = Math.sin(rad(c.rot));
   return { x: r2(c.x + fx * cs - p.y * sn), y: r2(c.y + fx * sn + p.y * cs), dir: norm(dir0 + c.rot), medium: p.medium };
 }
-export const portsWorld = (c: Control): { port: PortDef; at: PortPos }[] => (CONTROL_KINDS[c.kind].ports ?? []).map((port) => ({ port, at: portWorld(c, port) }));
+export const portsWorld = (c: Control): { port: PortDef; at: PortPos }[] => portsFor(c).map((port) => ({ port, at: portWorld(c, port) }));
 
 export const isPortEnd = (e: Endpoint): e is { c: string; p: string } => 'c' in e;
 export const isJunctionEnd = (e: Endpoint): e is { j: string } => 'j' in e;
@@ -27,7 +27,7 @@ export const isFreeEnd = (e: Endpoint): e is { x: number; y: number } => 'x' in 
 export function endpointPos(l: Layout, e: Endpoint): PortPos | null {
   if (isPortEnd(e)) {
     const c = l.controls.find((x) => x.id === e.c);
-    const pd = c ? CONTROL_KINDS[c.kind].ports?.find((q) => q.id === e.p) : undefined;
+    const pd = c ? portsFor(c).find((q) => q.id === e.p) : undefined;
     return c && pd ? portWorld(c, pd) : null;
   }
   if (isJunctionEnd(e)) {

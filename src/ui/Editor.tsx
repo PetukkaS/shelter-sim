@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PRESETS, presetById } from '../engine/drive';
 import type { ControlKind, DecorKind, Lang, Layout, Medium } from '../engine/types';
 import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, isInertKind } from '../engine/kinds';
 import { Catalogue, KindPreview } from './Catalogue';
@@ -28,7 +29,7 @@ import type { Sel, Tab } from './EditorPanels';
 
 type Tool = 'select' | 'room' | 'wall' | 'opening' | 'place' | 'duct' | 'water' | 'sewer';
 const WIRE_MEDIUM: Partial<Record<Tool, Medium>> = { duct: 'air', water: 'water', sewer: 'sewer' };
-type Place = { type: 'control'; kind: ControlKind } | { type: 'decor'; kind: DecorKind };
+type Place = { type: 'control'; kind: ControlKind; preset?: string } | { type: 'decor'; kind: DecorKind };
 interface Drag {
   mode: 'move' | 'resize' | 'room' | 'wall' | 'handle'; start: { x: number; y: number }; base: Layout; sel: Sel | null; handle?: string;
   cur: Layout | null; pid: number;
@@ -235,6 +236,8 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
         }
         const r = addControl(draft, place.kind, x, y, rotation);
         let next = r.layout;
+        const pre = place.type === 'control' && place.preset ? presetById(place.preset) : undefined;
+        if (pre) next = { ...next, controls: next.controls.map((c) => (c.id === r.id ? { ...c, ...pre.patch } : c)) };
         // A two-port component dropped on a run of its medium joins that run.
         const ports = CONTROL_KINDS[place.kind].ports ?? [];
         if (ports.length === 2 && draft.net) {
@@ -586,6 +589,13 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
             <div key={fid} className="pfam" data-family={fid}>
               <span className="plabel">{fam.name[lang]}</span>
               <div className="pfam-tiles">
+              {PRESETS.filter((pr) => kinds.includes(pr.kind)).map((pr) => (
+                <button key={pr.id} className={`ptile ${tool === 'place' && place?.type === 'control' && place.preset === pr.id ? 'on' : ''}`} data-preset-kind={pr.kind} data-preset={pr.id} title={pr.desc[lang]} aria-label={pr.name[lang]}
+                  onClick={() => { setTool('place'); setPlace({ type: 'control', kind: pr.kind, preset: pr.id }); setGhost(null); }}>
+                  <KindPreview kind={pr.kind} si={1} lang={lang} size={0.62} />
+                  <span>{pr.name[lang]}</span>
+                </button>
+              ))}
               {kinds.map((k) => {
                 const sp = CONTROL_KINDS[k];
                 return (

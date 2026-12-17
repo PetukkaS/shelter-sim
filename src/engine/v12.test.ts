@@ -14,7 +14,8 @@ function lay(placements: [string, ControlKind, number, number, number?][]): Layo
   l = { ...l, rooms: [{ id: 'r', name: { fi: 'H', en: 'R' }, x: 0, y: 0, w: 1100, h: 600, floor: 'concrete' }], sim: {} };
   for (const [id, kind, x, y, rot] of placements) {
     const r = addControl(l, kind, x, y, (rot ?? 0) as 0);
-    l = { ...r.layout, controls: r.layout.controls.map((c) => (c.id === r.id ? { ...c, id, ...(rot ? { rot: rot as 0 } : {}) } : c)) };
+    // These fixtures exercise the ducted variants, so the wall devices are placed as explicitly ducted endpoints.
+    l = { ...r.layout, controls: r.layout.controls.map((c) => (c.id === r.id ? { ...c, id, ...(c.conn ? { conn: 'duct' as const } : {}), ...(rot ? { rot: rot as 0 } : {}) } : c)) };
   }
   return l;
 }

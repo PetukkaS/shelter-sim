@@ -8,10 +8,13 @@ export type Family =
 
 export type ControlKind =
   | 'pdoor' | 'gdoor' | 'pesc' | 'wvalve' | 'svalve' | 'linjakaappi' | 'phatch' | 'fanunit' | 'filter' | 'valve' | 'damper' | 'gauge' | 'panel' | 'elcab' | 'generator' | 'watertank' | 'toilet'
+  | 'sink' | 'wc' | 'drytoilet' | 'floordrain'
   | 'lamp' | 'desklamp' | 'reading' | 'switch' | 'divider' | 'sign' | 'selector'
   | 'cupboard' | 'bin' | 'chairs' | 'hatch' | 'door' | 'vent' | 'boards'
   /* v1.2 connected equipment: ports, media and roles are defined in kinds.ts */
-  | 'ivunit' | 'diverter' | 'intake' | 'diffuser' | 'exhin' | 'outlet' | 'relief' | 'backflow' | 'reliefclosure' | 'wmain' | 'sout';
+  | 'ivunit' | 'diverter' | 'intake' | 'diffuser' | 'exhin' | 'outlet' | 'relief' | 'backflow' | 'reliefclosure' | 'wmain' | 'sout'
+  /* v1.3: plain wall vent (standalone wall opening) */
+  | 'wallvent';
 
 export type DecorKind =
   | 'table' | 'shelf' | 'bench' | 'lockers' | 'pillar' | 'goal' | 'court' | 'crates'
@@ -87,8 +90,23 @@ export interface Control {
   anchor?: Anchor;
   /** The wall this object was anchored to is gone and the player chose to detach it. Shown as unresolved in the editor. */
   unresolved?: boolean;
+  /** Drain trap (water seal) of a fixture or floor drain. Unknown stays unknown: nothing is inferred from it. */
+  trap?: 'intact' | 'ineffective' | 'unknown';
   /** Game parameters of relief and reverse-closure devices. */
   params?: DeviceParams;
+  /**
+   * Wall devices (schema 6): 'wall' = the wall itself is the connection between two spaces (no duct, no ports);
+   * 'duct' = a ducted endpoint that uses its port. Missing = legacy ducted variant for kinds that have a port.
+   */
+  conn?: 'wall' | 'duct';
+  /** Correction of the two spaces a wall device joins, when geometry is ambiguous. Values are room ids or 'out'. */
+  sides?: { front?: string; back?: string };
+  /** Blower drive capabilities (schema 6). Missing = the original electric two-speed blower. */
+  drive?: { electric: boolean; manual: boolean; speeds: 1 | 2 | 3 };
+  /** Number of damper positions: 3 (closed, half, open) or 5 (graduated). Missing = 3. */
+  steps?: 3 | 5;
+  /** Allowed direction of a wall device: 'out' = from the protected side towards the other side, 'in' = reverse, 'both'. */
+  flow?: 'out' | 'in' | 'both';
   /** Mirror the symbol (door handing, valve side). A generic visual variant. */
   flip?: boolean;
   /** Only for read-only kinds (gauge, panel). */
@@ -189,7 +207,7 @@ export interface SimDef {
 }
 
 export interface Layout {
-  schema: 2 | 3 | 4 | 5;
+  schema: 2 | 3 | 4 | 5 | 6;
   id: string; name: L10n; fictional: boolean; bundled?: boolean;
   blurb?: L10n;
   world: { w: number; h: number };

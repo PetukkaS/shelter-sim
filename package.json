@@ -1,6 +1,6 @@
 {
   "name": "shelter-sim",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
   "description": "Suoja (Väestönsuojasimulaattori): a fictional, Finnish-first browser game and shelter map editor.",
@@ -10,10 +10,12 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "node e2e/run.mjs",
+    "proofs": "DUMP_PROOFS=e2e/out/proofs.json vitest run src/engine/challenges.test.ts",
+    "e2e": "npm run proofs && node e2e/run.mjs",
     "shots": "node e2e/shots.mjs",
     "shots:v07": "node e2e/shots07.mjs",
     "shots:v10": "node e2e/shots10.mjs",
+    "shots:v13": "node e2e/shots13.mjs",
     "shots:v11": "node e2e/shots11.mjs",
     "e2e:install": "playwright install chromium"
   },

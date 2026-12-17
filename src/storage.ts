@@ -44,6 +44,8 @@ export function reconcileRun(layout: Layout, r0: unknown, trustedFp: boolean): R
   const states: Record<string, string> = {};
   const stored = r.states as Record<string, unknown>;
   for (const c of layout.controls) { const s = stored[c.id]; states[c.id] = typeof s === 'string' && c.states.some((x) => x.id === s) ? s : c.initial; }
+  // A hand crank is a sustained action: a restored session never resumes cranking by itself.
+  for (const c of layout.controls) if (states[c.id] === 'crank') states[c.id] = c.states.some((x) => x.id === 'manual') ? 'manual' : 'off';
   const modeOk = (m: unknown): m is string => typeof m === 'string' && layout.modes.some((x) => x.id === m);
   const base = startRun(layout, ch?.id ?? null);
   let run: Run = {

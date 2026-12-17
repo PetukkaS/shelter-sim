@@ -16,6 +16,8 @@ export const DEVICE_KINDS: ControlKind[] = ['relief', 'backflow', 'reliefclosure
 export const hasRelief = (k: ControlKind) => k === 'relief' || k === 'reliefclosure';
 export const hasClosure = (k: ControlKind) => k === 'backflow' || k === 'reliefclosure';
 export const isDevice = (k: ControlKind) => DEVICE_KINDS.includes(k);
+/** Takes part in the synthetic reverse event: the three devices and the plain wall vent. */
+export const hasEventResponse = (k: ControlKind) => isDevice(k) || k === 'wallvent';
 
 /** Length of the synthetic reverse event, simulated seconds. Fixture value, not a real event model. */
 export const EVENT_S = 12;
@@ -75,7 +77,7 @@ export function settleSeconds(c: Control): number {
 export function eventPending(controls: Control[], simMs: number, reverseAt: number | null | undefined): boolean {
   const t = eventTime(simMs, reverseAt);
   if (t === null) return false;
-  return controls.some((c) => isDevice(c.kind) && t < settleSeconds(c));
+  return controls.some((c) => hasEventResponse(c.kind) && t < settleSeconds(c));
 }
 
 /**

@@ -1,4 +1,5 @@
 import { memo, useMemo } from 'react';
+import { actionLabel } from '../engine/drive';
 import type { MutableRefObject, ReactNode } from 'react';
 import type { Control, Lang, Layout, Run } from '../engine/types';
 import { Darkness } from './Darkness';
@@ -20,6 +21,8 @@ import type { NetHighlight } from './NetLayer';
 import { analyse, networkOfControl, networkOf as networkOfEdge } from '../engine/network';
 import { powerAvailable } from '../engine/physics';
 import { PHASE_LABEL, deviceState, isDevice } from '../engine/devices';
+import { connOf, isWallDevKind } from '../engine/kinds';
+import { passOf } from '../engine/wallconn';
 
 const T = 8; // wall thickness
 const DRAW_BG = '#FBF7EA';
@@ -75,7 +78,9 @@ function rockGeom(layout: Layout) {
     const k = 9 + (i % 3) * 5;
     return `M${mx.toFixed(1)} ${my.toFixed(1)}l${((dx / L) * k).toFixed(1)} ${((dy / L) * k).toFixed(1)}`;
   }).join('');
-  return { d, ticks };
+  // Solid rock between rooms: the bounding box minus every room.
+  const gaps = `M${x0} ${y0}H${x1}V${y1}H${x0}Z` + layout.rooms.map((q) => `M${q.x} ${q.y}h${q.w}v${q.h}h${-q.w}Z`).join('');
+  return { d, ticks, gaps };
 }
 
 /** Choose a free corner for a room name so it does not sit under furniture. */
@@ -90,7 +95,7 @@ function labelSpots(layout: Layout, lang: Lang) {
     const text = r.name[lang] || r.name.fi;
     const tw = text.length * 8 + 8, th = 18;
     const spots: [number, number, 'start' | 'end'][] = [
-      [r.x + 12, r.y + 22, 'start'], [r.x + 12, r.y + r.h - 12, 'start'], [r.x + r.w - 12, r.y + 22, 'end'], [r.x + r.w - 12, r.y + r.h - 12, 'end'],
+      [r.x + 12, r.y + 22, 'start'], [r.x + r.w - 12, r.y + 22, 'end'], [r.x + 12, r.y + r.h - 12, 'start'], [r.x + r.w - 12, r.y + r.h - 12, 'end'],
     ];
     const free = spots.find(([x, y, a]) => {
       const x0 = a === 'start' ? x : x - tw, x1 = x0 + tw, y0 = y - th, y1 = y + 4;
@@ -115,6 +120,9 @@ const WorldArt = memo(function WorldArt({ layout, lang, labelK, view }: { layout
           <path d={`M0 0H${w}V${h}H0Z${rock.d}`} fill="url(#cross)" fillRule="evenodd" opacity={0.55} />
           <path d={`M0 0H${w}V${h}H0Z${rock.d}`} fill="url(#stippleDense)" fillRule="evenodd" opacity={0.4} />
           <path d={rock.d} fill={FLOOR.concrete} stroke={INK} strokeWidth={2.2} strokeLinejoin="round" />
+          <path d={rock.gaps} fill="#DDCFAA" fillRule="evenodd" />
+          <path d={rock.gaps} fill="url(#cross)" fillRule="evenodd" opacity={0.55} />
+          <path d={rock.gaps} fill="url(#stippleDense)" fillRule="evenodd" opacity={0.4} />
           <path d={rock.ticks} stroke={INK} strokeWidth={1} fill="none" strokeLinecap="round" opacity={0.75} />
         </g>
       )}
@@ -166,7 +174,7 @@ const WorldArt = memo(function WorldArt({ layout, lang, labelK, view }: { layout
         <rect width={172} height={26} fill="none" stroke={INK} strokeWidth={1.2} />
         <rect x={2.5} y={2.5} width={167} height={21} fill="none" stroke={INK} strokeWidth={0.5} />
         <text x={8} y={12} fontFamily={SERIF} fontSize={8.6} fill={INK} fontWeight={700} letterSpacing={0.5}>{(layout.name[lang] || layout.name.fi).slice(0, 34).toUpperCase()}</text>
-        <text x={8} y={21} fontFamily={SERIF} fontStyle="italic" fontSize={7.6} fill={INK}>{lang === 'fi' ? 'Piirros 1 · kuvitteellinen · ei mittakaavassa' : 'Drawing 1 · fictional · not to scale'}</text>
+        <text x={8} y={21} fontFamily={SERIF} fontStyle="italic" fontSize={7.6} fill={INK}>{lang === 'fi' ? 'Piirros 1' : 'Drawing 1'}</text>
       </g>
       {labelSpots(layout, lang).map((r) => (
         <text key={'t' + r.id} x={r.x} y={r.y} textAnchor={r.anchor} fontFamily={SERIF} fontStyle="italic" fontSize={13 * labelK} fill={INK} opacity={0.88} letterSpacing={0.6} stroke={draw ? '#FFFDF5' : FLOOR.concrete} strokeWidth={3 * labelK} paintOrder="stroke" style={{ pointerEvents: 'none' }}>{r.text}</text>
@@ -234,6 +242,7 @@ function SceneImpl(p: SceneProps) {
   const dark = !!p.power && p.power !== 'normal' && !!p.camRef && !!p.sizeRef && !!p.beam;
   const visible = (id: string) => !dark || !p.lit || p.lit.has(id);
   const ordered = useMemo(() => [...layout.controls].sort((a, b) => Number(!!CONTROL_KINDS[b.kind].swing) - Number(!!CONTROL_KINDS[a.kind].swing)), [layout.controls]);
+  const wallOf = (c: Control) => (isWallDevKind(c.kind) && connOf(c) === 'wall' ? { pass: passOf(layout, c) } : undefined);
   const stateOf = (c: Control) => (run ? run.states[c.id] : c.initial);
   const siOf = (c: Control) => (c.kind === 'linjakaappi' ? (p.cabinetOpen ? 1 : 0) : Math.max(0, c.states.findIndex((st) => st.id === stateOf(c))));
   const hov = p.hover && visible(p.hover) ? layout.controls.find((c) => c.id === p.hover) : undefined;
@@ -272,12 +281,12 @@ function SceneImpl(p: SceneProps) {
             return (
               <g key={c.id} transform={`translate(${c.x} ${c.y}) rotate(${c.rot})`} data-vis={c.id}>
                 <g transform={c.flip ? 'scale(-1 1)' : undefined}>
-                  <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} names={c.states.map((x) => x.label[lang])} view={view === 'piirustus' ? 'piirustus' : 'kuva'} />
+                  <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} names={c.states.map((x) => x.label[lang])} view={view === 'piirustus' ? 'piirustus' : 'kuva'} wall={wallOf(c)} sid={run?.states[c.id]} trap={c.trap} drive={c.drive} steps={c.steps} />
                 </g>
                 {view === 'tunnukset' && (
                   <g transform={`translate(${-b.lw / 2 + 2} ${-b.lh / 2 + b.lcy + 2}) scale(${Math.max(0.42, 0.55 * s * 1.6)})`}>
                     <rect x={-16} y={-16} width={32} height={32} rx={4} fill="#FFFEFA" stroke={INK} strokeWidth={1} opacity={0.94} />
-                    <g transform="scale(0.5)"><ControlSymbol kind={c.kind} si={si} n={c.states.length} len={CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} view="piirustus" /></g>
+                    <g transform="scale(0.5)"><ControlSymbol kind={c.kind} si={si} n={c.states.length} len={CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} view="piirustus" wall={wallOf(c)} /></g>
                   </g>
                 )}
                 {run && isDevice(c.kind) && (() => {
@@ -336,7 +345,7 @@ function SceneImpl(p: SceneProps) {
               return (
                 <g key={c.id} transform={`translate(${c.x} ${c.y}) rotate(${c.rot})`}
                   data-cid={c.id} data-state={sid} data-selected={p.selected === c.id ? '1' : undefined} className="ctl"
-                  tabIndex={0} role="button"
+                  tabIndex={0} role={ro ? 'img' : 'button'}
                   aria-label={`${c.id} ${c.name[lang]}: ${stateLabel(c, sid)[lang]}`}
                   onPointerEnter={(e) => { if (e.pointerType === 'mouse') p.setHover(c.id); }}
                   onPointerLeave={(e) => { if (e.pointerType === 'mouse') p.setHover(null); }}
@@ -364,9 +373,9 @@ function SceneImpl(p: SceneProps) {
                       if (isInertKind(c.kind)) { p.onCabinet?.(c.id); return; }
                       if (ro) return;
                       if (c.states.length > 2) p.setOpen(p.open === c.id ? null : c.id); else p.onControl?.(c.id);
-                    } else if (e.key === 'Escape') p.setOpen(null);
+                    } else if (e.key === 'Escape') { p.setOpen(null); p.setHover(null); }
                   }}
-                  style={{ cursor: 'pointer', outline: 'none' }}>
+                  style={{ cursor: ro ? 'default' : 'pointer', outline: 'none' }}>
                   <rect x={-Math.max(b.lw + 10, 40 * s) / 2} y={-Math.max(b.lh + 10, 40 * s) / 2 + b.lcy} width={Math.max(b.lw + 10, 40 * s)} height={Math.max(b.lh + 10, 40 * s)} fill="transparent" />
                 </g>
               );
@@ -393,12 +402,12 @@ function SceneImpl(p: SceneProps) {
                     const cur = run.states[c.id] === st.id;
                     const pick = () => { p.onPick?.(c.id, st.id); p.setOpen(null); };
                     return (
-                      <g key={st.id} transform={`translate(-62 ${i * 30})`} role="button" tabIndex={0} aria-label={st.label[lang]} className="chip" data-sid={st.id}
+                      <g key={st.id} transform={`translate(-62 ${i * 30})`} role="button" tabIndex={0} aria-label={(actionLabel(c, st.id, run.states[c.id]) ?? st.label)[lang]} className="chip" data-sid={st.id}
                         onClick={(e) => { e.stopPropagation(); pick(); }}
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pick(); } else if (e.key === 'Escape') p.setOpen(null); }}>
                         <rect width={124} height={26} rx={3} fill={cur ? AMBER : PAPER} stroke={INK} strokeWidth={1.2} />
                         <rect x={2.5} y={2.5} width={119} height={21} rx={2} fill="none" stroke={INK} strokeWidth={0.5} />
-                        <text x={62} y={17.5} textAnchor="middle" fontFamily={SERIF} fontSize={13} fontWeight={cur ? 700 : 500} fill={INK}>{st.label[lang]}</text>
+                        <text x={62} y={17.5} textAnchor="middle" fontFamily={SERIF} fontSize={13} fontWeight={cur ? 700 : 500} fill={INK}>{(actionLabel(c, st.id, run.states[c.id]) ?? st.label)[lang]}</text>
                       </g>
                     );
                   })}
