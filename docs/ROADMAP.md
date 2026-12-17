@@ -19,6 +19,7 @@ sequence, each with a separate commit. No rewrite.
 | v0.8 one complete technical shelter | done |
 | v0.9 lines, editor, blackout | done |
 | v1.0 | released from PR #1 |
+| v1.1 gameplay realism: darkness, line card document, instruments, simulation | implemented, see CHANGELOG |
 
 Open items: semantic zoom (Codex visual note), editor panel files are large, real-device touch testing, and the release decision itself.
 
@@ -200,3 +201,11 @@ overlay driven by an explicitly modelled signed flow. Show unknown when
 direction is unavailable. An open vent and absent positive pressure
 alone do not establish inward flow. Keep both experiments outside v1.0
 and avoid unauthenticated remote control endpoints.
+
+
+## After 1.1 | Next priorities
+
+1. Real-device touch testing of the flashlight and the line card, and a flashlight performance budget measurement on low-end phones.
+2. Editor: a dedicated simulation-roles panel (fans, supply path, entrances, seals), the `env` condition in the challenge editor, and a "renumber lines to letters" action for older custom layouts. Today these are edited through JSON import.
+3. Review of the illustrative model constants with a domain expert before any claim of realism; keep the model labelled illustrative until then.
+4. Semantic zoom, smaller editor panel files.

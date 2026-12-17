@@ -39,13 +39,16 @@ Append `?manualClock` to the URL to stop the real-time clock and drive simulated
 
 ## How to play
 
-Header: **Suoja**, **Vapaa**, **Haaste**, **Suojat**, **Piirrä**, **Tietoja**, language. (Piirrä is the editor.)
+Header: **Suoja**, **Vapaa**, **Haaste**, **Suojat**, **Piirrä**, language. (Piirrä is the editor. Credits and the fiction disclaimer are in this README and in `docs/SIMULATION.md`.)
 
-* **Vapaa (free play)**: click objects to change them. Binary objects toggle, selectors open a small list of labelled states. Click a **linjakaappi** (control cabinet, LK) to open its **linjakortti**.
-* **Haaste (challenge)**: you get a starting setup and a requested operating mode (Valmiustila, Ohituskäyttö, Sulkukäyttö, Suodatuskäyttö). Choose the requested mode, set the objects in any order and press **Aktivoi**. Choosing a target never moves any object for you. A failed activation explains which line and object do not match, with the line tag such as L1·3.
-* **Linjakortti**: one tab per line of the cabinet. It shows a numbered schematic of the line, a configuration matrix (objects against the four modes, with the current state per object) and a locator inset. Cards never change state. Hovering a schematic node, a matrix row, an inset dot or an object highlights it everywhere.
-* **Sähkökatko (blackout)**: the mains fail, the scene darkens, and emergency lights give pools of light. A cursor flashlight follows the pointer. Backup lights only work when the auxiliary generator runs (partial power). Haaste challenges can schedule one timed outage. A **Vähemmän pimeää** option reduces the darkness and is remembered.
-* **Suojat**: switch between the three bundled shelters (kerrostalon kellarisuoja, koulun suoja, kallioon louhittu suoja) or your own saved ones. Every shelter keeps its own local save.
+The loop: read the objective, consult the **linjakortti** in the control cabinet, find the equipment in the shelter, operate it, watch the instruments and the physical behaviour, diagnose, correct. The game never tells you which object is wrong.
+
+* **Operating-mode area (top of the game)**: active mode, requested mode, transition state, **Aktivoi**, and the simulation controls (pause, blackout, flashlight). Requested mode, actual mode, physical configuration, measured conditions and historical completion are separate things. Choosing a requested mode moves nothing. **Aktivoi** gives only a generic result and coarse symptoms.
+* **Vapaa (free play)** and **Haaste (challenge)** use the illustrated plan only. Click equipment to change it. Click the **linjakaappi** (control cabinet with the VSS emblem) to open the linjakortti.
+* **Linjakortti**: a full-screen document with all lines at once (Linja A, B, C...). Left: a technical floor plan with symbols, IDs, line connections and a legend. Right: the configuration matrix (rows per line and object, columns Valmiustila, Ohituskäyttö, Sulkukäyttö, Suodatuskäyttö, a dash where the mode has no requirement). It shows requirements only: never live state, correctness or progress. Selecting a row highlights the symbol and the other way round. A column button highlights one mode column and never changes the requested mode. Close with the button or Escape. The card cannot operate equipment, and the simulation keeps running unless you paused it.
+* **Instruments** (side area): analogue dials for temperature and differential pressure, with scale, needle, reading, unit and a trend marker. They follow the simulated shelter continuously, independent of Aktivoi. See `docs/SIMULATION.md`.
+* **Sähkökatko (blackout)**: the mains fail and the shelter goes dark. Everything physical is hidden, including doors, valves, panels, labels and the cabinet. Only objects reached by light can be seen and operated: emergency lights, the generator-backed lights and your **flashlight** (**Taskulamppu**; key `F` to toggle, or the button). Move the beam with the pointer or finger. **Ohjaa nuolilla** (key `L`) lets you aim with the arrow keys or WASD, so keyboard and touch work too. Equipment appears gradually at the edge of light. **Vähemmän pimeää** shows only faint room outlines, never equipment or states. Every blackout challenge stays solvable.
+* **Suojat**: three bundled shelters (kerrostalon kellarisuoja, koulun suoja, kallioon louhittu suoja) or your own. Each has its own local save, and a historical "completed" mark that is separate from the current configuration.
 * **Piirrä (draw)**: see below.
 
 ### Controls
@@ -62,23 +65,15 @@ Hovering never changes game state. Edge panning stops when the pointer leaves th
 ### Rule examples
 
 * A mode column lists required states per object. An object without a requirement is *unconstrained* and may be in any state. One object has one state, so an object shared by several lines must satisfy every line at once.
-* Success is evaluated against the live game state when you press Aktivoi: all lines' columns for the target mode, optional cross-group conditions, milestones and an optional meter.
+* Success is evaluated internally against the live game state when you press Aktivoi: the target mode's requirements, optional cross-group conditions, milestones and, in the bundled shelters, measured conditions such as differential pressure. The result shown is generic.
 * If you change something after activation so that the configuration no longer holds, the active indicator goes out immediately.
 * **Yritä uudelleen** restarts with identical conditions. **Sekoita** shuffles the challenge order (seeded) among challenges that do not start solved.
 
-## Views, doors and equipment
+## Doors and equipment
 
-The same shelter can be shown three ways with the **Kuva · Tunnukset · Piirustus** switch. Switching never changes game state, camera or selection, and the choice is remembered.
+Distinct door types: paineovi (PO), kaasutiivis ovi (KO) and pelastautumisluukku (PL), each with its own illustration, symbol, ID, states and matrix row. Entrances use a PO and a KO in series with a vestibule where plausible (the physical response of the pair is independent per door). Other equipment families: ventilation unit, filter unit, shut-off valve and damper, electrical cabinet, auxiliary generator, water and drain valves, plus read-only instruments (gauge, indicator panel). The full set is on the **Laitekatalogi** (`?catalogue`, and **Katalogi** in the editor). The editor and the catalogue still use the illustrated, symbol and drawing renderers; the game uses the illustrated view only.
 
-* **Kuva** (picture): the illustrated view, with each object drawn in the state it is in.
-* **Tunnukset** (symbols): the same plan with line symbols, object IDs and names.
-* **Piirustus** (drawing): monochrome plan with solid walls and a **Selite** (legend) of the symbols present. The symbols are fictional and do not follow a drawing standard.
-
-Distinct door types: paineovi (PO), kaasutiivis ovi (KO) and pelastautumisluukku (PL), each with its own illustration and line symbol, plus water valve (VV) and drain valve (VJ). Other equipment families: protective door and hatch, ventilation unit, filter unit, shut-off valve and damper, electrical cabinet, auxiliary generator, water container, dry toilet, plus **read-only instruments**: a gauge and an indicator panel. Instruments cannot be operated. Their reading follows the state of other objects through *observation rules* (the first matching rule wins), which is how a challenge can ask the player to watch a gauge. This is a game response only, not a physical model.
-
-Click an object to select it. The inspector shows its name, ID, family and state, and offers state buttons as a deliberate way to change it. On touch the first tap only inspects; a second tap on the selected object operates it. The full set of objects, every state in both styles, is on the **Laitekatalogi** (the `?catalogue` page, and the **Katalogi** button in the editor).
-
-The bundled shelters use the four operating-mode names of the Ministry of the Interior publication 2026:1 (section 5.3, pp. 47 to 54). Valmiustila is shown as a readiness state. The label is a name only: it never defines what any equipment should do. English forms are proposed translations. The source publication is not part of this repository.
+The bundled shelters use the four operating-mode names of the Ministry of the Interior publication 2026:1 (section 5.3, pp. 47 to 54) as names only. The label never defines what any equipment should do, and no official procedure is reproduced or invented. English forms are proposed translations. The source publication is not part of this repository.
 
 ## Drawing your own shelter
 
@@ -94,7 +89,7 @@ Open **Piirrä**. Start blank, or duplicate any bundled example from **Uusi** (t
 
 ## Data model
 
-One JSON-serialisable `Layout` (src/engine/types.ts) holds rooms, walls, openings, decor, groups, controls, modes and challenges with stable IDs. The plain TypeScript engine (src/engine/engine.ts) has no dependency on React, rendering, storage or the clock: all functions take a layout and a run and return a new run, and time is injected through `tick(layout, run, dtMs)` with a fixed 50 ms step. Layouts are `schema: 3` (files `version: 3`; versions 1 and 2 still import, see `docs/MIGRATION.md`). Optional `lines` (each with a cabinet, ordered members and per-line tags), `lights` and `power` describe the technical gameplay; a challenge may set `blackoutAt`. Read-only instruments derive their state from `observe` rules. `src/engine/terminology.ts` holds the four section 5.3 names with their page references, and `src/engine/sim.ts` only declares an interface a future simulation could implement; nothing computes physical quantities. Challenge conditions use a tiny typed predicate vocabulary (`is`, `mode`, `and`, `or`, `not`, `visited`, `milestone`, `meter`, `count`, `same`); there is no `eval` and no scripting.
+One JSON-serialisable `Layout` (src/engine/types.ts) holds rooms, walls, openings, decor, groups, controls, modes and challenges with stable IDs. The plain TypeScript engine (src/engine/engine.ts) has no dependency on React, rendering, storage or the clock: all functions take a layout and a run and return a new run, and time is injected through `tick(layout, run, dtMs)` with a fixed 50 ms step. Layouts are `schema: 4` (files `version: 4`; versions 1 to 3 still import, see `docs/MIGRATION.md`). Optional `lines` (each with a cabinet, ordered members and per-line tags), `lights` and `power` describe the technical gameplay; a challenge may set `blackoutAt`. Read-only instruments derive their state from `observe` rules. `src/engine/terminology.ts` holds the four section 5.3 names with their page references, `src/engine/physics.ts` holds the deterministic, illustrative pressure and temperature model (`sim` block of the layout) and `src/engine/lighting.ts` the visibility rules. Neither is a validated physical model. Challenge conditions use a tiny typed predicate vocabulary (`is`, `mode`, `and`, `or`, `not`, `visited`, `milestone`, `meter`, `count`, `same`, `env`); there is no `eval` and no scripting.
 
 Known winning sequences for every bundled challenge live in `src/data/proofs.ts`. They are used by the unit tests only and are never shown to players.
 
@@ -110,8 +105,8 @@ The Vite production base is `/shelter-sim/` (vite.config.ts), assets are relativ
 
 ## Screenshots
 
-`docs/screenshots/v1.0/` (`npm run shots:v10` after `npm run build`) shows all three shelters in all three views, line cards, door types, normal, outage and partial power, the Haaste blackout, phone, English, About and the editor lines tab. Older sets: `docs/screenshots/` (v0.5) and `docs/screenshots/v0.7/`.
+`docs/screenshots/v1.1/` (`npm run shots:v11` after `npm run build`): the three shelters in normal light and blackout, flashlight reveal, partial generator lighting, the VSS cabinet, a line card per shelter, paired PO/KO doors, a failed configuration with abnormal instruments, a successful configuration, phone and English. Older sets: `docs/screenshots/v1.0`, `v0.7` and v0.5.
 
 ## Limitations
 
-Symbols and equipment are fictional and unverified against any drawing standard. Instrument readings are game responses. The English terminology is a proposed translation. No real procedures, facility configurations or performance values are modelled. Layout choice is not remembered across reloads (progress per shelter is). Instructor features, accounts, backend services and external-event visualisations are not part of this version.
+Symbols and equipment are fictional and unverified against any drawing standard. The pressure and temperature behaviour is a deterministic game model with invented constants, not a validated physical model (see `docs/SIMULATION.md`). The English terminology is a proposed translation. No real procedures, facility configurations or performance values are modelled. Layout choice is not remembered across reloads (progress per shelter is). Instructor features, accounts, backend services and external-event visualisations are not part of this version.

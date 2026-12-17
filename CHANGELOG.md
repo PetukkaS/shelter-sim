@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 (2026-12-17)
+
+* Darkness hides all physical equipment, labels and indicators; only objects lit by normal, emergency, generator or flashlight light can be seen, hovered, focused and operated. Flashlight for pointer, keyboard (F, L, arrows) and touch.
+* Removed live correctness cues: Täyttyy/Ei täyty, completion percentages, per-object failure lists, live matrix state, the meter bar and the locator. Activation reports generic outcomes.
+* Operating-mode controls moved to the top of the game area. Kuva is the only game view. Tietoja removed.
+* VSS control cabinet; full-screen linjakortti with a technical plan and a reference matrix for all lines (lettered A, B, C...).
+* Separate PO and KO entrance doors in series, with independent responses.
+* Analogue pressure and temperature dials driven by a deterministic illustrative model (`docs/SIMULATION.md`). Schema 4 (`docs/MIGRATION.md`).
+* Fix: renaming or deleting an object now updates line links and simulation roles.
+* 168 unit tests, 16 browser checks.
+
 ## 1.0.0 (2026-12-17)
 
 * Browser checks rewritten (28 checks), screenshot set `docs/screenshots/v1.0`, README, migration notes and roadmap updated.

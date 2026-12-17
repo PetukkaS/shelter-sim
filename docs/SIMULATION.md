@@ -1,0 +1,25 @@
+# Simulation notes (illustrative, not validated)
+
+This model exists to make the game respond physically and consistently. It is **not** a validated physical model, makes no performance claim, and does not reproduce any official procedure. All constants below are invented game values. Mode names are used as names only (see README).
+
+## Structure
+
+* `src/engine/physics.ts`: pure functions, no React, no clock. State is `env = {p, T}` on the run.
+* Time advances in fixed 50 ms steps inside `tick`. The same inputs give the same results, independent of how time is chunked (unit-tested).
+* Separate concerns: positions (object states), power (mains, outage, generator, selector), ventilation (fans, supply path, relief), enclosure (door pairs, hatch, water and drain valves, shell), environment (`p`, `T`), readings (dials) and mode evaluation (`activate`, internal). Instruments never read mode requirements.
+
+## Model
+
+* `p`: relative differential pressure, 0 = equalised, clamped to -0.3..1.25 (the dial shows -30..125, arbitrary relative units). It approaches an equilibrium exponentially with time constant 5 s.
+* Equilibrium: `p_eq = clamp((Q_supply - Q_extract) / G * 0.25)`, with supply flow from running powered fans through the series path of dampers, valves and filter, and `G` the sum of leakage conductances: a small shell leak, relief paths (exhaust dampers), hatch, water and drain valves when open, and each entrance (a PO and a KO in series: the series conductance is dominated by the tighter door, so one open door of a pair changes little by design while both open changes a lot).
+* Power: fans need power. `mains` selector needs no outage, `backup` needs the generator running, `off` gives none. Layouts without a selector use mains or generator.
+* `T`: temperature in degrees C. Equilibrium = ground-coupled base (12) + a little equipment heat (generator running, fan flow) minus a pull towards outdoor air (3) that grows with air exchange. It relaxes with time constant 45 s (thermal inertia). All values are invented.
+* Recovery after a fault follows the same exponentials.
+
+## What is verified and what is not
+
+Verified by automated tests: determinism, chunk independence, rise and decay, power loss, save and restore of `env`, door-pair independence, matrix and instrument separation. **Not verified:** any correspondence to real shelters, fans, filters or leakage. Do not use for design or training.
+
+## Conditions
+
+Challenges may use `{t:'env', k, op, v}`. The bundled shelters require, for example, enough relative overpressure for filtered operation. The thresholds were set from the model's own equilibria so that the intended configuration passes and the sealed or faulty ones do not.

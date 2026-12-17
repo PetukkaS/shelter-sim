@@ -1,5 +1,20 @@
 # Migration notes
 
+## v1.0 to v1.1 (schema 4)
+
+Schema 4 is additive. Files with `schema` 1 to 4 and envelope `version` 1 to 4 import; the app writes schema 4, version 4. Nothing is dropped silently: unknown fields are still discarded by the whitelisting parser, as before.
+
+| Addition | Detail |
+| --- | --- |
+| `sim` | optional `{fans, extract, supply, exhaust, entrances (series door groups), seals, electrical}`: which objects take part in the illustrative pressure and temperature model. Layouts without `sim` show no instruments |
+| line `links` | optional list of `[from, to]` object pairs drawn on the technical plan |
+| predicate `env` | `{t:'env', k:'p'\|'T', op, v}`: measured pressure or temperature, for challenge conditions |
+| run `env` | `{p, T}` simulated state, saved with the run and sanitised on load (falls back to the equilibrium of the stored configuration) |
+| save `done` | list of challenge ids completed at some time; display only |
+
+Bundled shelters keep their ids. Their lines are now lettered (A, B, C...) with tags A1, A2..., each object appears on one line, and the apartment's entrance has a PO and a KO. Saves made against v1.0 differ in rules, so the fingerprint check drops them and the shelter starts fresh. Custom layouts import unchanged (with their old `L1` style ids and tags). The editor can rename lines; there is no automatic renumbering. Renaming or deleting an object now also updates line links and `sim` roles.
+
+
 ## v0.7 to v1.0 (schema 3)
 
 Schema 3 is additive. Files with `schema` 1, 2 or 3 and envelope `version` 1 to 3 import; the app always writes schema 3, version 3. Format id `suojasim-layout`, the repository name, URL and save keys (`shelter-sim:v1:`) are unchanged.
