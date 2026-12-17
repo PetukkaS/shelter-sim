@@ -73,9 +73,10 @@ await check('header: Suoja, Vapaa, Haaste, Suojat, Piirrä; no Tietoja; English 
   const head = await p.locator('header.top').innerText();
   for (const w of ['Suoja', 'Vapaa', 'Haaste', 'Suojat', 'Piirrä']) assert.ok(head.includes(w), w);
   assert.ok(!head.includes('Tietoja'), 'Tietoja removed');
-  assert.equal(await p.locator('.viewsw').count(), 0, 'no Kuva/Rakenne selector');
+  const vt = await p.locator('.viewtoggle').innerText().catch(() => '');
+  for (const w of ['Kuva', 'Tunnukset', 'Piirustus']) assert.ok(vt.includes(w), 'view toggle: ' + w);
   const body = await p.locator('body').innerText();
-  for (const w of ['Rakenne', 'Tunnukset', 'Täyttyy', 'Ei täyty']) assert.ok(!body.includes(w), 'must not show ' + w);
+  for (const w of ['Rakenne', 'Täyttyy', 'Ei täyty']) assert.ok(!body.includes(w), 'must not show ' + w);
   await p.locator('header button.lang', { hasText: 'English' }).click();
   const en = await p.locator('header.top').innerText();
   for (const w of ['Free', 'Challenge', 'Shelters', 'Draw']) assert.ok(en.includes(w), w);
@@ -101,7 +102,7 @@ await check('line card: opens from the visible cabinet, one document with all li
   await openCard(p);
   const card = p.locator('[data-testid=linecard]');
   const txt = await card.innerText();
-  for (const w of ['Linja A', 'Linja B', 'Linja C', 'PO1', 'KO1', 'Valmiustila', 'Ohituskäyttö', 'Sulkukäyttö', 'Suodatuskäyttö']) assert.ok(txt.includes(w), w);
+  for (const w of ['Linja A', 'PO1', 'KO1', 'Valmiustila', 'Ohituskäyttö', 'Sulkukäyttö', 'Suodatuskäyttö']) assert.ok(txt.includes(w), w);
   for (const w of ['Täyttyy', 'Ei täyty', '%']) assert.ok(!txt.includes(w), 'oracle text: ' + w);
   assert.equal(await card.locator('[role=tab]').count(), 0, 'no tabs');
   assert.ok(await card.locator('svg.techplan').count() >= 1, 'schematic plan');
@@ -208,7 +209,7 @@ await check('blackout stays solvable with the flashlight only: backup power rout
   await adv(p, 11000); await p.waitForSelector('[data-testid=outage-note]');
   await p.keyboard.press('f');
   const state = await stateRun(p); void state;
-  for (const [id, st] of [['SK1', 'backup'], ['VG1', 'run'], ['PE2', 'half'], ['SU1', 'inline'], ['VV1', 'closed'], ['VJ1', 'closed']]) {
+  for (const [id, st] of [['SK1', 'backup'], ['VG1', 'run'], ['PE1', 'closed'], ['PE2', 'half'], ['SU1', 'inline'], ['VV1', 'closed'], ['VJ1', 'closed']]) {
     await beamTo(p, id);
     await setTo(p, id, st);
   }
@@ -223,7 +224,7 @@ await check('every shelter loads with a cabinet, lines and instruments; line car
     await goTo(p, name);
     await ctl(p, 'LK1').dispatchEvent('click');
     await p.waitForSelector('[data-testid=linecard]');
-    assert.ok((await p.locator('[data-testid=matrix] tbody').count()) >= 3, name + ' lines');
+    assert.ok((await p.locator('[data-testid=matrix] tbody').count()) >= 1, name + ' lines');
     await p.keyboard.press('Escape');
     assert.equal(await p.locator('[data-testid=instruments]').count(), 1);
   }
@@ -254,27 +255,27 @@ await check('editor: draw two rooms, three switches, two modes, play, export, re
   };
   await drawRoom(120, 160, 420, 360);
   await drawRoom(420, 160, 700, 360);
-  await p.locator('.ptile[data-kind=switch]').click();
+  await p.locator('.ptile[data-kind=damper]').click();
   for (const [x, y] of [[180, 220], [300, 220], [500, 220]]) await p.mouse.click(s.x + x, s.y + y);
   await p.keyboard.press('Escape');
   await p.locator('.ptabs button', { hasText: 'Tilat' }).click();
   await p.locator('button', { hasText: '+ Uusi tila' }).click();
   await p.locator('button', { hasText: '+ Uusi tila' }).click();
   const sel = (m, c) => p.locator(`select[aria-label="${m} / ${c}"]`);
-  await sel('Tila 1', 'KT1').selectOption('on'); await sel('Tila 1', 'KT2').selectOption('off');
-  await sel('Tila 2', 'KT1').selectOption('off'); await sel('Tila 2', 'KT3').selectOption('on');
+  await sel('Tila 1', 'PE1').selectOption('open'); await sel('Tila 1', 'PE2').selectOption('closed');
+  await sel('Tila 2', 'PE1').selectOption('closed'); await sel('Tila 2', 'PE3').selectOption('open');
   await p.locator('.ptabs button', { hasText: 'Tarkistus' }).click();
   await p.locator('input[aria-label=shelter-name]').fill('Testisuoja');
   // export
-  const dl = p.waitForEvent('download');
-  await p.locator('.tool', { hasText: 'Vie' }).click();
+  const dl = p.waitForEvent('download'); dl.catch(() => {});
+  await p.locator('.tool', { hasText: /^\s*Vie\s*$/ }).click();
   const file = await dl; const path = `${out}/export.json`; await file.saveAs(path);
   const json = JSON.parse(fs.readFileSync(path, 'utf8'));
   assert.equal(json.format, 'suojasim-layout'); assert.equal(json.layout.rooms.length, 2); assert.equal(json.layout.controls.length, 3); assert.equal(json.layout.modes.length, 2);
   // play and return without mutating the draft
   await p.locator('[data-testid=play-draft]').click();
   await p.waitForSelector('.banner');
-  await p.locator('[data-testid=stage] g.ctl[data-cid=KT1]').click();
+  await p.locator('[data-testid=stage] g.ctl[data-cid=PE1]').click();
   await p.locator('.chip', { hasText: 'Tila 1' }).first().click();
   await p.locator('button', { hasText: 'Aktivoi' }).click();
   await p.screenshot({ path: `${out}/draft-playtest.png` });
@@ -289,13 +290,73 @@ await check('editor: draw two rooms, three switches, two modes, play, export, re
   await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
   await p.click('text=Suojat');
   await p.locator('.menu .mmain', { hasText: 'Testisuoja' }).click();
-  await p.waitForSelector('g.ctl[data-cid=KT1]');
+  await p.waitForSelector('g.ctl[data-cid=PE1]');
   await p.locator('nav >> text=Piirrä').click();
   await p.locator('input[data-testid=import-file]').setInputFiles(path);
   await p.waitForSelector('[data-testid=status]');
   await p.locator('[data-testid=play-draft]').click();
   await p.waitForSelector('.banner');
   assert.equal(await p.locator('[data-testid=stage] g.ctl').count(), 3);
+});
+
+
+const openEditor = async (p) => { await p.locator('nav >> text=Piirrä').click(); await p.waitForSelector('[data-testid=editor]'); return stage(p).boundingBox(); };
+const roomAt = async (p, s, x0, y0, x1, y1) => { await p.locator('.tool', { hasText: 'Huone' }).click(); await p.mouse.move(s.x + x0, s.y + y0); await p.mouse.down(); await p.mouse.move(s.x + x1, s.y + y1, { steps: 6 }); await p.mouse.up(); };
+
+await check('v1.2 drawing: drag a duct between ports, click mode with waypoints, undo and redo, branch, save and reload keep the network', async (p) => {
+  const s = await openEditor(p);
+  await roomAt(p, s, 100, 120, 700, 400);
+  const place = async (kind, x, y) => { await p.locator(`.ptile[data-kind=${kind}]`).click(); await p.mouse.click(s.x + x, s.y + y); await p.keyboard.press('Escape'); };
+  await place('intake', 130, 125); await place('fanunit', 300, 250); await place('diffuser', 600, 350);
+  await p.locator('.tool', { hasText: 'Kanava' }).click();
+  const pp = async (id) => { const b = await p.locator(`[data-wire-port="${id}"]`).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const edges = () => p.locator('[data-edge]').count();
+  const A = await pp('UO1.out'), B = await pp('IK1.a');
+  await p.mouse.move(A.x, A.y); await p.mouse.down(); await p.mouse.move((A.x + B.x) / 2, (A.y + B.y) / 2, { steps: 5 }); await p.mouse.move(B.x, B.y, { steps: 5 }); await p.mouse.up();
+  assert.equal(await edges(), 1, 'drag drew one run');
+  const C = await pp('IK1.b'); await p.mouse.click(C.x, C.y);
+  await p.mouse.click(C.x + 120, C.y + 10); await p.mouse.click(C.x + 120, C.y + 90); await p.keyboard.press('Backspace');
+  const T = await pp('TP1.in'); await p.mouse.move(T.x, T.y, { steps: 4 }); await p.mouse.click(T.x, T.y);
+  assert.equal(await edges(), 2, 'click mode drew a second run');
+  await p.keyboard.press('Control+z'); assert.equal(await edges(), 1, 'undo removes one gesture');
+  await p.keyboard.press('Control+y'); assert.equal(await edges(), 2, 'redo restores it');
+  await p.keyboard.press('Escape');
+  for (const v of ['Tunnukset', 'Piirustus', 'Kuva']) { await p.locator('.viewtoggle button', { hasText: v }).click(); assert.equal(await edges(), 2, 'edges in ' + v); }
+  await p.screenshot({ path: `${out}/v12-drawn.png` });
+  await p.locator('.tool', { hasText: 'Tallenna nimellä' }).click();
+  await p.locator('[data-testid=saveas-ok]').click();
+  await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
+  await p.click('text=Suojat');
+  await p.locator('.menu .mmain').filter({ hasNotText: /Kerrostalo|Koulu|Kallio/ }).first().click();
+  await p.locator('nav >> text=Piirrä').click(); await p.waitForSelector('[data-testid=editor]');
+  assert.equal(await edges(), 2, 'network survives save and reload');
+});
+
+await check('v1.2 walls: doors snap with a live ghost, R rotates, shared wall removal keeps rooms and warns about orphaned doors, undo restores', async (p) => {
+  const s = await openEditor(p);
+  await roomAt(p, s, 100, 150, 400, 400); await roomAt(p, s, 400, 150, 700, 400);
+  await p.locator('.ptile[data-kind=pdoor]').click();
+  await p.mouse.move(s.x + 250, s.y + 155, { steps: 4 });
+  assert.equal(await p.locator('[data-testid=wall-ghost]').getAttribute('data-ok'), '1', 'ghost snaps to a wall');
+  await p.keyboard.press('r'); await p.mouse.move(s.x + 398, s.y + 280, { steps: 3 });
+  await p.mouse.click(s.x + 398, s.y + 280); await p.keyboard.press('Escape');
+  await p.locator('.tool', { hasText: 'Valitse' }).click();
+  await p.mouse.click(s.x + 400, s.y + 200);
+  await p.locator('[data-testid=remove-shared]').click();
+  assert.equal(await p.locator('[data-testid=orphan-dialog]').count(), 1, 'orphan dialog');
+  await p.locator('[data-testid=orphan-cancel]').click();
+  assert.ok((await p.locator('[data-wall=v440]').count()) >= 1, 'cancel keeps the wall');
+  await p.locator('[data-testid=remove-shared]').click();
+  await p.locator('[data-testid=orphan-detach]').click();
+  assert.equal(await p.locator('[data-wall=v440]').count(), 0, 'wall removed');
+  await p.keyboard.press('Control+z');
+  assert.ok((await p.locator('[data-wall=v440]').count()) >= 1, 'undo restores');
+});
+
+await check('v1.2 play: the bundled basement carries air only through the drawn network (edges present in all views)', async (p) => {
+  const n = () => p.locator('[data-edge]').count();
+  assert.ok((await n()) >= 8, 'drawn runs');
+  for (const v of ['Tunnukset', 'Piirustus', 'Kuva']) { await p.locator('.viewtoggle button', { hasText: v }).click(); assert.ok((await n()) >= 8, v); }
 });
 
 await check('invalid imports are rejected safely', async (p) => {

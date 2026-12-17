@@ -1,5 +1,22 @@
 # Migration notes
 
+## v1.1 to v1.2 (schema 5)
+
+Files with `schema` 1 to 5 import; the app writes schema 5. Nothing is converted silently.
+
+| Addition | Detail |
+| --- | --- |
+| `net` | `{edges, junctions}`. Its presence switches the layout to graph mode: the drawn network decides reachability and the `sim` role lists (`fans`, `extract`, `supply`, `exhaust`) are ignored. `sim.entrances`, `sim.seals`, `sim.electrical` and `power` still apply |
+| edge | `{id, medium: air\|water\|sewer, a, b, bends}`; ends are `{c, p}` (object port), `{j}` (junction) or `{x, y}` (dangling, no effect) |
+| control `anchor` | `{ref, edge, at, side}` for wall-mounted objects; kept in step with wall changes |
+| `params`, `reverseAt` | optional device parameters and the synthetic event time |
+| walls | `cuts` for removed shared walls; openings owned by their door (`op-<id>`) |
+| groups | optional; objects may have none |
+
+Layouts without `net` keep the old role-list semantics exactly, so saved v1.1 layouts and progress behave as before. The editor offers no automatic conversion; `enableNetwork` in `netOps.ts` starts an empty network for a legacy layout (explicit, never silent). Bundled shelters were rebuilt, so their rules differ and the fingerprint check drops old progress for them. Legacy fixtures are kept in `src/data/legacy` for tests.
+
+Approximations: series drivers each count; flow values are illustrative, not calculated; flow direction is unknown unless defined by the object; the reverse-flow event is synthetic.
+
 ## v1.0 to v1.1 (schema 4)
 
 Schema 4 is additive. Files with `schema` 1 to 4 and envelope `version` 1 to 4 import; the app writes schema 4, version 4. Nothing is dropped silently: unknown fields are still discarded by the whitelisting parser, as before.

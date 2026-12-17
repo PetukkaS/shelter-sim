@@ -23,3 +23,7 @@ Verified by automated tests: determinism, chunk independence, rise and decay, po
 ## Conditions
 
 Challenges may use `{t:'env', k, op, v}`. The bundled shelters require, for example, enough relative overpressure for filtered operation. The thresholds were set from the model's own equilibria so that the intended configuration passes and the sealed or faulty ones do not.
+
+## v1.2: network model
+
+In graph mode (`net` present) the pressure model's supply and extract flow come from `analyse` in `src/engine/network.ts`: a bounded traversal from sources (intake, drivers) through open equipment and junctions to sinks (terminals, outlets). Parallel branches split flow, a closed or unpowered object blocks, a filter in state `inline` filters (0.85) and `idle` blocks, dampers pass 0, 0.5 or 1. Drivers are direction-agnostic. Values are illustrative game responses, not engineering calculations.

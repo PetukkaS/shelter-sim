@@ -10,6 +10,10 @@ Live site: https://petukkas.github.io/shelter-sim/
 
 Stack: Vite, strict TypeScript, React and inline SVG. No backend, no login, no WebGL or physics, all assets local. Finnish is the default language, English is one click away.
 
+## v1.2: connected equipment
+
+Draw ducts (Kanava), water pipes (Vesiputki) and sewers (Viemäri) between equipment ports in the editor (Piirrä). The drawn network decides what the equipment does in play: cut a duct and the air stops, add a junction and the air branches, put a filter on the route and the supply is filtered. Walls and doors snap and rotate live; one line cabinet opens one line. Details: `CHANGELOG.md`, `docs/MIGRATION.md`, `docs/SIMULATION.md`. Screenshots: `npm run build && node e2e/shots12.mjs` (writes `e2e/out/v12`).
+
 ## Run it
 
 ```bash

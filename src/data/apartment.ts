@@ -16,7 +16,7 @@ const FILTER = { ...DOORS, IK1: 'high', PE1: 'closed', PE2: 'half', SU1: 'inline
 const REST = { SK1: 'mains', VG1: 'off', SU1: 'idle' };
 
 const gauge: Control = {
-  ...ctrl('GA1', 'gauge', '', 'Virtausmittari', 'Flow gauge', 330, 125),
+  ...ctrl('GA1', 'gauge', '', 'Virtausmittari', 'Flow gauge', 290, 140),
   initial: 'mid',
   observe: {
     rules: [
@@ -77,8 +77,8 @@ let l: Layout = base({
     ctrl('PE1', 'damper', '', 'Ohituspelti', 'Bypass damper', 320, 380),
     ctrl('SU1', 'filter', '', 'Suodatinyksikkö', 'Filter unit', 316, 440),
     ctrl('TP1', 'diffuser', '', 'Tuloilmapääte', 'Supply terminal', 308, 270),
-    ctrl('EX1', 'exhin', '', 'Poistoilman otto', 'Extract inlet', 360, 200),
-    ctrl('PE2', 'damper', '', 'Poistoilmapelti', 'Exhaust damper', 440, 200),
+    ctrl('EX1', 'exhin', '', 'Poistoilman otto', 'Extract inlet', 380, 110),
+    ctrl('PE2', 'damper', '', 'Poistoilmapelti', 'Exhaust damper', 450, 110),
     ctrl('UL1', 'outlet', '', 'Poistoilman ulospuhallus', 'Exhaust outlet', 0, 0),
     ctrl('WM1', 'wmain', '', 'Vesiliitäntä', 'Water inlet', 0, 0),
     ctrl('VV1', 'wvalve', '', 'Vesiventtiili', 'Supply-water valve', 645, 165, { rot: 90 }),
