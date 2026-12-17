@@ -48,7 +48,7 @@ const camT = (p) => p.evaluate(() => document.querySelector('[data-testid=stage]
 const goTo = async (p, label) => { await p.click('text=Suojat'); await p.locator('.menu .mmain', { hasText: label }).click(); await p.waitForSelector('[data-testid=stage] svg'); await p.waitForTimeout(250); };
 const request = (p, name) => p.locator('[data-testid=modebar] .chip', { hasText: name }).first().click();
 const activateBtn = (p) => p.locator('[data-testid=activate]');
-const adv = (p, ms) => p.evaluate((m) => window.__suojasim.advance(m), ms);
+const adv = async (p, ms) => { await p.evaluate((m) => window.__suojasim.advance(m), ms); await p.waitForTimeout(120); }; // let React commit before reading the DOM
 const run = (p) => p.evaluate(() => JSON.parse(JSON.stringify(window.__suojasim.run())));
 const dial = async (p, id) => Number(await p.locator(`[data-testid=dial-${id}]`).getAttribute('data-value'));
 async function setTo(p, id, st) {

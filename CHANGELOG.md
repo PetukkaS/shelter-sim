@@ -9,7 +9,7 @@
 * Separate PO and KO entrance doors in series, with independent responses.
 * Analogue pressure and temperature dials driven by a deterministic illustrative model (`docs/SIMULATION.md`). Schema 4 (`docs/MIGRATION.md`).
 * Fix: renaming or deleting an object now updates line links and simulation roles.
-* 168 unit tests, 16 browser checks.
+* 168 unit tests, 15 browser checks.
 
 ## 1.0.0 (2026-12-17)
 
