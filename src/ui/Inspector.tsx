@@ -4,6 +4,10 @@ import { stateLabel } from '../engine/engine';
 import { ControlSymbol } from '../render/symbols';
 import { previewBox } from './Catalogue';
 import { tr } from '../i18n';
+import { analyse } from '../engine/network';
+import { powerAvailable } from '../engine/physics';
+import { DIRECTION_LABEL, PHASE_LABEL, deviceState, isDevice, paramsOf } from '../engine/devices';
+import { reasonText } from './status';
 
 interface Props {
   layout: Layout; lang: Lang; run: Run; id: string; onClose: () => void; onSet: (cid: string, sid: string) => void; onCabinet?: (id: string) => void;
@@ -34,6 +38,7 @@ export function Inspector({ layout, lang, run, id, onClose, onSet, onCabinet }: 
         </div>
         <button className="icon" onClick={onClose} aria-label={tr(lang, 'closeInspector')} title={tr(lang, 'closeInspector')}>×</button>
       </div>
+      {layout.net && <Status layout={layout} run={run} c={c} lang={lang} />}
       {c.note && <p className="insp-note">{c.note[lang]}</p>}
       {inert && <div className="insp-states"><button data-testid="open-card" onClick={() => onCabinet?.(c.id)}>{tr(lang, 'openCard')}</button></div>}
       {!ro && !inert && (
@@ -45,5 +50,37 @@ export function Inspector({ layout, lang, run, id, onClose, onSet, onCabinet }: 
       )}
       {ro && <p className="insp-note">{lang === 'fi' ? 'Lukema muuttuu muiden kohteiden tilan mukaan. Sitä ei voi asettaa.' : 'The reading follows the state of other objects. It cannot be set.'}</p>}
     </aside>
+  );
+}
+
+const L = (lang: Lang, fi: string, en: string) => (lang === 'fi' ? fi : en);
+
+/** Electrical availability, switch position and effective connected operation, kept apart on purpose. */
+function Status({ layout, run, c, lang }: { layout: Layout; run: Run; c: Control; lang: Lang }) {
+  const powered = powerAvailable(layout, run);
+  const an = analyse(layout, run.states, powered);
+  const d = an.drivers[c.id];
+  const reason = an.reason[c.id];
+  if (isDevice(c.kind)) {
+    const ds = deviceState(c, run.env?.p ?? 0, run.simMs, run.reverseAt);
+    const p = paramsOf(c);
+    return (
+      <div className="insp-status" data-testid="insp-device">
+        <div><span>{L(lang, 'Tila', 'Phase')}</span> <b data-testid="insp-phase">{PHASE_LABEL[ds.phase][lang]}</b></div>
+        <div><span>{L(lang, 'Suunta', 'Direction')}</span> <b>{DIRECTION_LABEL[ds.direction][lang]}</b></div>
+        <div><span>{L(lang, 'Aukko', 'Passage')}</span> <b>{Math.round(ds.fraction * 100)} %</b> <small>({L(lang, 'peli, ei mitattu arvo', 'game value, not a measurement')})</small></div>
+        {ds.phase === 'closing' && <progress max={1} value={ds.progress} aria-label={L(lang, 'Sulkeutumisen eteneminen', 'Closing progress')} />}
+        <small>{L(lang, 'Kynnys', 'Threshold')} {p.threshold} · {L(lang, 'viive', 'delay')} {p.delay} s ({L(lang, 'pelin yksikköjä', 'game units')})</small>
+      </div>
+    );
+  }
+  if (!d) return reason && reason !== 'ok' ? <p className="insp-note" data-testid="insp-reason">{reasonText(reason, lang)}</p> : null;
+  return (
+    <div className="insp-status" data-testid="insp-status">
+      <div><span>{L(lang, 'Sähkö', 'Power')}</span> <b data-testid="st-power">{d.power ? L(lang, 'saatavilla', 'available') : L(lang, 'ei saatavilla', 'unavailable')}</b></div>
+      <div><span>{L(lang, 'Kytkin', 'Switch')}</span> <b data-testid="st-switch">{d.switchOn ? L(lang, 'päällä', 'on') : L(lang, 'pois', 'off')}</b></div>
+      <div><span>{L(lang, 'Käyttö verkossa', 'Connected operation')}</span> <b data-testid="st-eff">{d.effective ? L(lang, 'toimii', 'operating') : L(lang, 'ei vaikutusta', 'no effect')}</b></div>
+      {!d.effective && <p className="insp-note" data-testid="insp-reason">{reasonText(d.reason, lang)}</p>}
+    </div>
   );
 }

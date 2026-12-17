@@ -18,6 +18,7 @@ import { NetLayer, OpenPorts } from './NetLayer';
 import type { NetHighlight } from './NetLayer';
 import { analyse, networkOfControl, networkOf as networkOfEdge } from '../engine/network';
 import { powerAvailable } from '../engine/physics';
+import { PHASE_LABEL, deviceState, isDevice } from '../engine/devices';
 
 const T = 8; // wall thickness
 const DRAW_BG = '#FBF7EA';
@@ -201,7 +202,7 @@ export interface SceneProps {
 }
 
 /** Fields of the run that change what the scene draws. The environment (pressure, temperature) is not one of them. */
-const runView = (r: Run | null) => (r ? [r.states, r.activeMode, r.requestedMode, r.status, r.lastChanged, r.outage] : []);
+const runView = (r: Run | null) => (r ? [r.states, r.activeMode, r.requestedMode, r.status, r.lastChanged, r.outage, r.reverseAt, r.reverseAt != null ? Math.floor(r.simMs / 200) : 0] : []);
 const sameProps = (a: SceneProps, b: SceneProps): boolean => {
   const ka = Object.keys(a) as (keyof SceneProps)[], kb = Object.keys(b) as (keyof SceneProps)[];
   if (ka.length !== kb.length) return false;
@@ -275,6 +276,17 @@ function SceneImpl(p: SceneProps) {
                     <g transform="scale(0.5)"><ControlSymbol kind={c.kind} si={si} n={c.states.length} len={CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} view="piirustus" /></g>
                   </g>
                 )}
+                {run && isDevice(c.kind) && (() => {
+                  const ds = deviceState(c, run.env?.p ?? 0, run.simMs, run.reverseAt);
+                  const k = Math.max(1, s * 0.9);
+                  return (
+                    <g data-device={c.id} data-phase={ds.phase} transform={`translate(0 ${b.h / 2 + 8 * k}) scale(${k})`}>
+                      <rect x={-26} y={-6} width={52} height={12} rx={6} fill="#FFFBEF" stroke={INK} strokeWidth={0.9} />
+                      <rect x={-24} y={-4} width={Math.max(0, 48 * (ds.phase === 'open' ? 0 : ds.phase === 'closing' ? ds.progress : 1))} height={8} rx={4} fill={ds.phase === 'residual' ? AMBER : TEAL} opacity={0.75} />
+                      <text y={3} textAnchor="middle" fontFamily={MONO} fontSize={7.5} fill={INK}>{PHASE_LABEL[ds.phase][lang]}</text>
+                    </g>
+                  );
+                })()}
                 {pulse > 0 && <circle key={pulse} className="pulse" r={Math.max(b.lw, b.lh) / 2 + 4} fill="none" stroke={AMBER} strokeWidth={2} />}
                 {active && <rect x={-b.lw / 2 - 4} y={-b.lh / 2 - 4 + b.lcy} width={b.lw + 8} height={b.lh + 8} rx={5} fill="none" stroke={TEAL} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
               </g>

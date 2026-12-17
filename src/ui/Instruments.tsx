@@ -1,5 +1,5 @@
 import type { Lang, Layout, Run } from '../engine/types';
-import { P_MAX, P_MIN, T_MAX, T_MIN, trendOf } from '../engine/physics';
+import { P_MAX, hasSim, P_MIN, T_MAX, T_MIN, trendOf } from '../engine/physics';
 import type { Trend } from '../engine/physics';
 import { INK, MONO } from '../render/palette';
 import { tr } from '../i18n';
@@ -45,7 +45,7 @@ function Dial(p: DialProps) {
 }
 
 export function Instruments({ layout, run, lang }: { layout: Layout; run: Run; lang: Lang }) {
-  if (!layout.sim || !run.env) return null;
+  if (!hasSim(layout) || !run.env) return null;
   const tr0 = trendOf(layout, run);
   const tt = (t: Trend) => (t > 0 ? tr(lang, 'rising') : t < 0 ? tr(lang, 'falling') : tr(lang, 'steady'));
   const p = run.env.p, T = run.env.T;

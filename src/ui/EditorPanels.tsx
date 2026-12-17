@@ -10,6 +10,10 @@ import { addLight, addLine, addMember, clone, copyLine, defaultDrawing, deleteCo
 import type { Issue } from '../engine/validate';
 import { validateChallenge } from '../engine/validate';
 import { solvedAtStart } from '../engine/engine';
+import { isDoorLike } from '../engine/physics';
+import { DEFAULT_PARAMS, PARAM_RANGE, PROVENANCE, hasClosure, hasRelief, isDevice, paramIssues, paramsOf } from '../engine/devices';
+import { envRoleOf, setEnvRole } from '../engine/editorOps';
+import type { DeviceParams } from '../engine/types';
 import { dissolveJunction, mediumName, removeEdge, removeJunction } from '../engine/netOps';
 import { edgeFault } from '../engine/network';
 import type { Endpoint } from '../engine/types';
@@ -199,6 +203,8 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
             {t('Poisto päivittää viitteet:', 'Deleting updates these references:')} {refsOf.join(', ')}
           </div>
         )}
+        {draft.net && (isDoorLike(c) || c.kind === 'elcab') && <EnvelopeRole c={c} draft={draft} commit={commit} lang={lang} />}
+        {draft.net && isDevice(c.kind) && <DeviceParamsEditor c={c} lang={lang} up={up} />}
         {isReadonlyKind(c.kind) && <ObserveEditor c={c} draft={draft} lang={lang} up={up} />}
         <IssueList issues={mine} lang={lang} />
       </div>
@@ -615,5 +621,57 @@ export function LinesPanel({ lang, draft, commit, setSel }: PanelProps) {
       </div>
       <p className="muted">{t('Hätävalot palavat sähkökatkossa. Varavalot palavat vain, kun varavoimakone käy.', 'Emergency lights burn in a blackout. Backup lights burn only while the generator runs.')}</p>
     </div>
+  );
+}
+
+function EnvelopeRole({ c, draft, commit, lang }: { c: Control; draft: Layout; commit: (l: Layout) => void; lang: Lang }) {
+  const t = tt(lang);
+  const role = envRoleOf(draft, c.id);
+  const value = role.kind === 'entrance' ? `e${role.group}` : role.kind;
+  const door = c.kind !== 'elcab';
+  return (
+    <Field label={t('Rooli suojassa', 'Role in the shelter')}>
+      <select data-testid="env-role" value={value} onChange={(e) => {
+        const v = e.target.value;
+        commit(setEnvRole(draft, c.id, v.startsWith('e') ? { kind: 'entrance', group: Number(v.slice(1)) } : v === 'seal' ? { kind: 'seal' } : v === 'electrical' ? { kind: 'electrical' } : { kind: 'none' }));
+      }}>
+        <option value="none">{t('Ei roolia', 'No role')}</option>
+        {door && [1, 2, 3, 4].map((n) => <option key={n} value={`e${n}`}>{t(`Sisäänkäynti ${n} (sarjassa saman numeron kanssa)`, `Entrance ${n} (in series with the same number)`)}</option>)}
+        {door && <option value="seal">{t('Yksittäinen läpivienti', 'Single penetration')}</option>}
+        {!door && <option value="electrical">{t('Sähkökeskus (valitsee verkon tai varavoiman)', 'Electrical cabinet (selects mains or backup)')}</option>}
+      </select>
+    </Field>
+  );
+}
+
+/** Game parameters of a pressure-relief or reverse-closure device. Dimensionless game values, not ratings. */
+function DeviceParamsEditor({ c, lang, up }: { c: Control; lang: Lang; up: (p: Partial<Control>) => void }) {
+  const t = tt(lang);
+  const p = paramsOf(c);
+  const set = (k: keyof DeviceParams, v: number | string) => up({ params: { ...p, [k]: v } as DeviceParams });
+  const problems = paramIssues(p);
+  const bad = (f: string) => problems.find((x) => x.field === f);
+  const row = (k: 'threshold' | 'delay' | 'residual' | 'recoveryTime', fi: string, en: string) => (
+    <Field label={`${t(fi, en)} (${PARAM_RANGE[k].unit[lang]})`}>
+      <NumIn v={p[k]} min={PARAM_RANGE[k].min} max={PARAM_RANGE[k].max} step={PARAM_RANGE[k].step} on={(n) => set(k, n)} />
+      {bad(k) && <span className="warn" role="alert">{bad(k)![lang]}</span>}
+    </Field>
+  );
+  return (
+    <details data-testid="device-params">
+      <summary>{t('Pelin ominaisuudet', 'Game properties')}</summary>
+      <p className="muted">{PROVENANCE[lang]}</p>
+      {hasRelief(c.kind) && row('threshold', 'Avautumiskynnys', 'Response threshold')}
+      {hasClosure(c.kind) && <>
+        {row('delay', 'Sulkeutumisviive', 'Closure delay')}
+        {row('residual', 'Jäännösvuoto', 'Residual leakage')}
+        <Field label={t('Palautuminen', 'Recovery')}>
+          <select value={p.recovery} onChange={(e) => set('recovery', e.target.value)}><option value="auto">{t('Automaattinen', 'Automatic')}</option><option value="manual">{t('Käsin', 'Manual')}</option></select>
+        </Field>
+        {p.recovery === 'auto' && row('recoveryTime', 'Palautumisaika', 'Recovery time')}
+      </>}
+      <button className="t" onClick={() => up({ params: undefined })} disabled={!c.params}>{t('Palauta oletukset', 'Restore defaults')}</button>
+      <small className="muted"> {t('Oletus', 'Default')}: {DEFAULT_PARAMS.threshold} / {DEFAULT_PARAMS.delay} s</small>
+    </details>
   );
 }

@@ -266,3 +266,33 @@ export function addOpening(l: Layout, x: number, y: number, tol: number, len = 6
 }
 
 export const kindName = (k: ControlKind | DecorKind) => (k in CONTROL_KINDS ? CONTROL_KINDS[k as ControlKind].name : DECOR_KINDS[k as DecorKind].name);
+
+/* ---------------------------------------------------------------- envelope roles (graph layouts) */
+export type EnvRole = { kind: 'none' } | { kind: 'entrance'; group: number } | { kind: 'seal' } | { kind: 'electrical' };
+
+/** What this object currently does for the shelter envelope: entrance group (1-based), seal, electrical cabinet or nothing. */
+export function envRoleOf(l: Layout, id: string): EnvRole {
+  const g = (l.sim?.entrances ?? []).findIndex((grp) => grp.includes(id));
+  if (g >= 0) return { kind: 'entrance', group: g + 1 };
+  if (l.sim?.seals?.includes(id)) return { kind: 'seal' };
+  if (l.sim?.electrical === id) return { kind: 'electrical' };
+  return { kind: 'none' };
+}
+
+/** Assign an envelope role. Entrance groups are series paths: objects with the same group number are in series. */
+export function setEnvRole(l: Layout, id: string, role: EnvRole): Layout {
+  const sim: SimDef = { ...(l.sim ?? {}) };
+  const groups = (sim.entrances ?? []).map((g) => g.filter((x) => x !== id)).filter((g) => g.length);
+  const seals = (sim.seals ?? []).filter((x) => x !== id);
+  if (sim.electrical === id) delete sim.electrical;
+  if (role.kind === 'entrance') {
+    while (groups.length < role.group) groups.push([]);
+    groups[role.group - 1] = [...groups[role.group - 1], id];
+  }
+  if (role.kind === 'seal') seals.push(id);
+  if (role.kind === 'electrical') sim.electrical = id;
+  const out = groups.filter((g) => g.length);
+  if (out.length) sim.entrances = out; else delete sim.entrances;
+  if (seals.length) sim.seals = seals; else delete sim.seals;
+  return { ...l, sim };
+}

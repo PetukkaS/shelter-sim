@@ -334,3 +334,7 @@ details summary { cursor: pointer; font-size: 13px; font-weight: 600; }
 .wirebar { position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; z-index: 6; }
 .wirebar button { background: var(--paper2); border: 1.2px solid var(--ink); border-radius: 3px; padding: 8px 14px; min-height: 40px; box-shadow: 1.5px 2px 0 rgba(48,47,43,.25); }
 .warn { color: #8a3a22; }
+.noeffect { position: absolute; top: 54px; left: 50%; transform: translateX(-50%); max-width: min(520px, 86%); background: #FFF6E3; border: 1.2px solid var(--ink); border-left: 5px solid #B4452F; border-radius: 3px; padding: 6px 10px; font-size: 13px; z-index: 6; box-shadow: 1.5px 2px 0 rgba(48,47,43,.25); animation: noeff 6s ease forwards; }
+@keyframes noeff { 0%, 85% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+.insp-status { display: grid; gap: 2px; padding: 6px 2px; font-size: 13px; }
+.insp-status span { color: #6b665a; display: inline-block; min-width: 110px; }
