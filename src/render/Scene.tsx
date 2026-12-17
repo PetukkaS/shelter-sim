@@ -1,10 +1,11 @@
 import { memo, useMemo } from 'react';
-import type { ReactNode } from 'react';
+import type { MutableRefObject, ReactNode } from 'react';
 import type { Control, Lang, Layout, Run } from '../engine/types';
 import { Darkness } from './Darkness';
+import type { Beam } from './Darkness';
 import type { PowerState } from '../engine/engine';
 import { CONTROL_KINDS, DECOR_KINDS, isInertKind, isReadonlyKind } from '../engine/kinds';
-import { stateLabel, transitionOf } from '../engine/engine';
+import { stateLabel } from '../engine/engine';
 import { Defs } from './Defs';
 import { ControlSymbol, DecorSymbol } from './symbols';
 import type { View } from './symbols';
@@ -12,6 +13,7 @@ import { DecorLine } from './linesym';
 import { AMBER, FLOOR, INK, MONO, PAPER, SERIF, TEAL, WALL_FILL } from './palette';
 import type { Cam } from './useCamera';
 import { contentBounds } from './bounds';
+import { controlBox } from '../engine/geometry';
 
 const T = 8; // wall thickness
 const DRAW_BG = '#FBF7EA';
@@ -22,17 +24,7 @@ function rng(seed: number) {
 }
 const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
-/** World-space bounding box of a control (rotation applied) plus local box for the hit area. */
-export function controlBox(c: Control) {
-  const k = CONTROL_KINDS[c.kind];
-  const along = k.extendable ? c.len ?? k.w : k.w;
-  const sw = !!k.swing;
-  const lw = sw ? Math.max(66, along + 2) : along;
-  const lh = sw ? Math.max(66, along + 2) : k.h;
-  const lcy = sw ? -(lh / 2 - 3) : 0; // door leaf swings toward -y
-  const swap = c.rot === 90 || c.rot === 270;
-  return { w: swap ? lh : lw, h: swap ? lw : lh, lw, lh, lcy };
-}
+export { controlBox };
 
 /** Of all objects whose hit box contains the world point, the one with the nearest box centre. */
 export function nearestControl(cs: Control[], x: number, y: number, minBox: number): Control | null {
@@ -188,165 +180,197 @@ export interface SceneProps {
   view?: View;
   selected?: string | null;
   onSelect?: (id: string | null) => void;
-  /** Mains failed: darkness layer above the scenery, below the objects. */
+  /** Mains failed: the veil is drawn over the whole physical scene. */
   power?: PowerState; dark?: 'full' | 'reduced';
+  camRef?: MutableRefObject<Cam>; sizeRef?: MutableRefObject<{ w: number; h: number }>; beam?: MutableRefObject<Beam>;
+  /** Objects the player can currently see (null: all of them). Only these get interaction targets. */
+  lit?: Set<string> | null;
   /** A line cabinet was activated (click, tap or Enter). */
   onCabinet?: (id: string) => void;
-  /** Draw the symbol legend (Selite). */
-  legend?: boolean;
+  /** The line card is open: cabinet doors are drawn open. */
+  cabinetOpen?: boolean;
 }
 
-export function Scene(p: SceneProps) {
+/** Fields of the run that change what the scene draws. The environment (pressure, temperature) is not one of them. */
+const runView = (r: Run | null) => (r ? [r.states, r.activeMode, r.requestedMode, r.status, r.lastChanged, r.outage] : []);
+const sameProps = (a: SceneProps, b: SceneProps): boolean => {
+  const ka = Object.keys(a) as (keyof SceneProps)[], kb = Object.keys(b) as (keyof SceneProps)[];
+  if (ka.length !== kb.length) return false;
+  for (const k of ka) {
+    if (k === 'run') { const x = runView(a.run), y = runView(b.run); if (x.length !== y.length || x.some((v, i) => v !== y[i])) return false; }
+    else if (a[k] !== b[k]) return false;
+  }
+  return true;
+};
+
+function SceneImpl(p: SceneProps) {
   const { layout, run, lang, cam, size } = p;
   const z = cam.z;
   const rel = z / p.fitZ;
   const tx = size.w / 2 - cam.cx * z, ty = size.h / 2 - cam.cy * z;
   const interactive = p.interactive !== false && !!run;
-  const settling = run ? transitionOf(layout, run) === 'settling' : false;
   const won = run?.status === 'won';
   const indicator = layout.decor.find((d) => d.kind === 'indicator');
-  const hov = p.hover ? layout.controls.find((c) => c.id === p.hover) : undefined;
   const s = 1 / z;
   const tagOf = useMemo(() => { const m = new Map<string, string>(); for (const ln of layout.lines ?? []) for (const mm of ln.members) if (!m.has(mm.c)) m.set(mm.c, mm.tag); return m; }, [layout.lines]);
   // Room names keep a readable on-screen size (about 11 px) when the whole plan is fitted onto a phone.
   const view: View = p.view ?? 'kuva';
   const draw = view === 'piirustus';
   const labelK = Math.min(2.2, Math.max(1, 11 / (13 * z)));
+  const dark = !!p.power && p.power !== 'normal' && !!p.camRef && !!p.sizeRef && !!p.beam;
+  const visible = (id: string) => !dark || !p.lit || p.lit.has(id);
+  const ordered = useMemo(() => [...layout.controls].sort((a, b) => Number(!!CONTROL_KINDS[b.kind].swing) - Number(!!CONTROL_KINDS[a.kind].swing)), [layout.controls]);
+  const stateOf = (c: Control) => (run ? run.states[c.id] : c.initial);
+  const siOf = (c: Control) => (c.kind === 'linjakaappi' ? (p.cabinetOpen ? 1 : 0) : Math.max(0, c.states.findIndex((st) => st.id === stateOf(c))));
+  const hov = p.hover && visible(p.hover) ? layout.controls.find((c) => c.id === p.hover) : undefined;
+  const pickable = layout.controls.filter((c) => visible(c.id));
 
   return (
     <svg width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`} role="group" aria-label={layout.name[lang]} style={{ display: 'block', touchAction: 'none', userSelect: 'none' }}>
       <Defs />
       <rect width={size.w} height={size.h} fill={draw ? DRAW_BG : PAPER} onClick={() => { p.setOpen(null); p.onSelect?.(null); }} />
       <g transform={`translate(${tx} ${ty}) scale(${z})`}>
-        <WorldArt layout={layout} lang={lang} labelK={labelK} view={view} />
-        {p.power && p.power !== 'normal' && (() => { const sc = p.selected ? layout.controls.find((c) => c.id === p.selected) : undefined; return <Darkness layout={layout} power={p.power} cam={cam} size={size} dark={p.dark ?? 'full'} selected={sc ? { x: sc.x, y: sc.y } : null} />; })()}
-        {indicator && (
-          <g transform={`translate(${indicator.x} ${indicator.y}) rotate(${indicator.rot})`}>
-            <DecorSymbol kind="indicator" w={indicator.w ?? 150} h={indicator.h ?? 34} modes={layout.modes} activeMode={run?.activeMode ?? null} settling={settling} lang={lang} />
-          </g>
-        )}
-        {/* Swing objects first: their large hit area must sit under neighbouring objects, not over them. */}
-        {[...layout.controls].sort((a, b) => Number(!!CONTROL_KINDS[b.kind].swing) - Number(!!CONTROL_KINDS[a.kind].swing)).map((c) => {
-          const sid = run ? run.states[c.id] : c.initial;
-          const si = Math.max(0, c.states.findIndex((st) => st.id === sid));
-          const b = controlBox(c);
-          const lab = stateLabel(c, sid)[lang];
-          const active = p.hover === c.id || p.highlight?.has(c.id) || p.selected === c.id;
-          const ro = isReadonlyKind(c.kind);
-          const pulse = run?.lastChanged?.id === c.id ? run.lastChanged.n : 0;
-          return (
-            <g key={c.id} transform={`translate(${c.x} ${c.y}) rotate(${c.rot})`}
-              data-cid={c.id} data-state={sid} data-selected={p.selected === c.id ? '1' : undefined}
-              className={interactive ? 'ctl' : undefined}
-              tabIndex={interactive ? 0 : undefined} role={interactive ? 'button' : undefined}
-              aria-label={`${c.id} ${c.name[lang]}: ${lab}`}
-              onPointerEnter={(e) => { if (interactive && e.pointerType === 'mouse') p.setHover(c.id); }}
-              onPointerLeave={(e) => { if (interactive && e.pointerType === 'mouse') p.setHover(null); }}
-              onFocus={() => interactive && p.setHover(c.id)}
-              onBlur={() => interactive && p.setHover(null)}
-              onClick={(e) => {
-                if (!interactive || p.dragged.current) return;
-                e.stopPropagation();
-                // Hit areas overlap at small scales. Act on the object whose visible centre is nearest the point.
-                const svg = (e.currentTarget as SVGGElement).ownerSVGElement;
-                const rect = svg?.getBoundingClientRect();
-                const t = rect ? nearestControl(layout.controls, ((e.clientX - rect.left) - tx) / z, ((e.clientY - rect.top) - ty) / z, 40 * s) ?? c : c;
-                p.onSelect?.(t.id);
-                if (isInertKind(t.kind)) { p.setOpen(null); p.onCabinet?.(t.id); return; }
-                if (isReadonlyKind(t.kind)) { p.setOpen(null); return; }
-                // On touch the first tap only inspects; a tap on the selected object operates it.
-                if ((e.nativeEvent as PointerEvent).pointerType === 'touch' && p.selected !== t.id) { p.setOpen(null); return; }
-                if (t.states.length > 2) p.setOpen(p.open === t.id ? null : t.id);
-                else { p.setOpen(null); p.onControl?.(t.id); }
-              }}
-              onKeyDown={(e) => {
-                if (!interactive) return;
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault(); e.stopPropagation();
-                  p.onSelect?.(c.id);
-                  if (isInertKind(c.kind)) { p.onCabinet?.(c.id); return; }
-                  if (ro) return;
-                  if (c.states.length > 2) p.setOpen(p.open === c.id ? null : c.id); else p.onControl?.(c.id);
-                } else if (e.key === 'Escape') p.setOpen(null);
-              }}
-              style={{ cursor: interactive ? 'pointer' : undefined, outline: 'none' }}>
-              <g transform={c.flip ? 'scale(-1 1)' : undefined}>
-                <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} names={c.states.map((x) => x.label[lang])} view={view === 'piirustus' ? 'piirustus' : 'kuva'} />
-              </g>
-              {view === 'tunnukset' && (
-                <g transform={`translate(${-b.lw / 2 + 2} ${-b.lh / 2 + b.lcy + 2}) scale(${Math.max(0.42, 0.55 * s * 1.6)})`} style={{ pointerEvents: 'none' }}>
-                  <rect x={-16} y={-16} width={32} height={32} rx={4} fill="#FFFEFA" stroke={INK} strokeWidth={1} opacity={0.94} />
-                  <g transform="scale(0.5)"><ControlSymbol kind={c.kind} si={si} n={c.states.length} len={CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} view="piirustus" /></g>
+        {/* ---- the physical shelter: everything here is lit by the veil logic below, nothing in it takes pointer events ---- */}
+        <g data-layer="physical" style={{ pointerEvents: 'none' }}>
+          <WorldArt layout={layout} lang={lang} labelK={labelK} view={view} />
+          {indicator && (
+            <g transform={`translate(${indicator.x} ${indicator.y}) rotate(${indicator.rot})`}>
+              <DecorSymbol kind="indicator" w={indicator.w ?? 150} h={indicator.h ?? 34} modes={layout.modes} activeMode={run?.activeMode ?? null} settling={false} lang={lang} />
+            </g>
+          )}
+          {ordered.map((c) => {
+            const sid = stateOf(c);
+            const si = siOf(c);
+            const b = controlBox(c);
+            const lab = stateLabel(c, sid)[lang];
+            const active = p.hover === c.id || p.highlight?.has(c.id) || p.selected === c.id;
+            const pulse = run?.lastChanged?.id === c.id ? run.lastChanged.n : 0;
+            return (
+              <g key={c.id} transform={`translate(${c.x} ${c.y}) rotate(${c.rot})`} data-vis={c.id}>
+                <g transform={c.flip ? 'scale(-1 1)' : undefined}>
+                  <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} names={c.states.map((x) => x.label[lang])} view={view === 'piirustus' ? 'piirustus' : 'kuva'} />
                 </g>
-              )}
-              <rect x={-Math.max(b.lw + 10, 40 * s) / 2} y={-Math.max(b.lh + 10, 40 * s) / 2 + b.lcy} width={Math.max(b.lw + 10, 40 * s)} height={Math.max(b.lh + 10, 40 * s)} fill="transparent" />
-              {pulse > 0 && <circle key={pulse} className="pulse" r={Math.max(b.lw, b.lh) / 2 + 4} fill="none" stroke={AMBER} strokeWidth={2} />}
-              {active && <rect x={-b.lw / 2 - 4} y={-b.lh / 2 - 4 + b.lcy} width={b.lw + 8} height={b.lh + 8} rx={5} fill="none" stroke={TEAL} strokeWidth={1.5} vectorEffect="non-scaling-stroke" style={{ pointerEvents: 'none' }} />}
+                {view === 'tunnukset' && (
+                  <g transform={`translate(${-b.lw / 2 + 2} ${-b.lh / 2 + b.lcy + 2}) scale(${Math.max(0.42, 0.55 * s * 1.6)})`}>
+                    <rect x={-16} y={-16} width={32} height={32} rx={4} fill="#FFFEFA" stroke={INK} strokeWidth={1} opacity={0.94} />
+                    <g transform="scale(0.5)"><ControlSymbol kind={c.kind} si={si} n={c.states.length} len={CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} view="piirustus" /></g>
+                  </g>
+                )}
+                {pulse > 0 && <circle key={pulse} className="pulse" r={Math.max(b.lw, b.lh) / 2 + 4} fill="none" stroke={AMBER} strokeWidth={2} />}
+                {active && <rect x={-b.lw / 2 - 4} y={-b.lh / 2 - 4 + b.lcy} width={b.lw + 8} height={b.lh + 8} rx={5} fill="none" stroke={TEAL} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
+              </g>
+            );
+          })}
+          {(rel > 1.7 || view !== 'kuva') && layout.controls.map((c) => {
+            const b = controlBox(c);
+            return (
+              <text key={c.id} x={c.x} y={c.y + (CONTROL_KINDS[c.kind].swing ? 14 : b.h / 2) + 11 * s} textAnchor="middle" fontFamily={MONO} fontSize={10 * s} fill={INK} opacity={0.78}>
+                {c.id}{rel > 3 || (view === 'tunnukset' && rel > 1.2) ? ` · ${c.name[lang]}` : ''}
+              </text>
+            );
+          })}
+          {tagOf.size > 0 && layout.controls.filter((c) => tagOf.has(c.id)).map((c) => {
+            const b = controlBox(c); const t = tagOf.get(c.id)!;
+            const k = Math.max(1, s * 0.9);
+            const bw = Math.max(12, 5.4 * t.length + 7) * k;
+            return (
+              <g key={'tg' + c.id} className="tagbadge" data-tag={t} data-for={c.id} transform={`translate(${c.x + b.w / 2 - 2 * s} ${c.y - b.h / 2 + 2 * s})`}>
+                <rect x={-bw / 2} y={-6.5 * k} width={bw} height={13 * k} rx={6.5 * k} fill={p.selected === c.id ? AMBER : '#FFFBEF'} stroke={INK} strokeWidth={1.1 * k} />
+                <text textAnchor="middle" y={3.6 * k} fontFamily={MONO} fontWeight={700} fontSize={9.5 * k} fill={INK}>{t}</text>
+              </g>
+            );
+          })}
+          {p.worldOverlay}
+          {won && indicator && (
+            <g transform={`translate(${indicator.x} ${indicator.y})`}>
+              <circle className="reward r1" r={30} fill="none" stroke={AMBER} strokeWidth={2.5} />
+              <circle className="reward r2" r={30} fill="none" stroke={TEAL} strokeWidth={1.6} />
+              {Array.from({ length: 10 }, (_, i) => <line key={i} className="spark" x1={0} y1={-22} x2={0} y2={-34} stroke={AMBER} strokeWidth={2} strokeLinecap="round" transform={`rotate(${i * 36})`} />)}
             </g>
-          );
-        })}
-        {(rel > 1.7 || view !== 'kuva') && layout.controls.map((c) => {
-          const b = controlBox(c);
-          return (
-            <text key={c.id} x={c.x} y={c.y + (CONTROL_KINDS[c.kind].swing ? 14 : b.h / 2) + 11 * s} textAnchor="middle" fontFamily={MONO} fontSize={10 * s} fill={INK} opacity={0.78} style={{ pointerEvents: 'none' }}>
-              {c.id}{rel > 3 || (view === 'tunnukset' && rel > 1.2) ? ` · ${c.name[lang]}` : ''}
-            </text>
-          );
-        })}
-        {tagOf.size > 0 && layout.controls.filter((c) => tagOf.has(c.id)).map((c) => {
-          const b = controlBox(c); const t = tagOf.get(c.id)!;
-          const bw = Math.max(12, 5.4 * t.length + 7) * Math.max(1, s * 0.9);
-          return (
-            <g key={'tg' + c.id} className="tagbadge" data-tag={t} data-for={c.id} transform={`translate(${c.x + b.w / 2 - 2 * s} ${c.y - b.h / 2 + 2 * s})`} style={{ pointerEvents: 'none' }}>
-              <rect x={-bw / 2} y={-6.5 * Math.max(1, s * 0.9)} width={bw} height={13 * Math.max(1, s * 0.9)} rx={6.5 * Math.max(1, s * 0.9)} fill={p.selected === c.id ? AMBER : '#FFFBEF'} stroke={INK} strokeWidth={1.1 * Math.max(1, s * 0.9)} />
-              <text textAnchor="middle" y={3.6 * Math.max(1, s * 0.9)} fontFamily={MONO} fontWeight={700} fontSize={9.5 * Math.max(1, s * 0.9)} fill={INK}>{t}</text>
-            </g>
-          );
-        })}
-        {p.worldOverlay}
-        {won && indicator && (
-          <g transform={`translate(${indicator.x} ${indicator.y})`} style={{ pointerEvents: 'none' }}>
-            <circle className="reward r1" r={30} fill="none" stroke={AMBER} strokeWidth={2.5} />
-            <circle className="reward r2" r={30} fill="none" stroke={TEAL} strokeWidth={1.6} />
-            {Array.from({ length: 10 }, (_, i) => <line key={i} className="spark" x1={0} y1={-22} x2={0} y2={-34} stroke={AMBER} strokeWidth={2} strokeLinecap="round" transform={`rotate(${i * 36})`} />)}
+          )}
+        </g>
+        {dark && <Darkness layout={layout} power={p.power!} camRef={p.camRef!} sizeRef={p.sizeRef!} beam={p.beam!} dark={p.dark ?? 'full'} />}
+        {/* ---- interaction targets: transparent, and present only for objects the player can currently see ---- */}
+        {interactive && (
+          <g data-layer="targets">
+            {ordered.filter((c) => visible(c.id)).map((c) => {
+              const sid = stateOf(c);
+              const b = controlBox(c);
+              const ro = isReadonlyKind(c.kind);
+              return (
+                <g key={c.id} transform={`translate(${c.x} ${c.y}) rotate(${c.rot})`}
+                  data-cid={c.id} data-state={sid} data-selected={p.selected === c.id ? '1' : undefined} className="ctl"
+                  tabIndex={0} role="button"
+                  aria-label={`${c.id} ${c.name[lang]}: ${stateLabel(c, sid)[lang]}`}
+                  onPointerEnter={(e) => { if (e.pointerType === 'mouse') p.setHover(c.id); }}
+                  onPointerLeave={(e) => { if (e.pointerType === 'mouse') p.setHover(null); }}
+                  onFocus={() => p.setHover(c.id)}
+                  onBlur={() => p.setHover(null)}
+                  onClick={(e) => {
+                    if (p.dragged.current) return;
+                    e.stopPropagation();
+                    // Hit areas overlap at small scales. Act on the visible object whose centre is nearest the point.
+                    const svg = (e.currentTarget as SVGGElement).ownerSVGElement;
+                    const rect = svg?.getBoundingClientRect();
+                    const t = rect ? nearestControl(pickable, ((e.clientX - rect.left) - tx) / z, ((e.clientY - rect.top) - ty) / z, 40 * s) ?? c : c;
+                    p.onSelect?.(t.id);
+                    if (isInertKind(t.kind)) { p.setOpen(null); p.onCabinet?.(t.id); return; }
+                    if (isReadonlyKind(t.kind)) { p.setOpen(null); return; }
+                    // On touch the first tap only inspects; a tap on the selected object operates it.
+                    if ((e.nativeEvent as PointerEvent).pointerType === 'touch' && p.selected !== t.id) { p.setOpen(null); return; }
+                    if (t.states.length > 2) p.setOpen(p.open === t.id ? null : t.id);
+                    else { p.setOpen(null); p.onControl?.(t.id); }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault(); e.stopPropagation();
+                      p.onSelect?.(c.id);
+                      if (isInertKind(c.kind)) { p.onCabinet?.(c.id); return; }
+                      if (ro) return;
+                      if (c.states.length > 2) p.setOpen(p.open === c.id ? null : c.id); else p.onControl?.(c.id);
+                    } else if (e.key === 'Escape') p.setOpen(null);
+                  }}
+                  style={{ cursor: 'pointer', outline: 'none' }}>
+                  <rect x={-Math.max(b.lw + 10, 40 * s) / 2} y={-Math.max(b.lh + 10, 40 * s) / 2 + b.lcy} width={Math.max(b.lw + 10, 40 * s)} height={Math.max(b.lh + 10, 40 * s)} fill="transparent" />
+                </g>
+              );
+            })}
+            {hov && (() => {
+              const b = controlBox(hov);
+              return (
+                <g transform={`translate(${hov.x} ${hov.y - b.h / 2 - 10 * s}) scale(${s})`} style={{ pointerEvents: 'none' }}>
+                  <rect x={-92} y={-30} width={184} height={26} rx={3} fill={PAPER} stroke={INK} strokeWidth={1.2} />
+                  <rect x={-89} y={-27} width={178} height={20} rx={2} fill="none" stroke={INK} strokeWidth={0.5} />
+                  <text x={0} y={-13} textAnchor="middle" fontFamily={SERIF} fontSize={12.5} fontWeight={700} fill={INK}>
+                    <tspan fontFamily={MONO} fontSize={10.5} fill={TEAL}>{hov.id}</tspan> {hov.name[lang]}
+                  </text>
+                </g>
+              );
+            })()}
+            {p.open && run && visible(p.open) && (() => {
+              const c = layout.controls.find((x) => x.id === p.open);
+              if (!c) return null;
+              const b = controlBox(c);
+              return (
+                <g transform={`translate(${c.x} ${c.y + b.h / 2 + 8 * s}) scale(${s})`}>
+                  {c.states.map((st, i) => {
+                    const cur = run.states[c.id] === st.id;
+                    const pick = () => { p.onPick?.(c.id, st.id); p.setOpen(null); };
+                    return (
+                      <g key={st.id} transform={`translate(-62 ${i * 30})`} role="button" tabIndex={0} aria-label={st.label[lang]} className="chip" data-sid={st.id}
+                        onClick={(e) => { e.stopPropagation(); pick(); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pick(); } else if (e.key === 'Escape') p.setOpen(null); }}>
+                        <rect width={124} height={26} rx={3} fill={cur ? AMBER : PAPER} stroke={INK} strokeWidth={1.2} />
+                        <rect x={2.5} y={2.5} width={119} height={21} rx={2} fill="none" stroke={INK} strokeWidth={0.5} />
+                        <text x={62} y={17.5} textAnchor="middle" fontFamily={SERIF} fontSize={13} fontWeight={cur ? 700 : 500} fill={INK}>{st.label[lang]}</text>
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            })()}
           </g>
         )}
-        {hov && (() => {
-          const b = controlBox(hov);
-          const st = stateLabel(hov, run ? run.states[hov.id] : hov.initial)[lang];
-          return (
-            <g transform={`translate(${hov.x} ${hov.y - b.h / 2 - 10 * s}) scale(${s})`} style={{ pointerEvents: 'none' }}>
-              <rect x={-92} y={-38} width={184} height={36} rx={3} fill={PAPER} stroke={INK} strokeWidth={1.2} />
-              <rect x={-89} y={-35} width={178} height={30} rx={2} fill="none" stroke={INK} strokeWidth={0.5} />
-              <text x={0} y={-22.5} textAnchor="middle" fontFamily={SERIF} fontSize={12.5} fontWeight={700} fill={INK}>
-                <tspan fontFamily={MONO} fontSize={10.5} fill={TEAL}>{hov.id}</tspan> {hov.name[lang]}
-              </text>
-              <text x={0} y={-9.5} textAnchor="middle" fontFamily={SERIF} fontSize={11.5} fontStyle="italic" fill={INK}>{st}</text>
-            </g>
-          );
-        })()}
-        {p.open && run && (() => {
-          const c = layout.controls.find((x) => x.id === p.open);
-          if (!c) return null;
-          const b = controlBox(c);
-          return (
-            <g transform={`translate(${c.x} ${c.y + b.h / 2 + 8 * s}) scale(${s})`}>
-              {c.states.map((st, i) => {
-                const cur = run.states[c.id] === st.id;
-                const pick = () => { p.onPick?.(c.id, st.id); p.setOpen(null); };
-                return (
-                  <g key={st.id} transform={`translate(-62 ${i * 30})`} role="button" tabIndex={0} aria-label={st.label[lang]} className="chip" data-sid={st.id}
-                    onClick={(e) => { e.stopPropagation(); pick(); }}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pick(); } else if (e.key === 'Escape') p.setOpen(null); }}>
-                    <rect width={124} height={26} rx={3} fill={cur ? AMBER : PAPER} stroke={INK} strokeWidth={1.2} />
-                    <rect x={2.5} y={2.5} width={119} height={21} rx={2} fill="none" stroke={INK} strokeWidth={0.5} />
-                    <text x={62} y={17.5} textAnchor="middle" fontFamily={SERIF} fontSize={13} fontWeight={cur ? 700 : 500} fill={INK}>{st.label[lang]}</text>
-                  </g>
-                );
-              })}
-            </g>
-          );
-        })()}
       </g>
       {!draw && <rect width={size.w} height={size.h} fill="url(#vignette)" style={{ pointerEvents: 'none' }} />}
       {!draw && <rect width={size.w} height={size.h} filter="url(#paper)" style={{ pointerEvents: 'none' }} />}
@@ -354,3 +378,5 @@ export function Scene(p: SceneProps) {
     </svg>
   );
 }
+
+export const Scene = memo(SceneImpl, sameProps);

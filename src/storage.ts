@@ -1,6 +1,7 @@
 import { importJson, exportJson, roundTrips } from './engine/io';
 import { challengeFingerprint, layoutFingerprint } from './engine/fingerprint';
 import { activeModeHolds, startRun, withDerived } from './engine/engine';
+import { equilibrium, hasSim, sanitiseEnv } from './engine/physics';
 import type { Layout, Run } from './engine/types';
 
 /** Storage keys keep the original namespace so existing browsers keep their data. */
@@ -21,6 +22,8 @@ export const SAVE_VERSION = 2;
 export interface SaveBlob {
   mode: 'free' | 'challenge';
   free: Run; ch: Run | null; order: string[]; idx: number; refCol: string | null;
+  /** Challenges solved at least once (historical completion). Separate from any live state. */
+  done?: string[];
 }
 /** On-disk shape. v1 (shipped up to v0.5) had no `v`, `layoutId` or fingerprints. */
 interface StoredSave extends SaveBlob { v?: number; layoutId?: string; fp?: string; chFp?: string | null; savedAt?: number }
@@ -58,6 +61,8 @@ export function reconcileRun(layout: Layout, r0: unknown, trustedFp: boolean): R
     broken: trustedFp ? !!r.broken : false,
   };
   run = withDerived(layout, run);
+  // The environment is kept when it is valid for this layout; otherwise it restarts in the steady state of the stored positions.
+  if (hasSim(layout)) run = { ...run, env: sanitiseEnv(r.env) ?? equilibrium(layout, run) }; else delete run.env;
   // Even with a matching fingerprint an active mode must still hold; recompute rather than trust.
   if (run.activeMode && !activeModeHolds(layout, run)) run = { ...run, activeMode: null };
   if (run.status === 'won' && !(ch && run.activeMode === ch.target)) run = { ...run, status: 'playing' };
@@ -92,6 +97,7 @@ export function loadSave(layout: Layout): LoadedSave | null {
       mode: hasCh && b.mode === 'challenge' ? 'challenge' : 'free', free, ch: hasCh ? ch : null, order,
       idx: Math.min(Math.max(0, Number.isFinite(b.idx) ? b.idx | 0 : 0), Math.max(0, order.length - 1)),
       refCol: typeof b.refCol === 'string' && layout.modes.some((m) => m.id === b.refCol) ? b.refCol : null,
+      done: Array.isArray(b.done) ? b.done.filter((id): id is string => typeof id === 'string' && ids.has(id)) : [],
     },
   };
 }

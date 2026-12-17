@@ -1,65 +1,80 @@
 import { useEffect, useRef } from 'react';
+import type { MutableRefObject } from 'react';
 import type { Layout } from '../engine/types';
 import type { PowerState } from '../engine/engine';
+import { FALLOFF_STOPS, beamRadius, fixedSources } from '../engine/lighting';
 import type { Cam } from './useCamera';
 
+/** Screen-space flashlight state shared by the renderer and the interaction layer. */
+export interface Beam { sx: number; sy: number; on: boolean; has: boolean }
+export const DARK_BOOST = { full: 1, reduced: 1.3 } as const;
+
 /**
- * Blackout layer. One SVG mask: a dark sheet above the scenery with soft holes for emergency lights, the backup
- * subset (only with the generator running), the selected object, and a cursor beam. The beam moves through refs and
- * requestAnimationFrame, so the scene never re-renders for pointer movement. The layer ignores pointer events.
+ * Blackout veil. Everything physical (architecture, furniture, equipment, labels, outlines) is drawn first and this
+ * opaque veil is drawn over it with soft holes for each burning light and the flashlight. Where the veil is opaque the
+ * scene underneath cannot be seen at all, and where a hole fades out the objects emerge gradually, so a partly lit
+ * object is only partly visible. Controls are never drawn above the veil. The layer ignores pointer events.
+ *
+ * Falloff comes from engine/lighting.ts, the same numbers the interaction layer uses to decide what is inspectable.
+ * The beam moves through refs and requestAnimationFrame, so the scene never re-renders for pointer movement.
  */
-export function Darkness({ layout, power, cam, size, dark, selected }: {
-  layout: Layout; power: PowerState; cam: Cam; size: { w: number; h: number }; dark: 'full' | 'reduced'; selected: { x: number; y: number } | null;
+export function Darkness({ layout, power, camRef, sizeRef, beam, dark }: {
+  layout: Layout; power: PowerState; camRef: MutableRefObject<Cam>; sizeRef: MutableRefObject<{ w: number; h: number }>; beam: MutableRefObject<Beam>; dark: 'full' | 'reduced';
 }) {
-  const beam = useRef<SVGCircleElement>(null);
-  const tgt = useRef<{ x: number; y: number } | null>(null);
-  const camRef = useRef({ cam, size }); camRef.current = { cam, size };
+  const hole = useRef<SVGCircleElement>(null);
+  const glow = useRef<SVGCircleElement>(null);
   const on = power !== 'normal';
+  const boost = DARK_BOOST[dark];
 
   useEffect(() => {
     if (!on) return;
-    const svg = beam.current?.ownerSVGElement;
-    const onMove = (e: PointerEvent) => {
-      const t = e.target as Element | null;
-      if (t && t.closest && t.closest('[data-ui]')) return; // freeze at the last valid point over UI
-      const r = svg?.getBoundingClientRect();
-      if (!r || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
-      const { cam: c, size: s } = camRef.current;
-      tgt.current = { x: c.cx + (e.clientX - r.left - s.w / 2) / c.z, y: c.cy + (e.clientY - r.top - s.h / 2) / c.z };
-    };
-    window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerdown', onMove, { passive: true });
     let raf = 0;
     const loop = () => {
-      const b = beam.current; const t = tgt.current;
-      if (b && t) { b.setAttribute('cx', String(t.x)); b.setAttribute('cy', String(t.y)); }
+      const b = beam.current, h = hole.current, g = glow.current;
+      if (h && g) {
+        if (b.has && b.on) {
+          const c = camRef.current, s = sizeRef.current;
+          const x = c.cx + (b.sx - s.w / 2) / c.z, y = c.cy + (b.sy - s.h / 2) / c.z;
+          const r = String(beamRadius(c.z) * boost);
+          for (const el of [h, g]) { el.setAttribute('cx', String(x)); el.setAttribute('cy', String(y)); el.setAttribute('r', r); el.style.display = ''; }
+        } else { h.style.display = 'none'; g.style.display = 'none'; }
+      }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerdown', onMove); cancelAnimationFrame(raf); };
-  }, [on]);
+    return () => cancelAnimationFrame(raf);
+  }, [on, boost, beam, camRef, sizeRef]);
 
   if (!on) return null;
   const { w, h } = layout.world;
   const pad = 3000;
-  const z = Math.max(0.2, cam.z);
-  // The beam keeps a readable screen radius across zoom levels.
-  const beamR = Math.min(Math.max(70, 110 / z), 260);
-  const lit = (layout.lights ?? []).filter((l) => !l.backup || power === 'partial');
+  const lights = fixedSources(layout, power);
+  const stops = (rgb: string, k: number) => FALLOFF_STOPS.map(([t, f]) => <stop key={t} offset={t} stopColor={rgb} stopOpacity={f * k} />);
   return (
-    <g data-testid="darkness" data-power={power} style={{ pointerEvents: 'none' }}>
+    <g data-testid="darkness" data-power={power} data-dark={dark} style={{ pointerEvents: 'none' }}>
       <defs>
-        <radialGradient id="beamG"><stop offset="0" stopColor="#000" stopOpacity="1" /><stop offset="0.55" stopColor="#000" stopOpacity="0.85" /><stop offset="1" stopColor="#000" stopOpacity="0" /></radialGradient>
-        <radialGradient id="poolG"><stop offset="0" stopColor="#000" stopOpacity="0.95" /><stop offset="0.6" stopColor="#000" stopOpacity="0.6" /><stop offset="1" stopColor="#000" stopOpacity="0" /></radialGradient>
-        <mask id="darkMask" maskUnits="userSpaceOnUse" x={-pad} y={-pad} width={w + pad * 2} height={h + pad * 2}>
+        <radialGradient id="dk-hole">{stops('#000', 1)}</radialGradient>
+        <radialGradient id="dk-warm">{stops('#FFC873', 0.2)}</radialGradient>
+        <radialGradient id="dk-cool">{stops('#DCE8FF', 0.12)}</radialGradient>
+        <mask id="dk-mask" maskUnits="userSpaceOnUse" x={-pad} y={-pad} width={w + pad * 2} height={h + pad * 2}>
           <rect x={-pad} y={-pad} width={w + pad * 2} height={h + pad * 2} fill="#fff" />
-          {lit.map((l) => <circle key={l.id} cx={l.x} cy={l.y} r={l.r} fill="url(#poolG)" />)}
-          {selected && <circle cx={selected.x} cy={selected.y} r={46} fill="url(#poolG)" />}
-          <circle ref={beam} cx={-9999} cy={-9999} r={beamR} fill="url(#beamG)" />
+          {lights.map((l, i) => <circle key={i} cx={l.x} cy={l.y} r={l.r * boost} fill="url(#dk-hole)" />)}
+          <circle ref={hole} cx={-9999} cy={-9999} r={100} fill="url(#dk-hole)" style={{ display: 'none' }} />
         </mask>
       </defs>
-      <rect x={-pad} y={-pad} width={w + pad * 2} height={h + pad * 2} fill="#0B0F14" opacity={dark === 'reduced' ? 0.5 : 0.86} mask="url(#darkMask)" />
-      {lit.map((l) => <circle key={'g' + l.id} cx={l.x} cy={l.y} r={5} fill={l.backup ? '#FFE9A8' : '#FFD27A'} opacity={0.9} />)}
+      <rect x={-pad} y={-pad} width={w + pad * 2} height={h + pad * 2} fill="#04060A" mask="url(#dk-mask)" />
+      {/* reduced darkness: the plan of the rooms stays faintly readable. No equipment, furniture, label or state is drawn here. */}
+      {dark === 'reduced' && (
+        <g fill="none" stroke="#8FA6BF" strokeWidth={3} opacity={0.32}>
+          {layout.rooms.map((r) => <rect key={r.id} x={r.x} y={r.y} width={r.w} height={r.h} />)}
+          {layout.walls.map((s) => <line key={s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} />)}
+        </g>
+      )}
+      {lights.map((l, i) => <circle key={'w' + i} cx={l.x} cy={l.y} r={l.r * boost} fill="url(#dk-warm)" />)}
+      <circle ref={glow} cx={-9999} cy={-9999} r={100} fill="url(#dk-cool)" style={{ display: 'none' }} />
+      {(layout.lights ?? []).filter((l) => !l.backup || power === 'partial').map((l) => (
+        <g key={'f' + l.id}><circle cx={l.x} cy={l.y} r={9} fill="#FFD27A" opacity={0.25} /><circle cx={l.x} cy={l.y} r={4} fill={l.backup ? '#FFF1C4' : '#FFE3A1'} /></g>
+      ))}
     </g>
   );
 }

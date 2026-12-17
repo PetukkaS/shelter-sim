@@ -1,9 +1,9 @@
-import { base, ch, ctrl, dec, L, mode, room } from './build';
+import { base, ch, ctrl, dec, L, line, mode, room } from './build';
 import type { Control, Layout } from '../engine/types';
 
 /**
  * Fictional rock shelter: two entrance areas, ventilation with a filter bank, backup electricity and water services.
- * Five line cabinets. GA1 is shared by the two ventilation lines, PA1 by the electricity and water lines.
+ * Two line cabinets open the same line card with six lettered lines. Each entrance is a blast door (PO) followed by a gas-tight door (KO).
  */
 const DOORS = { PO1: 'closed', KO1: 'closed', PO2: 'closed', KO2: 'closed', PL1: 'closed' };
 const READY = { ...DOORS, IK1: 'low', IK2: 'low', PE1: 'open', PE2: 'open', PE3: 'closed', SU1: 'idle', SU2: 'idle', VA1: 'open', VG1: 'off', VV1: 'open', VV2: 'open', VJ1: 'open', VJ2: 'open' };
@@ -33,7 +33,7 @@ const START: Record<string, string> = { ...READY, SK1: 'mains' };
 const raw: Layout = base({
   id: 'halli',
   name: L('Kallioon louhittu suoja', 'Rock-cut shelter'),
-  blurb: L('Kaksi sisäänkäyntiä, viisi linjakaappia ja jaetut mittarit.', 'Two entrances, five line cabinets and shared instruments.'),
+  blurb: L('Kaksi sisäänkäyntiä, kuusi linjaa ja kaksi linjakaappia.', 'Two entrances, six lines and two line cabinets.'),
   world: { w: 1140, h: 760 }, rock: true,
   rooms: [
     room('aula-a', 'Sisäänkäynti A', 'Entrance A', 60, 60, 200, 200, 'tile'),
@@ -69,9 +69,9 @@ const raw: Layout = base({
     { id: 'mittarit', name: L('Mittarit', 'Instruments') }, { id: 'kaapit', name: L('Linjakaapit', 'Line cabinets') },
   ],
   controls: [
-    ctrl('PO1', 'pdoor', 'ovet', 'Paineovi A', 'Pressure door A', 60, 142, { rot: 90 }),
+    ctrl('PO1', 'pdoor', 'ovet', 'Paineovi A', 'Blast door A', 60, 142, { rot: 90 }),
     ctrl('KO1', 'gdoor', 'ovet', 'Kaasutiivis ovi A', 'Gas-tight door A', 260, 215, { rot: 90 }),
-    ctrl('PO2', 'pdoor', 'ovet', 'Paineovi B', 'Pressure door B', 60, 632, { rot: 90 }),
+    ctrl('PO2', 'pdoor', 'ovet', 'Paineovi B', 'Blast door B', 60, 632, { rot: 90 }),
     ctrl('KO2', 'gdoor', 'ovet', 'Kaasutiivis ovi B', 'Gas-tight door B', 260, 530, { rot: 90 }),
     ctrl('PL1', 'pesc', 'ovet', 'Varapoistumisluukku', 'Escape hatch', 735, 215),
     ctrl('IK1', 'fanunit', 'ilma', 'Tulopuhallin', 'Supply fan', 830, 110),
@@ -89,18 +89,16 @@ const raw: Layout = base({
     ctrl('VJ1', 'svalve', 'vesi', 'Viemäriventtiili 1', 'Sewer valve 1', 830, 610),
     ctrl('VJ2', 'svalve', 'vesi', 'Viemäriventtiili 2', 'Sewer valve 2', 910, 610),
     ctrl('LK1', 'linjakaappi', 'kaapit', 'Linjakaappi 1', 'Line cabinet 1', 1030, 280),
-    ctrl('LK2', 'linjakaappi', 'kaapit', 'Linjakaappi 2', 'Line cabinet 2', 1030, 150),
-    ctrl('LK3', 'linjakaappi', 'kaapit', 'Linjakaappi 3', 'Line cabinet 3', 850, 445),
-    ctrl('LK4', 'linjakaappi', 'kaapit', 'Linjakaappi 4', 'Line cabinet 4', 1030, 620),
-    ctrl('LK5', 'linjakaappi', 'kaapit', 'Linjakaappi 5', 'Line cabinet 5', 170, 100),
+    ctrl('LK2', 'linjakaappi', 'kaapit', 'Linjakaappi 2', 'Line cabinet 2', 170, 100),
     gauge1, gauge2, panel,
   ],
   lines: [
-    { id: 'L1', name: L('Tuloilma', 'Supply air'), cabinet: 'LK1', members: [{ c: 'IK1', tag: '1' }, { c: 'PE1', tag: '2' }, { c: 'PE3', tag: '3' }, { c: 'VA1', tag: '4' }, { c: 'GA1', tag: '5' }] },
-    { id: 'L2', name: L('Suodatus ja poisto', 'Filtering and exhaust'), cabinet: 'LK2', members: [{ c: 'SU1', tag: '11' }, { c: 'SU2', tag: '12' }, { c: 'PE2', tag: '13' }, { c: 'IK2', tag: '14' }, { c: 'GA2', tag: '15' }, { c: 'GA1', tag: '5' }] },
-    { id: 'L3', name: L('Varasähkö', 'Backup electricity'), cabinet: 'LK3', members: [{ c: 'SK1', tag: '21' }, { c: 'VG1', tag: '22' }, { c: 'PA1', tag: '23' }] },
-    { id: 'L4', name: L('Vesi ja viemäri', 'Water and sewer'), cabinet: 'LK4', members: [{ c: 'VV1', tag: '31' }, { c: 'VV2', tag: '32' }, { c: 'VJ1', tag: '33' }, { c: 'VJ2', tag: '34' }, { c: 'PA1', tag: '23' }] },
-    { id: 'L5', name: L('Sisäänkäynnit', 'Entrances'), cabinet: 'LK5', members: [{ c: 'PO1', tag: '41' }, { c: 'KO1', tag: '42' }, { c: 'PO2', tag: '43' }, { c: 'KO2', tag: '44' }, { c: 'PL1', tag: '45' }] },
+    line('A', 'Sisäänkäynti A', 'Entrance A', 'LK2', ['PO1', 'KO1'], [['PO1', 'KO1']]),
+    line('B', 'Sisäänkäynti B ja luukku', 'Entrance B and hatch', 'LK2', ['PO2', 'KO2', 'PL1'], [['PO2', 'KO2']]),
+    line('C', 'Ilmanvaihtokoneet', 'Ventilation machinery', 'LK1', ['IK1', 'PE1', 'VA1', 'IK2', 'PE2'], [['VA1', 'IK1'], ['IK1', 'PE1'], ['PE2', 'IK2']]),
+    line('D', 'Suodatinasema', 'Filter station', 'LK1', ['SU1', 'SU2', 'PE3'], [['SU1', 'SU2'], ['SU2', 'PE3']]),
+    line('E', 'Varavoima', 'Backup power', 'LK1', ['SK1', 'VG1'], [['SK1', 'VG1']]),
+    line('F', 'Vesi ja viemäri', 'Water and sewer', 'LK1', ['VV1', 'VV2', 'VJ1', 'VJ2'], [['VV1', 'VV2'], ['VJ1', 'VJ2']]),
   ],
   lights: [
     { id: 'H1', x: 150, y: 190, r: 70 }, { id: 'H2', x: 150, y: 620, r: 70 }, { id: 'H3', x: 520, y: 360, r: 120 },
@@ -109,6 +107,7 @@ const raw: Layout = base({
     { id: 'T3', x: 930, y: 420, r: 90, backup: true }, { id: 'T4', x: 900, y: 150, r: 90, backup: true },
   ],
   power: { generator: 'VG1' },
+  sim: { fans: ['IK1'], extract: ['IK2'], supply: ['PE1', 'VA1', 'SU1', 'SU2'], exhaust: ['PE2'], entrances: [['PO1', 'KO1'], ['PO2', 'KO2']], seals: ['PL1', 'VV1', 'VV2', 'VJ1', 'VJ2'], electrical: 'SK1' },
   modes: [
     { ...mode('valmius', 'Valmiustila', 'Readiness', READY), term: 'valmiustila' },
     { ...mode('ohitus', 'Ohituskäyttö', 'Bypass operation', BYPASS), term: 'ohituskaytto' },
@@ -117,15 +116,15 @@ const raw: Layout = base({
   ],
   challenges: [
     ch({ id: 'sulku', title: L('Valmiustilasta sulkukäyttöön', 'From readiness to sealed operation'), target: 'sulku', startMode: 'valmius', start: { ...READY, ...REST },
-      hint: L('Sulje ilmatiet, vesi ja viemäri. Kortit L1, L2 ja L4.', 'Close air paths, water and sewer. Cards L1, L2 and L4.') }),
+      hint: L('Pyydä sulkukäyttö ja tutki suoja.', 'Request sealed operation and inspect the shelter.') }),
     ch({ id: 'suodatus', title: L('Sulkukäytöstä suodatuskäyttöön', 'From sealed to filtered operation'), target: 'suodatus', startMode: 'sulku', start: { ...SEALED, ...REST },
-      extra: { t: 'is', c: 'GA1', s: 'high' }, hint: L('Mittari GA1 näyttää korkeaa. Katso L1 ja L2.', 'Gauge GA1 must read high. See L1 and L2.') }),
+      extra: { t: 'env', k: 'p', op: '>=', v: 0.15 }, hint: L('Paine-eron on noustava ennen aktivointia.', 'The differential pressure has to rise before activation.') }),
     ch({ id: 'ohitus', title: L('Sulkukäytöstä ohituskäyttöön', 'From sealed to bypass operation'), target: 'ohitus', startMode: 'sulku', start: { ...SEALED, ...REST },
-      extra: { t: 'and', all: [{ t: 'is', c: 'GA1', s: 'high' }, { t: 'is', c: 'GA2', s: 'high' }] }, hint: L('Molempien ilmamittareiden on näytettävä korkeaa.', 'Both air gauges must read high.') }),
+      extra: { t: 'env', k: 'p', op: '>=', v: 0.05 }, hint: L('Molempien puhaltimien on käytävä.', 'Both fans have to run.') }),
     ch({ id: 'sahkokatko', title: L('Suodatuskäyttö sähkökatkossa', 'Filtered operation in a blackout'), target: 'suodatus', startMode: 'ohitus', start: { ...BYPASS, ...REST },
-      extra: { t: 'is', c: 'PA1', s: 'b' }, blackoutAt: 14, hint: L('Sähkö katkeaa. Vara linjalla L3, suodatus linjoilla L1 ja L2.', 'Mains will fail. Backup on L3, filtering on L1 and L2.') }),
+      extra: { t: 'env', k: 'p', op: '>=', v: 0.15 }, blackoutAt: 14, hint: L('Sähkö katkeaa. Tarkkaile mittareita.', 'Mains power will fail. Watch the instruments.') }),
     ch({ id: 'valmius', title: L('Suodatuskäytöstä valmiustilaan', 'From filtered operation to readiness'), target: 'valmius', startMode: 'suodatus', start: { ...FILTER, ...REST },
-      hint: L('Avaa vesi ja viemäri ja palauta suodattimet sivuun.', 'Reopen water and sewer and take the filters off line.') }),
+      hint: L('Palauta suoja valmiustilaan.', 'Return the shelter to readiness.') }),
   ],
 });
 export const hall: Layout = { ...raw, controls: raw.controls.map((c) => (START[c.id] ? { ...c, initial: START[c.id] } : c)) };

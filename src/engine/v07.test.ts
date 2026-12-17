@@ -11,12 +11,12 @@ import { CONTROL_KINDS, FAMILIES, isReadonlyKind } from './kinds';
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
 describe('v0.7 file format', () => {
-  it('a version 1 file (schema 1, no equipment fields) still imports and comes out as schema 3', () => {
+  it('a version 1 file (schema 1, no equipment fields) still imports and comes out as schema 4', () => {
     const o = JSON.parse(exportJson(school));
     o.version = 1; o.layout.schema = 1;
     const r = importJson(JSON.stringify(o));
     expect(r.ok).toBe(true);
-    if (r.ok) { expect(r.layout.schema).toBe(3); expect(r.layout.controls.length).toBe(school.controls.length); }
+    if (r.ok) { expect(r.layout.schema).toBe(4); expect(r.layout.controls.length).toBe(school.controls.length); }
   });
   it('equipment, observation rules and flip survive a round trip', () => {
     const l = clone(apartment); l.controls[0].flip = true;
@@ -126,40 +126,40 @@ describe('v0.9 lines, lights and the editor operations', () => {
     const l = ap();
     expect(addLine(l, 'IK1')).toBeNull();
     const r = addLine(l, 'LK1')!;
-    expect(r.id).toBe('L3');
-    let x = seedLineFromGroup(r.layout, 'L3', 'sahko');
-    expect(x.lines!.find((q) => q.id === 'L3')!.members.map((m) => m.c)).toEqual(['SK1', 'VG1']);
-    x = addMember(x, 'L3', 'SK1');
-    expect(x.lines!.find((q) => q.id === 'L3')!.members.length).toBe(2);
-    expect(new Set(x.lines!.find((q) => q.id === 'L3')!.members.map((m) => m.tag)).size).toBe(2);
+    expect(r.id).toBe('L4');
+    let x = seedLineFromGroup(r.layout, 'L4', 'sahko');
+    expect(x.lines!.find((q) => q.id === 'L4')!.members.map((m) => m.c)).toEqual(['SK1', 'VG1']);
+    x = addMember(x, 'L4', 'SK1');
+    expect(x.lines!.find((q) => q.id === 'L4')!.members.length).toBe(2);
+    expect(new Set(x.lines!.find((q) => q.id === 'L4')!.members.map((m) => m.tag)).size).toBe(2);
     expect(validateLayout(x).filter((i) => i.sev === 'error')).toEqual([]);
   });
   it('duplicate tags, dangling members and conflicting shared tags are errors', () => {
     let l = ap();
-    l = setTag(l, 'L1', 'PE1', '1'); // same as IK1
-    expect(validateLayout(l).some((i) => i.sev === 'error' && i.target === 'line:L1')).toBe(true);
+    l = setTag(l, 'B', 'PE1', 'B1'); // same as IK1
+    expect(validateLayout(l).some((i) => i.sev === 'error' && i.target === 'line:B')).toBe(true);
     l = ap(); l.lines![0].members.push({ c: 'ZZ9', tag: '99' });
     expect(validateLayout(l).some((i) => i.sev === 'error')).toBe(true);
-    l = ap(); l.lines![1].members.push({ c: 'IK1', tag: '77' }); // IK1 is tagged 1 on L1
+    l = ap(); l.lines![0].members.push({ c: 'IK1', tag: '77' }); // IK1 is tagged B1 on B
     expect(validateLayout(l).some((i) => i.sev === 'error' && /eri numerot/.test(i.msg.fi))).toBe(true);
   });
   it('reorder, positions, default drawing, copy and delete', () => {
     let l = ap();
-    l = moveMember(l, 'L1', 'IK1', 1);
-    expect(l.lines![0].members[1].c).toBe('IK1');
-    l = setPos(l, 'L1', 'IK1', 130, -5);
-    expect(l.lines![0].pos!.IK1).toEqual({ x: 100, y: 0 });
-    l = defaultDrawing(l, 'L1'); expect(l.lines![0].pos).toBeUndefined();
-    const c = copyLine(l, 'L2', 'LK2')!; expect(c.layout.lines!.length).toBe(3);
-    expect(removeLine(c.layout, c.id).lines!.length).toBe(2);
+    l = moveMember(l, 'A', 'KO1', -1);
+    expect(l.lines![0].members[0].c).toBe('KO1');
+    l = setPos(l, 'A', 'KO1', 130, -5);
+    expect(l.lines![0].pos!.KO1).toEqual({ x: 100, y: 0 });
+    l = defaultDrawing(l, 'A'); expect(l.lines![0].pos).toBeUndefined();
+    const c = copyLine(l, 'B', 'LK1')!; expect(c.layout.lines!.length).toBe(4);
+    expect(removeLine(c.layout, c.id).lines!.length).toBe(3);
   });
   it('renaming or deleting an object keeps lines, cabinets and the generator consistent', () => {
     let l = renameControl(ap(), 'VG1', 'VG9');
-    expect(l.power!.generator).toBe('VG9'); expect(l.lines![1].members.some((m) => m.c === 'VG9')).toBe(true);
+    expect(l.power!.generator).toBe('VG9'); expect(l.lines![2].members.some((m) => m.c === 'VG9')).toBe(true);
     l = renameControl(l, 'LK1', 'LK9'); expect(l.lines![0].cabinet).toBe('LK9');
-    expect(validateLayout(l).filter((i) => i.sev === 'error')).toEqual([]);
+    expect(validateLayout(l).filter((i) => i.sev === 'error').map((i) => i.msg.fi)).toEqual([]);
     const d = deleteControl(ap(), 'LK1');
-    expect(d.lines!.map((q) => q.id)).toEqual(['L2']);
+    expect(d.lines!.length).toBe(0);
     expect(deleteControl(ap(), 'VG1').power).toBeUndefined();
   });
   it('lights edit, and lines, lights, power and blackout time round-trip through export and import', () => {
@@ -168,7 +168,7 @@ describe('v0.9 lines, lights and the editor operations', () => {
     const r = importJson(exportJson(l));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.layout.lights!.length).toBe(5); expect(r.layout.lines!.length).toBe(2); expect(r.layout.power).toEqual({ generator: 'VG1' });
+    expect(r.layout.lights!.length).toBe(5); expect(r.layout.lines!.length).toBe(3); expect(r.layout.power).toEqual({ generator: 'VG1' });
     expect(r.layout.challenges.find((c) => c.id === 'sahkokatko')!.blackoutAt).toBe(10);
     expect(removeLight(l, 'V5').lights!.length).toBe(4);
   });

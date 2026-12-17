@@ -1,4 +1,5 @@
 import { isReadonlyKind } from './kinds';
+import { envMoving, equilibrium, hasSim, stepEnv } from './physics';
 import type { Action, Challenge, Control, Failure, L10n, Layout, Mode, Pred, Run } from './types';
 
 export const STEP_MS = 50;
@@ -48,6 +49,8 @@ export function startRun(l: Layout, challengeId: string | null = null): Run {
     challengeId: ch ? ch.id : null, visited: {}, latched: {}, meters, acc: 0, simMs: 0, moves: 0,
     status: 'playing', broken: false, lastChanged: null, failures: null, attempts: 0,
   };
+  // The environment starts in the steady state of the starting configuration, so a scenario begins consistently.
+  if (hasSim(l)) run.env = equilibrium(l, run);
   return refresh(l, run);
 }
 
@@ -71,6 +74,11 @@ export function evalPred(l: Layout, run: Run, p: Pred, optimistic = false, depth
       return p.op === '>=' ? n >= p.n : p.op === '<=' ? n <= p.n : n === p.n;
     }
     case 'same': return run.states[p.a] !== undefined && run.states[p.a] === run.states[p.b];
+    case 'env': {
+      if (optimistic) return true;
+      const v = run.env ? (p.k === 'p' ? run.env.p : run.env.T) : null;
+      return v !== null && (p.op === '>=' ? v >= p.v : v <= p.v);
+    }
   }
 }
 
@@ -130,7 +138,7 @@ export const setOutage = (run: Run, on: boolean): Run => (!!run.outage === on ? 
 
 /** Printed tag of an object, e.g. "L1·3", from the first line that lists it. */
 export function lineTag(l: Layout, cid: string): string | null {
-  for (const ln of l.lines ?? []) { const m = ln.members.find((x) => x.c === cid); if (m) return `${ln.id}·${m.tag}`; }
+  for (const ln of l.lines ?? []) { const m = ln.members.find((x) => x.c === cid); if (m) return m.tag.startsWith(ln.id) ? m.tag : `${ln.id}·${m.tag}`; }
   return null;
 }
 
@@ -166,7 +174,7 @@ export function meterMoving(l: Layout, run: Run): boolean {
 /** True when advancing time would change anything: a moving meter or a pending timed power interruption. */
 export function timeMoving(l: Layout, run: Run): boolean {
   const ch = challengeOf(l, run);
-  return meterMoving(l, run) || (ch?.blackoutAt !== undefined && !run.latched.blackout);
+  return meterMoving(l, run) || (ch?.blackoutAt !== undefined && !run.latched.blackout) || envMoving(l, run);
 }
 
 export function tick(l: Layout, run: Run, dtMs: number): Run {
@@ -176,8 +184,14 @@ export function tick(l: Layout, run: Run, dtMs: number): Run {
   if (acc < STEP_MS) return acc === run.acc ? run : { ...run, acc };
   let simMs = run.simMs;
   let meters = run.meters;
+  let env = run.env;
+  let latched = r.latched; let outage = r.outage;
   while (acc >= STEP_MS) {
     acc -= STEP_MS; simMs += STEP_MS;
+    // The scheduled interruption is applied inside the step so the environment sees power vanish at the exact tick.
+    if (ch?.blackoutAt !== undefined && !latched.blackout && simMs >= ch.blackoutAt * 1000) { latched = { ...latched, blackout: true }; outage = true; }
+    if (env) env = stepEnv(l, { states: r.states, outage }, env, STEP_MS);
+    r = { ...r, outage, latched, ...(env ? { env } : {}) };
     if (ch?.meter) {
       const m = ch.meter;
       const cur = meters[m.id] ?? 0;
@@ -187,64 +201,73 @@ export function tick(l: Layout, run: Run, dtMs: number): Run {
       r = { ...r, meters };
     }
   }
-  let latched = r.latched; let outage = r.outage;
-  if (ch?.blackoutAt !== undefined && !latched.blackout && simMs >= ch.blackoutAt * 1000) { latched = { ...latched, blackout: true }; outage = true; }
-  return refresh(l, { ...r, acc, simMs, meters, latched, outage });
+  return refresh(l, { ...r, acc, simMs, meters, latched, outage, ...(env ? { env } : {}) });
 }
 
 export interface ActivateResult { run: Run; ok: boolean }
 
-export function activate(l: Layout, run: Run): ActivateResult {
+const generic: Failure = {
+  code: 'mode',
+  text: { fi: 'Tilaa ei saatu aktivoitua. Tarkkaile laitteita ja mittareita.', en: 'The mode could not be activated. Observe the equipment and the instruments.' },
+  detail: [],
+};
+
+/**
+ * Full diagnosis of a requested mode: which objects, conditions and milestones are not met. It exists for automated
+ * tests and the editor. The player-facing game never calls it, and `activate` never returns its content.
+ */
+export function diagnose(l: Layout, run: Run, req: string | null): { mismatches: Mismatch[]; extra: boolean; milestones: string[]; meter: boolean; noRequirements: boolean } {
   const ch = challengeOf(l, run);
+  const md = req ? modeOf(l, req) : undefined;
+  const mismatches = req ? modeMismatches(l, run, req) : [];
+  const onTarget = !!ch && req === ch.target;
+  return {
+    mismatches,
+    extra: onTarget && !!ch!.extra && !evalPred(l, run, ch!.extra),
+    milestones: onTarget ? (ch!.milestones ?? []).filter((m) => !run.latched[m.id]).map((m) => m.id) : [],
+    meter: onTarget && !!ch!.meter && (run.meters[ch!.meter.id] ?? 0) < ch!.meter.threshold,
+    noRequirements: !!md && !Object.keys(md.requires).length,
+  };
+}
+
+/**
+ * Press Aktivoi. The result tells the player only whether the mode was established, plus a coarse observable symptom.
+ * It never names an object, a line or a required position.
+ */
+export function activate(l: Layout, run: Run): ActivateResult {
   const req = run.requestedMode;
   const fails: Failure[] = [];
   if (!req || !modeOf(l, req)) {
     fails.push({ code: 'no-target', text: { fi: 'Valitse ensin pyydetty tila.', en: 'Choose a requested mode first.' }, detail: [] });
   } else {
-    const mm = modeMismatches(l, run, req);
-    const mname = modeOf(l, req)!.name;
-    if (!Object.keys(modeOf(l, req)!.requires).length) {
-      fails.push({ code: 'mode', text: { fi: `Tilalle ${mname.fi} ei ole määritelty vaatimuksia.`, en: `Mode ${mname.en} has no requirements defined.` }, detail: [] });
-    }
-    if (mm.length) {
-      fails.push({
-        code: 'mode',
-        text: { fi: `Esineiden tilat eivät vastaa tilaa ${mname.fi}: ${mm.length} ristiriitaa.`, en: `Object states do not match ${mname.en}: ${mm.length} mismatch(es).` },
-        detail: mm.map((x) => {
-          const c = ctl(l, x.c);
-          if (!c) return { fi: x.c, en: x.c };
-          const cur = stateLabel(c, x.current), want = stateLabel(c, x.required);
-          const tg = lineTag(l, c.id); const pre = tg ? `${tg} ` : '';
-          return { fi: `${pre}${c.name.fi} (${c.id}): nyt ${cur.fi}, pitäisi olla ${want.fi}`, en: `${pre}${c.name.en} (${c.id}): now ${cur.en}, should be ${want.en}` };
-        }),
-      });
-    }
-    if (ch && req === ch.target) {
-      if (ch.extra && !evalPred(l, run, ch.extra)) {
-        fails.push({ code: 'goal', text: { fi: 'Haasteen lisäehto ei täyty.', en: 'The extra requirement is not met.' }, detail: [describePred(l, ch.extra)] });
-      }
-      const missing = (ch.milestones ?? []).filter((m) => !run.latched[m.id]);
-      if (missing.length) {
-        fails.push({
-          code: 'milestone', text: { fi: 'Välitavoite puuttuu.', en: 'An intermediate goal is missing.' },
-          detail: missing.map((m) => ({ fi: `${m.label.fi}: ${describePred(l, m.when).fi}`, en: `${m.label.en}: ${describePred(l, m.when).en}` })),
-        });
-      }
-      if (ch.meter) {
-        const v = run.meters[ch.meter.id] ?? 0;
-        if (v < ch.meter.threshold) {
-          fails.push({
-            code: 'meter',
-            text: { fi: `${ch.meter.label.fi} on ${Math.floor(v)}, tarvitaan ${ch.meter.threshold}.`, en: `${ch.meter.label.en} is ${Math.floor(v)}, ${ch.meter.threshold} needed.` },
-            detail: [{ fi: 'Mittari nousee vain kun lopulliset ehdot täyttyvät, ja laskee kun ne rikkoutuvat.', en: 'The meter rises only while the final conditions hold and falls when they break.' }],
-          });
-        }
+    const d = diagnose(l, run, req);
+    if (d.noRequirements) fails.push({ code: 'mode', text: { fi: 'Tälle tilalle ei ole määritelty ehtoja.', en: 'No conditions are defined for this mode.' }, detail: [] });
+    else if (d.mismatches.length || d.extra || d.milestones.length || d.meter) {
+      fails.push(generic);
+      // Coarse symptoms from the measured environment only. They describe what an instrument shows, never why.
+      const ch = challengeOf(l, run);
+      if (run.env && ch && req === ch.target) {
+        const envs = collectEnv(ch.extra);
+        if (envs.some((e) => e.k === 'p' && !evalPred(l, run, e))) fails.push({ code: 'goal', text: { fi: 'Havainto: paine-ero ei ole vielä riittävä.', en: 'Observation: the differential pressure is not yet sufficient.' }, detail: [] });
+        if (envs.some((e) => e.k === 'T' && !evalPred(l, run, e))) fails.push({ code: 'goal', text: { fi: 'Havainto: lämpötila ei ole vielä tavoitealueella.', en: 'Observation: the temperature is not yet in the intended range.' }, detail: [] });
       }
     }
   }
   if (fails.length) return { ok: false, run: { ...run, failures: fails, attempts: run.attempts + 1 } };
+  const ch = challengeOf(l, run);
   const won = !!ch && req === ch.target;
   return { ok: true, run: { ...run, activeMode: req, broken: false, failures: null, status: won ? 'won' : run.status } };
+}
+
+function collectEnv(p: Pred | undefined): Extract<Pred, { t: 'env' }>[] {
+  if (!p) return [];
+  switch (p.t) {
+    case 'env': return [p];
+    case 'and': return p.all.flatMap(collectEnv);
+    case 'or': return p.any.flatMap(collectEnv);
+    case 'not': return collectEnv(p.p);
+    default: return [];
+  }
 }
 
 export function describePred(l: Layout, p: Pred): L10n {
@@ -260,6 +283,7 @@ export function describePred(l: Layout, p: Pred): L10n {
     case 'visited': return both((k) => k === 'fi' ? `${nm(p.c).fi} käy asennossa ${sl(p.c, p.s).fi} vähintään kerran` : `${nm(p.c).en} visits ${sl(p.c, p.s).en} at least once`);
     case 'milestone': return { fi: `välitavoite ${p.id}`, en: `milestone ${p.id}` };
     case 'meter': return { fi: `mittari ${p.id} vähintään ${p.min}`, en: `meter ${p.id} at least ${p.min}` };
+    case 'env': return both((k) => `${p.k === 'p' ? (k === 'fi' ? 'paine-ero' : 'differential pressure') : (k === 'fi' ? 'lämpötila' : 'temperature')} ${p.op} ${p.v}`);
     case 'count': return both((k) => {
       const opf = p.op === '>=' ? (k === 'fi' ? 'vähintään' : 'at least') : p.op === '<=' ? (k === 'fi' ? 'enintään' : 'at most') : (k === 'fi' ? 'tasan' : 'exactly');
       const st = p.cs.length ? sl(p.cs[0], p.s)[k] : p.s;
@@ -269,18 +293,16 @@ export function describePred(l: Layout, p: Pred): L10n {
   }
 }
 
-export type Transition = 'none' | 'configuring' | 'settling' | 'ready' | 'active' | 'broken';
-export function transitionOf(l: Layout, run: Run): Transition {
+/**
+ * Where the requested mode stands. It never says whether the configuration is right: only that a request exists,
+ * that the mode is actually established (after Aktivoi), or that an established mode was lost.
+ */
+export type Transition = 'none' | 'requested' | 'active' | 'broken';
+export function transitionOf(_l: Layout, run: Run): Transition {
   const req = run.requestedMode;
   if (req && run.activeMode === req) return 'active';
-  const ch = challengeOf(l, run);
-  if (req && ch && req === ch.target && goalHolds(l, run, ch)) {
-    if (ch.meter && (run.meters[ch.meter.id] ?? 0) < ch.meter.threshold) return 'settling';
-    return 'ready';
-  }
-  if (req && !ch && modeMatches(l, run, req)) return 'ready';
   if (run.broken && !req) return 'broken';
-  return req ? 'configuring' : run.broken ? 'broken' : 'none';
+  return req ? 'requested' : run.broken ? 'broken' : 'none';
 }
 
 /** Apply a scripted action list (tests and proofs only; UI never uses this to guide players). */

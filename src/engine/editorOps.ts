@@ -1,6 +1,6 @@
 import { CONTROL_KINDS, DECOR_KINDS, isInertKind } from './kinds';
 import { LIMITS } from './limits';
-import type { Challenge, Control, ControlKind, DecorKind, Layout, Light, Line, Pred } from './types';
+import type { Challenge, Control, ControlKind, DecorKind, Layout, Light, Line, Pred, SimDef } from './types';
 
 export const GRID = 10;
 export const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -22,7 +22,7 @@ export const newLayoutId = () => `u-${Date.now().toString(36)}${Math.floor(Math.
 
 export function blankLayout(): Layout {
   return {
-    schema: 3, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
+    schema: 4, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
     world: { w: 1200, h: 800 }, rooms: [], walls: [], openings: [],
     decor: [{ id: 'indikaattori', kind: 'indicator', x: 600, y: 50, rot: 0 }],
     groups: [{ id: 'ryhma1', name: { fi: 'Ryhmä 1', en: 'Group 1' } }], controls: [], modes: [], challenges: [],
@@ -85,8 +85,9 @@ export function renameControl(l: Layout, from: string, to: string): Layout {
     ...l,
     controls: l.controls.map((c) => { const r = c.id === from ? { ...c, id: to } : c; return r.observe ? { ...r, observe: { ...r.observe, rules: r.observe.rules.map((q) => ({ ...q, when: rk(q.when) })) } } : r; }),
     modes: l.modes.map((m) => ({ ...m, requires: rk(m.requires) })),
-    ...(l.lines ? { lines: l.lines.map((ln) => ({ ...ln, cabinet: f(ln.cabinet), members: ln.members.map((m) => ({ ...m, c: f(m.c) })), ...(ln.pos ? { pos: Object.fromEntries(Object.entries(ln.pos).map(([k, v]) => [f(k), v])) } : {}) })) } : {}),
+    ...(l.lines ? { lines: l.lines.map((ln) => ({ ...ln, cabinet: f(ln.cabinet), members: ln.members.map((m) => ({ ...m, c: f(m.c) })), ...(ln.links ? { links: ln.links.map(([a, b]) => [f(a), f(b)] as [string, string]) } : {}), ...(ln.pos ? { pos: Object.fromEntries(Object.entries(ln.pos).map(([k, v]) => [f(k), v])) } : {}) })) } : {}),
     ...(l.power ? { power: { generator: f(l.power.generator) } } : {}),
+    ...(l.sim ? { sim: mapSim(l.sim, f) } : {}),
     challenges: l.challenges.map((c) => ({
       ...c, start: rk(c.start),
       ...(c.extra ? { extra: mapPred(c.extra, f) } : {}),
@@ -105,9 +106,27 @@ export function deleteControl(l: Layout, id: string): Layout {
     modes: l.modes.map((m) => ({ ...m, requires: drop(m.requires) })),
     challenges: l.challenges.map((c) => ({ ...c, start: drop(c.start) })),
     // A deleted cabinet takes its line card with it; a deleted member leaves its line.
-    ...(l.lines ? { lines: l.lines.filter((ln) => ln.cabinet !== id).map((ln) => ({ ...ln, members: ln.members.filter((m) => m.c !== id), ...(ln.pos ? { pos: Object.fromEntries(Object.entries(ln.pos).filter(([k]) => k !== id)) } : {}) })) } : {}),
+    ...(l.lines ? { lines: l.lines.filter((ln) => ln.cabinet !== id).map((ln) => ({ ...ln, members: ln.members.filter((m) => m.c !== id), ...(ln.links ? { links: ln.links.filter(([a, b]) => a !== id && b !== id) } : {}), ...(ln.pos ? { pos: Object.fromEntries(Object.entries(ln.pos).filter(([k]) => k !== id)) } : {}) })) } : {}),
     ...(l.power && l.power.generator === id ? { power: undefined } : {}),
+    ...(l.sim ? { sim: dropSim(l.sim, id) } : {}),
   };
+}
+
+/** Sim role lists follow renames; the electrical selector is a single reference. */
+function mapSim(s: SimDef, f: (id: string) => string): SimDef {
+  const list = (a?: string[]) => (a ? a.map(f) : a);
+  const o: SimDef = { ...s };
+  for (const k of ['fans', 'extract', 'supply', 'exhaust', 'seals'] as const) if (s[k]) o[k] = list(s[k]);
+  if (s.entrances) o.entrances = s.entrances.map((g) => g.map(f));
+  if (s.electrical) o.electrical = f(s.electrical);
+  return o;
+}
+function dropSim(s: SimDef, id: string): SimDef {
+  const o: SimDef = { ...s };
+  for (const k of ['fans', 'extract', 'supply', 'exhaust', 'seals'] as const) if (s[k]) o[k] = s[k]!.filter((x) => x !== id);
+  if (s.entrances) o.entrances = s.entrances.map((g) => g.filter((x) => x !== id)).filter((g) => g.length);
+  if (s.electrical === id) delete o.electrical;
+  return o;
 }
 
 /* ------------------------------------------------------------------ lines (linjakortit) */

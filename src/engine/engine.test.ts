@@ -4,7 +4,7 @@ import { school } from '../data/legacy/school';
 import { BUNDLED } from '../data';
 import { PROOFS } from '../data/proofs';
 import { LEGACY_PROOFS } from '../data/legacy/proofs';
-import { activate, cycleState, deriveStates, matchingModes, meterMoving, play, requestMode, restartRun, setState, shuffleChallenges, solvedAtStart, startRun, tick, transitionOf, powerState, setOutage } from './engine';
+import { activate, diagnose, cycleState, deriveStates, matchingModes, meterMoving, play, requestMode, restartRun, setState, shuffleChallenges, solvedAtStart, startRun, tick, transitionOf, powerState, setOutage } from './engine';
 import type { Action } from './types';
 
 const L = school;
@@ -60,7 +60,8 @@ describe('engine basics (school: meter and milestone challenge)', () => {
     let r = play(L, startRun(L, 'yo'), [...yoSets, S('VS', 'rest'), { t: 'request', m: 'yo' }, { t: 'wait', ms: 5000 }]);
     const a = activate(L, r);
     expect(a.ok).toBe(false);
-    expect(a.run.failures?.some((f) => f.code === 'milestone')).toBe(true);
+    expect(diagnose(L, r, 'yo').milestones.length).toBeGreaterThan(0); // internal only: activation text stays generic
+    expect(a.run.failures?.every((f) => f.detail.length === 0)).toBe(true);
     r = play(L, r, [S('VS', 'break')]);
     expect(r.latched.tauko).toBe(true);
     r = setState(L, r, 'VS', 'rest');
@@ -196,15 +197,14 @@ describe('bundled layouts', () => {
       expect(l.challenges.some((c) => c.blackoutAt !== undefined), l.id).toBe(true);
     }
   });
-  it('line counts per example: apartment 2, school 3, rock shelter 5 cabinets', () => {
-    expect(BUNDLED.map((l) => l.lines!.length)).toEqual([2, 3, 5]);
+  it('line counts per example: apartment 3, school 4, rock shelter 6 lines', () => {
+    expect(BUNDLED.map((l) => l.lines!.length)).toEqual([3, 4, 6]);
     for (const l of BUNDLED) for (const ln of l.lines!) expect(l.controls.find((c) => c.id === ln.cabinet)?.kind).toBe('linjakaappi');
   });
-  it('school and rock shelter share objects between lines', () => {
-    for (const l of [BUNDLED[1], BUNDLED[2]]) {
-      const count = new Map<string, number>();
-      for (const ln of l.lines!) for (const m of ln.members) count.set(m.c, (count.get(m.c) ?? 0) + 1);
-      expect([...count.values()].some((n) => n > 1), l.id).toBe(true);
+  it('every mode-required object of every bundled shelter is on a line card', () => {
+    for (const l of BUNDLED) {
+      const on = new Set(l.lines!.flatMap((ln) => ln.members.map((m) => m.c)));
+      for (const m of l.modes) for (const cid of Object.keys(m.requires)) expect(on.has(cid), `${l.id} ${cid}`).toBe(true);
     }
   });
   it('each bundled challenge needs every route step (a near miss never wins)', () => {

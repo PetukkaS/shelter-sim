@@ -1,4 +1,4 @@
-import type { Challenge, Control, ControlKind, Decor, DecorKind, FloorKind, Layout, Mode, Room, StateDef } from '../engine/types';
+import type { Line, Challenge, Control, ControlKind, Decor, DecorKind, FloorKind, Layout, Mode, Room, StateDef } from '../engine/types';
 import { CONTROL_KINDS } from '../engine/kinds';
 
 export const L = (fi: string, en: string) => ({ fi, en });
@@ -18,10 +18,15 @@ export const ctrl = (id: string, kind: ControlKind, group: string, fi: string, e
 export const mode = (id: string, fi: string, en: string, requires: Record<string, string>): Mode => ({ id, name: L(fi, en), requires });
 
 export const base = (p: Pick<Layout, 'id' | 'name' | 'world'> & Partial<Layout>): Layout => ({
-  schema: 3, fictional: true, bundled: true, rooms: [], walls: [], openings: [], decor: [], groups: [], controls: [], modes: [], challenges: [], ...p,
+  schema: 4, fictional: true, bundled: true, rooms: [], walls: [], openings: [], decor: [], groups: [], controls: [], modes: [], challenges: [], ...p,
 });
 
 export const ch = (c: Challenge): Challenge => c;
+
+/** A lettered line: members are numbered A1, A2 ... in the order given. `links` are physical connections between members. */
+export const line = (id: string, fi: string, en: string, cabinet: string, ids: string[], links: [string, string][] = []): Line => ({
+  id, name: L(fi, en), cabinet, members: ids.map((c, i) => ({ c, tag: `${id}${i + 1}` })), ...(links.length ? { links } : {}),
+});
 
 /** Translate every coordinate of a layout (used to trim empty world margins). */
 export const shiftLayout = (l: Layout, dx: number, dy: number, w: number, h: number): Layout => ({

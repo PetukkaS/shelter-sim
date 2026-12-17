@@ -16,7 +16,6 @@ interface Props {
 export function Header(p: Props) {
   const { lang } = p;
   const [menu, setMenu] = useState(false);
-  const [about, setAbout] = useState(false);
   const [users, setUsers] = useState<UserEntry[]>([]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (menu) setUsers(listUser()); p.onMenu?.(menu); }, [menu]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -64,18 +63,8 @@ export function Header(p: Props) {
         {seg('edit', 'draw')}
       </nav>
       <div className="right">
-        <button className="lang" onClick={() => setAbout(true)} aria-haspopup="dialog">{tr(lang, 'about')}</button>
         <button className="lang" onClick={() => p.setLang(lang === 'fi' ? 'en' : 'fi')} aria-label="Language">{tr(lang, 'language')}</button>
       </div>
-      {about && (
-        <div className="aboutdlg" role="dialog" aria-label={tr(lang, 'aboutTitle')} data-testid="about">
-          <h2>{tr(lang, 'aboutTitle')}</h2>
-          <p>{tr(lang, 'aboutScope')}</p>
-          <p>{tr(lang, 'aboutTerms')}</p>
-          <p><small>{tr(lang, 'fictionalNote')}</small></p>
-          <button onClick={() => setAbout(false)}>{tr(lang, 'close')}</button>
-        </div>
-      )}
     </header>
   );
 }

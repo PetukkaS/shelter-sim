@@ -1,11 +1,11 @@
 import { CONTROL_KINDS, DECOR_KINDS } from './kinds';
 import { ID_RE, LIMITS } from './limits';
 import { canon } from './fingerprint';
-import type { Line, Light, Observation, TermId, Challenge, Control, Decor, Group, L10n, Layout, MeterDef, Milestone, Mode, Opening, Pred, Room, StateDef, Wall } from './types';
+import type { SimDef, Line, Light, Observation, TermId, Challenge, Control, Decor, Group, L10n, Layout, MeterDef, Milestone, Mode, Opening, Pred, Room, StateDef, Wall } from './types';
 
 export const FORMAT = 'suojasim-layout';
-/** Version 3 adds lines (linjakaappi cards), lights and the blackout timer; all optional. Version 2 adds read-only instruments, flip, mode terminology and the equipment kinds. Version 1 files still import (see docs/MIGRATION.md). */
-export const FORMAT_VERSION = 3;
+/** Version 4 adds the illustrative environment wiring (`sim`), line links and the `env` condition. Version 3 adds lines (linjakaappi cards), lights and the blackout timer; all optional. Version 2 adds read-only instruments, flip, mode terminology and the equipment kinds. Version 1 files still import (see docs/MIGRATION.md). */
+export const FORMAT_VERSION = 4;
 
 const MAX = LIMITS;
 const TERMS: string[] = ['valmiustila', 'ohituskaytto', 'sulkukaytto', 'suodatuskaytto'];
@@ -38,6 +38,10 @@ function pred(x: unknown, budget: { n: number }, depth = 0): Pred {
       return { t: 'count', cs: arr(o.cs, 'ehto', 60).map((c) => id(c, 'ehto')), s: id(o.s, 'ehto'), op: o.op as '>=' | '<=' | '==', n: num(o.n, 'ehto', 0, 200) };
     }
     case 'same': return { t: 'same', a: id(o.a, 'ehto'), b: id(o.b, 'ehto') };
+    case 'env': {
+      if ((o.k !== 'p' && o.k !== 'T') || (o.op !== '>=' && o.op !== '<=')) bad('ehto: ympäristö');
+      return { t: 'env', k: o.k as 'p' | 'T', op: o.op as '>=' | '<=', v: num(o.v, 'ehto', -1000, 1000) };
+    }
     default: return bad('ehto: tuntematon tyyppi');
   }
 }
@@ -52,8 +56,8 @@ function record(x: unknown, what: string): Record<string, string> {
 /** Whitelisting parser: copies only known fields, rejects anything else of concern. */
 export function parseLayout(raw: unknown): Layout {
   if (!isObj(raw)) return bad('Tiedosto ei ole suojamääritys');
-  // Migration: schemas 1 and 2 are strict subsets of schema 3 (lines, lights and power are optional), so they are read as is and written back as 3.
-  if (raw.schema !== undefined && raw.schema !== 1 && raw.schema !== 2 && raw.schema !== 3) bad(`Tuntematon skeema ${String(raw.schema)}`);
+  // Migration: schemas 1 to 3 are strict subsets of schema 4 (lines, lights, power, sim and links are optional), so they are read as is and written back as 4.
+  if (raw.schema !== undefined && raw.schema !== 1 && raw.schema !== 2 && raw.schema !== 3 && raw.schema !== 4) bad(`Tuntematon skeema ${String(raw.schema)}`);
   const world = isObj(raw.world) ? { w: num(raw.world.w, 'maailma', 200, 6000), h: num(raw.world.h, 'maailma', 200, 6000) } : bad('maailma puuttuu');
   const rooms: Room[] = arr(raw.rooms, 'huoneet', MAX.rooms).map((r) => {
     const o = isObj(r) ? r : bad('huone');
@@ -109,27 +113,41 @@ export function parseLayout(raw: unknown): Layout {
   const lines: Line[] = arr(raw.lines ?? [], 'linjat', MAX.lines).map((r) => {
     const o = isObj(r) ? r : bad('linja');
     const pos: Record<string, { x: number; y: number }> = {};
+    const links: [string, string][] = arr(o.links ?? [], 'linjan yhteydet', 40).map((q) => { const qa = arr(q, 'yhteys', 2); if (qa.length !== 2) bad('yhteys'); return [id(qa[0], 'yhteys'), id(qa[1], 'yhteys')] as [string, string]; });
     if (o.pos !== undefined) { if (!isObj(o.pos)) bad('linja: sijainnit'); for (const [k, v] of Object.entries(o.pos as Record<string, unknown>)) { const po = isObj(v) ? v : bad('linja: sijainti'); pos[id(k, 'linja')] = { x: num(po.x, 'linja', 0, 100), y: num(po.y, 'linja', 0, 100) }; } }
     return {
       id: id(o.id, 'linja'), name: l10n(o.name, 'linja'), cabinet: id(o.cabinet, 'linja'),
       members: arr(o.members, 'linjan jäsenet', MAX.lineMembers).map((m) => { const mo = isObj(m) ? m : bad('linjan jäsen'); return { c: id(mo.c, 'linja'), tag: str(mo.tag, 'linja', MAX.tag) }; }),
       ...(Object.keys(pos).length ? { pos } : {}),
+      ...(links.length ? { links } : {}),
     };
   });
   const lights: Light[] = arr(raw.lights ?? [], 'valot', MAX.lights).map((r) => { const o = isObj(r) ? r : bad('valo'); return { id: id(o.id, 'valo'), x: num(o.x, 'valo'), y: num(o.y, 'valo'), r: num(o.r, 'valo', 8, 400), ...(o.backup === true ? { backup: true } : {}) }; });
+  const ids = (x: unknown, what: string): string[] => arr(x ?? [], what, 40).map((v) => id(v, what));
+  let sim: SimDef | undefined;
+  if (raw.sim !== undefined) {
+    const so = isObj(raw.sim) ? raw.sim : bad('simulaatio');
+    sim = {
+      ...(so.fans !== undefined ? { fans: ids(so.fans, 'simulaatio') } : {}), ...(so.extract !== undefined ? { extract: ids(so.extract, 'simulaatio') } : {}),
+      ...(so.supply !== undefined ? { supply: ids(so.supply, 'simulaatio') } : {}), ...(so.exhaust !== undefined ? { exhaust: ids(so.exhaust, 'simulaatio') } : {}),
+      ...(so.entrances !== undefined ? { entrances: arr(so.entrances, 'simulaatio', 12).map((g) => ids(g, 'simulaatio')) } : {}),
+      ...(so.seals !== undefined ? { seals: ids(so.seals, 'simulaatio') } : {}),
+      ...(typeof so.electrical === 'string' ? { electrical: id(so.electrical, 'simulaatio') } : {}),
+    };
+  }
   const power = isObj(raw.power) ? { generator: id(raw.power.generator, 'sähkö') } : undefined;
   return {
-    schema: 3, id: id(raw.id, 'suoja'), name: l10n(raw.name, 'suoja'), fictional: true,
+    schema: 4, id: id(raw.id, 'suoja'), name: l10n(raw.name, 'suoja'), fictional: true,
     ...(isObj(raw.blurb) ? { blurb: l10n(raw.blurb, 'kuvaus') } : {}), world, ...(raw.rock === true ? { rock: true } : {}), ...(raw.overview === true ? { overview: true } : {}),
     rooms, walls, openings, decor, groups, controls, modes, challenges,
-    ...(lines.length ? { lines } : {}), ...(lights.length ? { lights } : {}), ...(power ? { power } : {}),
+    ...(lines.length ? { lines } : {}), ...(lights.length ? { lights } : {}), ...(power ? { power } : {}), ...(sim ? { sim } : {}),
   };
 }
 
 export function exportJson(layout: Layout): string {
   const { bundled: _b, ...rest } = layout;
   void _b;
-  return JSON.stringify({ format: FORMAT, version: FORMAT_VERSION, layout: { ...rest, schema: 3 } }, null, 2);
+  return JSON.stringify({ format: FORMAT, version: FORMAT_VERSION, layout: { ...rest, schema: 4 } }, null, 2);
 }
 
 export type ImportResult = { ok: true; layout: Layout } | { ok: false; error: string };

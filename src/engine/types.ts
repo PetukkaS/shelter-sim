@@ -72,7 +72,9 @@ export type Pred =
   | { t: 'milestone'; id: string }
   | { t: 'count'; cs: string[]; s: string; op: '>=' | '<=' | '=='; n: number }
   | { t: 'same'; a: string; b: string }
-  | { t: 'meter'; id: string; min: number };
+  | { t: 'meter'; id: string; min: number }
+  /** Measured environment (illustrative simulation): relative pressure `p` or temperature `T` compared with a value. */
+  | { t: 'env'; k: 'p' | 'T'; op: '>=' | '<='; v: number };
 
 export interface Milestone { id: string; label: L10n; when: Pred }
 export interface MeterDef {
@@ -106,25 +108,53 @@ export interface Line {
   members: { c: string; tag: string }[];
   /** Optional schematic positions (0..100 box). Missing members get an automatic position. */
   pos?: Record<string, { x: number; y: number }>;
+  /** Physical connections (duct, pipe, cable) between two members, drawn on the technical plan. Reference only. */
+  links?: [string, string][];
 }
 /** Emergency or backup light. Illustrative: it only shapes the blackout view. */
 export interface Light { id: string; x: number; y: number; r: number; backup?: boolean }
 /** Power scenario data. The generator object decides whether backup lights are available. */
 export interface PowerDef { generator: string }
 
+/**
+ * Illustrative environment model wiring (schema 4). Names which objects take part in the pressure and temperature
+ * response. Data only: no engineering values are stored here (see src/engine/physics.ts and docs/SIMULATION.md).
+ */
+export interface SimDef {
+  /** Supply fans: their running state drives air into the enclosure (needs electrical power). */
+  fans?: string[];
+  /** Extract fans: remove air from the enclosure. */
+  extract?: string[];
+  /** Objects in series on the supply air path (dampers, valves, filters). */
+  supply?: string[];
+  /** Relief paths that let air out when open (exhaust dampers, valves). */
+  exhaust?: string[];
+  /** Series door groups (outer then inner). Each group is one leak path that is open only when every member is open. */
+  entrances?: string[][];
+  /** Single penetrations that leak when open (hatches, water and drain valves). */
+  seals?: string[];
+  /** Electrical cabinet whose selector decides which supply feeds the shelter. */
+  electrical?: string;
+}
+
 export interface Layout {
-  schema: 2 | 3;
+  schema: 2 | 3 | 4;
   id: string; name: L10n; fictional: boolean; bundled?: boolean;
   blurb?: L10n;
   world: { w: number; h: number };
   rock?: boolean; overview?: boolean;
   rooms: Room[]; walls: Wall[]; openings: Opening[]; decor: Decor[];
   groups: Group[]; controls: Control[]; modes: Mode[]; challenges: Challenge[];
-  lines?: Line[]; lights?: Light[]; power?: PowerDef;
+  lines?: Line[]; lights?: Light[]; power?: PowerDef; sim?: SimDef;
 }
+
+/** Illustrative environment: p is relative differential pressure (0 = equalised with outside), T is an illustrative temperature in degrees C. */
+export interface EnvState { p: number; T: number }
 
 export interface Run {
   states: Record<string, string>;
+  /** Simulated environment. Present only when the layout defines `sim`. Evolves with time, independent of Aktivoi. */
+  env?: EnvState;
   activeMode: string | null;
   requestedMode: string | null;
   challengeId: string | null;

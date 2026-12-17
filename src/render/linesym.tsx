@@ -158,9 +158,12 @@ const WValve = ({ si }: SymProps) => <BandV si={si} mark="V" />;
 const SValve = ({ si }: SymProps) => <g><BandV si={si} mark="J" /><path d="M-23 7H23" {...f} strokeDasharray="5 2" /></g>;
 const LinjaKaappi = () => (
   <g>
-    <rect {...k} x={-24} y={-15} width={48} height={30} fill={W} />
-    {[-7, 0, 7].map((y, i) => <g key={y}><circle cx={-16} cy={y} r={2} {...f} fill={i === 1 ? INK : W} /><path d={`M-10 ${y}H${14 - i * 4}`} {...f} /></g>)}
-    <path d="M-24 -15H24" {...k} strokeWidth={2.6} />
+    <rect {...k} x={-26} y={-17} width={52} height={34} fill={W} />
+    <path d="M0 -17V17" {...f} />
+    <rect {...f} x={-23} y={-14} width={20} height={28} /><rect {...f} x={3} y={-14} width={20} height={28} />
+    <path d="M-12 -4L-6 6H-18Z" {...k} fill={INK} />
+    <path d="M-26 -17H26" {...k} strokeWidth={2.6} />
+    <path d="M7 -2H19M7 3H19" {...f} />
   </g>
 );
 

@@ -1,5 +1,6 @@
 // Known winning input sequences. Used ONLY by automated tests; the UI never reads this.
-// Each route sets exactly the objects that differ from the challenge's own start, then requests and activates.
+// Each route sets exactly the objects that differ from the challenge's own start, waits for the environment to
+// settle, then requests and activates. The order of the sets is free: tests also play them reversed.
 import type { Action, Layout } from '../engine/types';
 import { startRun } from '../engine/engine';
 import { apartment } from './apartment';
@@ -17,18 +18,19 @@ function route(l: Layout, id: string, extra: Record<string, string> = {}, waitMs
   return [...sets, ...(waitMs ? [{ t: 'wait', ms: waitMs } as Action] : []), { t: 'request', m: c.target }, { t: 'activate' }];
 }
 const BACKUP = { SK1: 'backup', VG1: 'run' };
+const SETTLE = 30000;
 
 export const PROOFS: Record<string, Record<string, Action[]>> = {
   kerrostalo: {
-    sulku: route(apartment, 'sulku'), suodatus: route(apartment, 'suodatus'), valmius: route(apartment, 'valmius'),
-    sahkokatko: route(apartment, 'sahkokatko', BACKUP, 10500),
+    sulku: route(apartment, 'sulku'), suodatus: route(apartment, 'suodatus', {}, SETTLE), valmius: route(apartment, 'valmius'),
+    sahkokatko: route(apartment, 'sahkokatko', BACKUP, 30000),
   },
   koulu: {
-    sulku: route(school, 'sulku'), ohitus: route(school, 'ohitus'), valmius: route(school, 'valmius'),
-    sahkokatko: route(school, 'sahkokatko', BACKUP, 12500),
+    sulku: route(school, 'sulku'), ohitus: route(school, 'ohitus', {}, SETTLE), valmius: route(school, 'valmius'),
+    sahkokatko: route(school, 'sahkokatko', BACKUP, 30000),
   },
   halli: {
-    sulku: route(hall, 'sulku'), suodatus: route(hall, 'suodatus'), ohitus: route(hall, 'ohitus'), valmius: route(hall, 'valmius'),
-    sahkokatko: route(hall, 'sahkokatko', BACKUP, 14500),
+    sulku: route(hall, 'sulku'), suodatus: route(hall, 'suodatus', {}, SETTLE), ohitus: route(hall, 'ohitus', {}, SETTLE), valmius: route(hall, 'valmius'),
+    sahkokatko: route(hall, 'sahkokatko', BACKUP, 30000),
   },
 };

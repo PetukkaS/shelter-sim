@@ -536,19 +536,75 @@ export function SValve({ si }: SymProps) {
   );
 }
 
-/* ------------------------------------------------------------ line cabinet
- * Wall cabinet with numbered inspection rows. It is the clickable entry to a line card. */
-export function LinjaKaappi() {
+/* ------------------------------------------------------------ line cabinet (linjakaappi)
+ * Steel wall cabinet with two doors, hinges, a lock, louvres, a nameplate and the civil protection sign
+ * (blue triangle on an orange square). si = 0: closed. si = 1: doors swung open on a pinned line card and terminals.
+ * The sign is the generally recognised civil protection symbol; no certification or approval mark is shown. */
+const SAGE = '#D3D9CB', SAGE_D = '#B7C0B0', ORANGE = '#F08A00', BLUE = '#0E4C9C';
+
+/** Civil protection / VSS sign: orange square with a blue equilateral triangle. */
+export function VssSign({ s = 14 }: { s?: number }) {
+  const h = s / 2, t = s * 0.3;
   return (
     <g>
-      <Box x={-26} y={-17} w={52} h={34} r={2} fill={FACE} />
-      <rect {...thin} x={-21} y={-12} width={42} height={24} fill={PAPER} />
-      {[-7, -1, 5].map((y, i) => (
-        <g key={y}><circle cx={-16} cy={y + 2} r={2.2} {...ln} fill={i === 1 ? AMBER : PAPER} /><path d={`M-11 ${y + 2}H${14 - i * 4}`} {...thin} /></g>
-      ))}
-      <rect x={-8} y={13} width={16} height={6} rx={1} fill={PAPER} stroke={INK} strokeWidth={0.8} />
-      <text y={18} textAnchor="middle" fontFamily="ui-monospace,monospace" fontSize={5.2} fill={INK}>LINJAT</text>
-      <circle cx={22} cy={0} r={1.4} fill={INK} />
+      <rect x={-h} y={-h} width={s} height={s} rx={s * 0.08} fill={ORANGE} stroke={INK} strokeWidth={0.6} />
+      <path d={`M0 ${-t * 1.05}L${t * 1.05} ${t * 0.8}H${-t * 1.05}Z`} fill={BLUE} stroke={BLUE} strokeWidth={0.4} strokeLinejoin="round" />
+    </g>
+  );
+}
+
+export function LinjaKaappi({ si }: SymProps) {
+  const open = si === 1;
+  return (
+    <g>
+      {/* body */}
+      <rect x={-31} y={-20} width={66} height={46} rx={2.5} {...shadow} />
+      <rect {...ln} x={-33} y={-23} width={66} height={46} rx={2.5} fill={open ? '#6E7468' : SAGE} />
+      {open ? (
+        <g>
+          {/* interior: pinned line card, terminal rail with tag plates */}
+          <rect {...thin} x={-29} y={-19} width={58} height={38} fill="#4C5148" />
+          <rect {...thin} x={-25} y={-17} width={26} height={22} fill={PAPER} />
+          {[-13, -9, -5, -1, 3].map((y) => <path key={y} d={`M-23 ${y}H-3`} {...hair} />)}
+          <path d="M-23 -15H-9" stroke={INK} strokeWidth={1} />
+          <rect {...thin} x={5} y={-17} width={20} height={8} fill="#2E322B" />
+          {[8, 12.5, 17, 21.5].map((x, i) => <circle key={x} cx={x} cy={-13} r={1.5} fill={i === 1 ? AMBER : '#F2EAD3'} stroke={INK} strokeWidth={0.3} />)}
+          <path d="M-27 11H27" stroke="#2E322B" strokeWidth={4} />
+          {[-22, -15, -8, -1, 6, 13, 20].map((x, i) => <rect key={x} x={x - 2.4} y={8.6} width={4.8} height={5.6} fill={i % 3 === 0 ? '#DDB155' : '#E9E1CB'} stroke={INK} strokeWidth={0.35} />)}
+          <path d="M-27 17H27" {...hair} />
+          {/* open doors, foreshortened */}
+          <path {...ln} d="M-33 -23L-47 -19V19L-33 23Z" fill={SAGE} />
+          <path {...thin} d="M-36 -19L-44 -16.5V16.5L-36 19Z" />
+          <g transform="translate(-41 -8) scale(0.5 0.7)"><VssSign s={14} /></g>
+          <path {...ln} d="M33 -23L47 -19V19L33 23Z" fill={SAGE} />
+          <path {...thin} d="M36 -19L44 -16.5V16.5L36 19Z" />
+          <path d="M42 -2V8" stroke={INK} strokeWidth={1.6} strokeLinecap="round" />
+          {[-14, 14].map((y) => <rect key={y} x={-34} y={y - 2} width={2.4} height={4} fill={INK} />)}
+          {[-14, 14].map((y) => <rect key={y} x={31.6} y={y - 2} width={2.4} height={4} fill={INK} />)}
+        </g>
+      ) : (
+        <g>
+          {/* doors */}
+          <rect {...thin} x={-30.5} y={-20.5} width={30} height={41} fill={SAGE} />
+          <rect {...thin} x={0.5} y={-20.5} width={30} height={41} fill={SAGE} />
+          <rect {...hair} x={-28} y={-18} width={25} height={36} />
+          <rect {...hair} x={3} y={-18} width={25} height={36} />
+          {/* louvres */}
+          {[0, 1, 2, 3].map((i) => <path key={'l' + i} d={`M-26 ${9 + i * 2.4}H-6M5 ${9 + i * 2.4}H25`} stroke={SAGE_D} strokeWidth={1} />)}
+          {[0, 1, 2, 3].map((i) => <path key={'m' + i} d={`M-26 ${9.9 + i * 2.4}H-6M5 ${9.9 + i * 2.4}H25`} stroke={INK} strokeWidth={0.25} opacity={0.5} />)}
+          {/* hinges */}
+          {[-14, 14].map((y) => <g key={y}><rect x={-34} y={y - 2.4} width={3.4} height={4.8} rx={0.8} fill={INK} /><rect x={30.6} y={y - 2.4} width={3.4} height={4.8} rx={0.8} fill={INK} /></g>)}
+          {/* handle and lock */}
+          <rect {...ln} x={-3.4} y={-4.5} width={2.6} height={13} rx={1.1} fill="#EDE6D2" />
+          <circle {...ln} cx={5} cy={2} r={2.3} fill="#EDE6D2" /><path d="M5 0.8V3.2" {...thin} />
+          {/* civil protection sign and nameplate */}
+          <g transform="translate(-16 -9.5)"><VssSign s={15} /></g>
+          <rect {...thin} x={5} y={-17} width={21} height={10.5} fill="#F7F1DD" />
+          <text x={15.5} y={-11.6} textAnchor="middle" fontFamily="ui-monospace,monospace" fontWeight={700} fontSize={4.6} fill={INK}>LINJAKAAPPI</text>
+          <text x={15.5} y={-8.2} textAnchor="middle" fontFamily="ui-monospace,monospace" fontSize={3.6} fill={INK} opacity={0.8}>VSS · LK</text>
+          {[-27, 27].map((x) => [-17.5, 17.5].map((y) => <circle key={`${x}${y}`} cx={x} cy={y} r={0.7} fill={INK} opacity={0.6} />))}
+        </g>
+      )}
     </g>
   );
 }

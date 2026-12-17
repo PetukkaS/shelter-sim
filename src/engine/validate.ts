@@ -1,6 +1,8 @@
 import { startRun, evalPred, goalPred, solvedAtStart, withDerived } from './engine';
 import { isInertKind, isReadonlyKind } from './kinds';
 import { LIMITS, ID_RE, textOk } from './limits';
+import { bodyRect } from './geometry';
+import { isDoorLike } from './physics';
 import type { Challenge, Layout, L10n, Pred } from './types';
 
 /** 'unverified' means the checker gave up (search budget) and could not decide. It never blocks playing. */
@@ -66,6 +68,7 @@ export function validateChallenge(l: Layout, c: Challenge): Issue[] {
   }
   const refs = { controls: new Set<string>(), modes: new Set<string>(), states: [] as [string, string][] };
   if (c.extra) predRefs(c.extra, refs);
+  if (!l.sim && JSON.stringify(c.extra ?? null).includes('"t":"env"')) out.push(E(t, 'Ehto mittaa ympäristöä, mutta suojalla ei ole simulaatiota.', 'A condition measures the environment, but the shelter has no simulation.'));
   for (const m of c.milestones ?? []) predRefs(m.when, refs);
   for (const id of refs.controls) if (!l.controls.some((x) => x.id === id)) out.push(E(t, `Ehto viittaa puuttuvaan kohteeseen ${id}.`, `Condition refers to missing control ${id}.`));
   for (const id of refs.modes) if (!l.modes.some((x) => x.id === id)) out.push(E(t, `Ehto viittaa puuttuvaan tilaan ${id}.`, `Condition refers to missing mode ${id}.`));
@@ -179,6 +182,32 @@ export function validateLayout(l: Layout): Issue[] {
   const lightIds = new Set<string>();
   for (const li of l.lights ?? []) { if (lightIds.has(li.id)) out.push(E(`light:${li.id}`, `Valon tunniste "${li.id}" on kahdesti.`, `Light ID "${li.id}" is duplicated.`)); lightIds.add(li.id); }
   if (l.power && !l.controls.some((c) => c.id === l.power!.generator)) out.push(E('', `Sähkön varavoimakonetta "${l.power.generator}" ei ole.`, `Power generator "${l.power.generator}" does not exist.`));
+
+  /* ---- reference matrix coverage, doors and simulation wiring ---- */
+  const lines = l.lines ?? [];
+  if (lines.length) {
+    const inLine = new Set(lines.flatMap((ln) => ln.members.map((m) => m.c)));
+    for (const c of l.controls) {
+      if (isInertKind(c.kind) || isReadonlyKind(c.kind) || inLine.has(c.id)) continue;
+      out.push(W(c.id, 'Ohjattava kohde ei kuulu mihinkään linjaan: se puuttuu linjakortin matriisista.', 'Controllable object is on no line: it is missing from the line card matrix.'));
+    }
+    for (const m of l.modes) for (const cid of Object.keys(m.requires)) if (!inLine.has(cid) && l.controls.some((c) => c.id === cid)) out.push(W(`mode:${m.id}`, `Tilan ${m.name.fi} vaatima ${cid} ei ole millään linjalla.`, `${cid}, required by ${m.name.en}, is on no line.`));
+    for (const ln of lines) for (const [a, b] of ln.links ?? []) {
+      if (!ln.members.some((x) => x.c === a) || !ln.members.some((x) => x.c === b)) out.push(E(`line:${ln.id}`, `Linjan ${ln.id} yhteys ${a} - ${b} viittaa ei-jäseneen.`, `Line ${ln.id} link ${a} - ${b} refers to a non-member.`));
+    }
+  }
+  const doors = l.controls.filter((c) => isDoorLike(c));
+  for (let i = 0; i < doors.length; i++) for (let j = i + 1; j < doors.length; j++) {
+    const a = bodyRect(doors[i]), b = bodyRect(doors[j]);
+    if (a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0) out.push(W(doors[i].id, `Ovet ${doors[i].id} ja ${doors[j].id} ovat päällekkäin.`, `Doors ${doors[i].id} and ${doors[j].id} overlap.`));
+  }
+  if (l.sim) {
+    const known = (id: string, what: string) => { if (!l.controls.some((c) => c.id === id)) out.push(E('sim', `Simulaatio (${what}) viittaa puuttuvaan kohteeseen ${id}.`, `Simulation (${what}) refers to missing object ${id}.`)); };
+    for (const k of ['fans', 'extract', 'supply', 'exhaust', 'seals'] as const) for (const id of l.sim[k] ?? []) known(id, k);
+    for (const g of l.sim.entrances ?? []) for (const id of g) known(id, 'entrances');
+    if (l.sim.electrical) known(l.sim.electrical, 'electrical');
+    if (!(l.sim.fans ?? []).length) out.push(W('sim', 'Simulaatiossa ei ole tulopuhallinta: paine ei nouse koskaan.', 'The simulation has no supply fan: pressure never rises.'));
+  }
   const chIds = new Set<string>();
   for (const c of l.challenges) {
     if (c.blackoutAt !== undefined && !(l.lights ?? []).length) out.push(W(`challenge:${c.id}`, 'Sähkökatko ilman valoja: pimeys ei näy.', 'Blackout without lights: the darkness has nothing to show.'));
