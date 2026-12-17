@@ -9,6 +9,10 @@ export const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 export function allIds(l: Layout): Set<string> {
   return new Set([...l.rooms, ...l.walls, ...l.openings, ...l.decor, ...l.controls].map((x) => x.id));
 }
+/** Append a suffix without exceeding the shared text limit. */
+export function suffixed(name: string, suffix: string): string {
+  return name.length + suffix.length <= LIMITS.text ? name + suffix : name.slice(0, LIMITS.text - suffix.length) + suffix;
+}
 export function uniqueId(l: Layout, prefix: string): string {
   const used = allIds(l);
   for (let i = 1; i < 10000; i++) if (!used.has(`${prefix}${i}`)) return `${prefix}${i}`;
@@ -30,7 +34,7 @@ export function editableCopy(src: Layout): Layout {
   const c = clone(src);
   delete c.bundled;
   c.id = newLayoutId();
-  c.name = { fi: `${src.name.fi} (kopio)`, en: `${src.name.en} (copy)` };
+  c.name = { fi: suffixed(src.name.fi, ' (kopio)'), en: suffixed(src.name.en, ' (copy)') };
   return c;
 }
 
@@ -106,7 +110,7 @@ export function duplicateItem(l: Layout, type: 'room' | 'control' | 'decor', id:
   if (type === 'room') {
     const r = l.rooms.find((x) => x.id === id); if (!r) return null;
     const nid = uniqueId(l, 'huone');
-    return { layout: { ...l, rooms: [...l.rooms, { ...clone(r), id: nid, x: r.x + off, y: r.y + off, name: { fi: `${r.name.fi} 2`, en: `${r.name.en} 2` } }] }, id: nid };
+    return { layout: { ...l, rooms: [...l.rooms, { ...clone(r), id: nid, x: r.x + off, y: r.y + off, name: { fi: suffixed(r.name.fi, ' 2'), en: suffixed(r.name.en, ' 2') } }] }, id: nid };
   }
   if (type === 'decor') {
     const d = l.decor.find((x) => x.id === id); if (!d || d.kind === 'indicator') return null;
@@ -115,7 +119,7 @@ export function duplicateItem(l: Layout, type: 'room' | 'control' | 'decor', id:
   }
   const c = l.controls.find((x) => x.id === id); if (!c) return null;
   const nid = uniqueId(l, CONTROL_KINDS[c.kind].code);
-  return { layout: { ...l, controls: [...l.controls, { ...clone(c), id: nid, x: c.x + off, y: c.y + off, name: { fi: `${c.name.fi} (kopio)`, en: `${c.name.en} (copy)` } }] }, id: nid };
+  return { layout: { ...l, controls: [...l.controls, { ...clone(c), id: nid, x: c.x + off, y: c.y + off, name: { fi: suffixed(c.name.fi, ' (kopio)'), en: suffixed(c.name.en, ' (copy)') } }] }, id: nid };
 }
 
 export const rotate90 = (r: 0 | 90 | 180 | 270): 0 | 90 | 180 | 270 => ((r + 90) % 360) as 0 | 90 | 180 | 270;

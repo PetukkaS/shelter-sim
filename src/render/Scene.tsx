@@ -32,6 +32,24 @@ export function controlBox(c: Control) {
   return { w: swap ? lh : lw, h: swap ? lw : lh, lw, lh, lcy };
 }
 
+/** Of all objects whose hit box contains the world point, the one with the nearest box centre. */
+export function nearestControl(cs: Control[], x: number, y: number, minBox: number): Control | null {
+  let best: Control | null = null; let bd = Infinity;
+  for (const c of cs) {
+    const b = controlBox(c);
+    const swap = c.rot === 90 || c.rot === 270;
+    const w = Math.max(swap ? b.lh : b.lw, minBox) + 10, h = Math.max(swap ? b.lw : b.lh, minBox) + 10;
+    // The swing box centre offset (lcy) rotates with the object.
+    const r = (c.rot * Math.PI) / 180;
+    const cx = c.x - Math.sin(r) * b.lcy, cy = c.y + Math.cos(r) * b.lcy;
+    const rw = w, rh = h;
+    if (Math.abs(x - cx) > rw / 2 || Math.abs(y - cy) > rh / 2) continue;
+    const d = Math.hypot((x - cx) / rw, (y - cy) / rh);
+    if (d < bd) { bd = d; best = c; }
+  }
+  return best;
+}
+
 function rockGeom(layout: Layout) {
   const xs = layout.rooms.flatMap((r) => [r.x, r.x + r.w]);
   const ys = layout.rooms.flatMap((r) => [r.y, r.y + r.h]);
@@ -221,12 +239,16 @@ export function Scene(p: SceneProps) {
               onClick={(e) => {
                 if (!interactive || p.dragged.current) return;
                 e.stopPropagation();
-                p.onSelect?.(c.id);
-                if (ro) { p.setOpen(null); return; }
+                // Hit areas overlap at small scales. Act on the object whose visible centre is nearest the point.
+                const svg = (e.currentTarget as SVGGElement).ownerSVGElement;
+                const rect = svg?.getBoundingClientRect();
+                const t = rect ? nearestControl(layout.controls, ((e.clientX - rect.left) - tx) / z, ((e.clientY - rect.top) - ty) / z, 40 * s) ?? c : c;
+                p.onSelect?.(t.id);
+                if (isReadonlyKind(t.kind)) { p.setOpen(null); return; }
                 // On touch the first tap only inspects; a tap on the selected object operates it.
-                if ((e.nativeEvent as PointerEvent).pointerType === 'touch' && p.selected !== c.id) { p.setOpen(null); return; }
-                if (c.states.length > 2) p.setOpen(p.open === c.id ? null : c.id);
-                else { p.setOpen(null); p.onControl?.(c.id); }
+                if ((e.nativeEvent as PointerEvent).pointerType === 'touch' && p.selected !== t.id) { p.setOpen(null); return; }
+                if (t.states.length > 2) p.setOpen(p.open === t.id ? null : t.id);
+                else { p.setOpen(null); p.onControl?.(t.id); }
               }}
               onKeyDown={(e) => {
                 if (!interactive) return;

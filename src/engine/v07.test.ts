@@ -84,3 +84,36 @@ describe('v0.7 catalogue and terminology', () => {
     expect(TERMS.valmiustila.classification).toBe('readiness');
   });
 });
+
+import { nearestControl } from '../render/Scene';
+import { editableCopy, suffixed } from './editorOps';
+import { LIMITS } from './limits';
+import { startRun, setState, play } from './engine';
+import { PROOFS } from '../data/proofs';
+
+describe('v0.7.1 review fixes', () => {
+  it('a tap picks the nearest object, not the one painted last', () => {
+    const cs = [
+      { ...school.controls.find((c) => c.id === 'TA')!, x: 100, y: 100 },
+      { ...school.controls.find((c) => c.id === 'LA')!, x: 110, y: 100 },
+    ];
+    expect(nearestControl(cs, 111, 100, 40)?.id).toBe('LA');
+    expect(nearestControl(cs, 98, 100, 40)?.id).toBe('TA');
+    expect(nearestControl(cs, 900, 900, 40)).toBeNull();
+  });
+  it('generated copy names never exceed the shared limit', () => {
+    expect(suffixed('x'.repeat(80), ' (kopio)').length).toBe(LIMITS.text);
+    const l = { ...clone(school), name: { fi: 'a'.repeat(80), en: 'b'.repeat(80) } };
+    const c = editableCopy(l);
+    expect(c.name.fi.length).toBeLessThanOrEqual(LIMITS.text);
+    expect(importJson(exportJson(c)).ok).toBe(true);
+  });
+  it('breaking the active configuration withdraws the win, with the move count frozen at the win', () => {
+    const w = play(school, startRun(school, 'paiva'), PROOFS.koulu.paiva);
+    const won = w.status === 'won' ? w : play(school, startRun(school, 'yo'), PROOFS.koulu.yo);
+    expect(won.status).toBe('won');
+    const broke = setState(school, won, 'LA', won.states.LA === 'on' ? 'off' : 'on');
+    expect(broke.status).toBe('playing');
+    expect(broke.activeMode).toBeNull();
+  });
+});

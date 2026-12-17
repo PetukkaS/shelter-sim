@@ -82,7 +82,8 @@ export function loadSave(layout: Layout): LoadedSave | null {
   if (stored && !chTrusted) dropped.push('challenge');
   if (ch && !chTrusted) ch = startRun(layout, ch.challengeId); // restart: partial progress under old rules means nothing
   const ids = new Set(layout.challenges.map((c) => c.id));
-  const order = (Array.isArray(b.order) ? b.order : []).filter((id): id is string => typeof id === 'string' && ids.has(id));
+  const kept = (Array.isArray(b.order) ? b.order : []).filter((id): id is string => typeof id === 'string' && ids.has(id));
+  const order = [...kept, ...layout.challenges.map((c) => c.id).filter((id) => !kept.includes(id))]; // challenges added later join the order
   const hasCh = layout.challenges.length > 0;
   return {
     migrated: b.v !== SAVE_VERSION, dropped,
@@ -106,11 +107,25 @@ export const clearSave = (layoutId: string) => del('save:' + layoutId);
 export interface UserEntry { id: string; name: string; savedAt: number }
 function index(): UserEntry[] { try { const v = JSON.parse(get('user-index') ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
 export const listUser = (): UserEntry[] => index().filter((e) => e && typeof e.id === 'string');
+/** Reads stored layout text: the export envelope, or the bare layout that v0.5 stored. */
+function readLayoutText(t: string): { ok: true; layout: Layout } | { ok: false; error: string } {
+  const r = importJson(t);
+  if (r.ok) return r;
+  try { const legacy = importJson(JSON.stringify({ format: 'suojasim-layout', version: 1, layout: JSON.parse(t) })); if (legacy.ok) return legacy; } catch { /* not JSON */ }
+  return r;
+}
 export function getUser(id: string): Layout | null {
   const t = get('user:' + id);
   if (!t) return null;
-  const r = importJson(t);
+  const r = readLayoutText(t);
   return r.ok ? r.layout : null;
+}
+/** Why a stored shelter cannot be opened, or null when it is fine or absent. The data itself is never touched. */
+export function userLoadError(id: string): string | null {
+  const t = get('user:' + id);
+  if (!t) return 'missing';
+  const r = readLayoutText(t);
+  return r.ok ? null : r.error;
 }
 
 /**
@@ -147,10 +162,12 @@ export interface DraftLoad { layout: Layout | null; recovered: string | null }
 export function loadDraft(): DraftLoad {
   const t = get('draft');
   if (!t) return { layout: null, recovered: null };
-  let r = importJson(t);
-  if (!r.ok) { try { r = importJson(JSON.stringify({ format: 'suojasim-layout', version: 1, layout: JSON.parse(t) })); } catch { /* fall through */ } }
+  const r = readLayoutText(t);
   if (r.ok) return { layout: r.layout, recovered: null };
-  set('draft-unreadable', t); del('draft');
+  // Keep the original until a backup is verified. If the backup cannot be written the original stays in place,
+  // and the text is handed to the caller so it can still be downloaded from memory.
+  const w = set('draft-unreadable', t);
+  if (w.ok && get('draft-unreadable') === t) del('draft');
   return { layout: null, recovered: t };
 }
 export function saveDraft(l: Layout): StoreResult { return set('draft', exportJson(l)); }

@@ -7,7 +7,7 @@ import {
   newLayoutId, rotate90, snapVal, uniqueId,
 } from '../engine/editorOps';
 import { validateLayout } from '../engine/validate';
-import { exportJson, importJson } from '../engine/io';
+import { exportJson, importJson, roundTrips } from '../engine/io';
 import { Scene, controlBox } from '../render/Scene';
 import { ControlSymbol, DecorSymbol } from '../render/symbols';
 import { useCamera } from '../render/useCamera';
@@ -45,7 +45,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const [tab, setTab] = useState<Tab>('props');
   const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string; action?: { label: string; run: () => void } } | null>(() => initial.current?.recovered
-    ? { kind: 'err', text: tt(lang)('Tallennettua luonnosta ei voitu lukea. Alkuperäinen teksti on säilytetty.', 'The stored draft could not be read. The original text has been kept.'), action: { label: tt(lang)('Lataa tiedostona', 'Download'), run: () => downloadText(getUnreadableDraft() ?? '', 'luonnos-palautus.json') } } : null);
+    ? { kind: 'err', text: tt(lang)('Tallennettua luonnosta ei voitu lukea. Alkuperäinen teksti on säilytetty.', 'The stored draft could not be read. The original text has been kept.'), action: { label: tt(lang)('Lataa tiedostona', 'Download'), run: () => downloadText(initial.current?.recovered ?? getUnreadableDraft() ?? '', 'luonnos-palautus.json') } } : null);
   const [dialog, setDialog] = useState<null | 'saveas' | 'new'>(null);
   const [showCat, setShowCat] = useState(false);
   const [saveName, setSaveName] = useState('');
@@ -80,7 +80,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   useEffect(() => { if (firstDraft.current) { firstDraft.current = false; return; } draftDirty.current = true; const h = window.setTimeout(flushDraft, 400); return () => window.clearTimeout(h); }, [draft, flushDraft]);
   useEffect(() => { window.addEventListener('pagehide', flushDraft); return () => { window.removeEventListener('pagehide', flushDraft); flushDraft(); }; }, [flushDraft]);
   // Duplicate seed from the Shelters menu
-  const lastSeed = useRef(seed.n);
+  const lastSeed = useRef(0); // 0, not seed.n: a duplicate requested before the editor first mounted must still apply
   useEffect(() => {
     if (seed.n !== lastSeed.current && seed.layout) {
       lastSeed.current = seed.n; setDraft(editableCopy(seed.layout)); setPast([]); setFuture([]); setSel(null); setMsg({ kind: 'ok', text: t('Kopio luotu. Alkuperäinen pysyy ennallaan.', 'Copy created. The original is untouched.') });
@@ -341,12 +341,14 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
 
   /* ------------------------------------- file ops ------------------------------------- */
   const doExport = () => {
+    const rt = roundTrips(draft);
+    if (!rt.ok) { setMsg({ kind: 'err', text: `${t('Vienti estettiin: tiedosto ei latautuisi takaisin samanlaisena', 'Export blocked: the file would not load back identically')}: ${rt.error}` }); return; }
     downloadText(exportJson(draft), `${(draft.name.fi || 'suoja').replace(/[^\wÅÄÖåäö-]+/g, '-')}.suoja.json`);
     setMsg({ kind: 'ok', text: t('Vietiin JSON-tiedostoon.', 'Exported to a JSON file.') });
   };
   const doImportText = (text: string) => {
     const r = importJson(text);
-    if (!r.ok) { setMsg({ kind: 'err', text: `${t('Tuonti hylättiin, luonnos säilyi ennallaan', 'Import rejected, your draft is unchanged')}: ${r.error}` }); return; }
+    if (!r.ok) { setMsg({ kind: 'err', text: `${t('Tuonti hylättiin, luonnos säilyi ennallaan', 'Import rejected, your draft is unchanged')}: ${lang === 'fi' ? r.error : `${r.error} (Finnish parser detail)`}` }); return; }
     const l = r.layout;
     const bundledIds = new Set(BUNDLED.map((b) => b.id));
     commit({ ...l, id: bundledIds.has(l.id) || l.id === draft.id ? newLayoutId() : l.id });

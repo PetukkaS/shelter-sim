@@ -139,8 +139,8 @@ describe('save versioning against layout definitions', () => {
     expect(s.blob.ch).toBeNull();
     expect(s.blob.free.requestedMode).toBeNull();
     expect(s.blob.refCol).toBeNull();
-    expect(s.blob.order).toEqual(['ilta']);
-    expect(s.blob.idx).toBe(0);
+    expect(s.blob.order).toEqual(['ilta', 'paiva']); // challenges absent from the saved order are appended
+    expect(s.blob.idx).toBe(1);
     expect(s.blob.free.states.LA).toBeUndefined();
   });
   it('v0.5 saves (no version, no fingerprint) load safely: states kept, victory and meter dropped', () => {
@@ -179,5 +179,22 @@ describe('idle frames', () => {
     expect(meterMoving(l, { ...w, meters: { calm: 100 } })).toBe(false);
     expect(meterMoving(l, { ...w, meters: { calm: 50 } })).toBe(true);
     expect(tick(l, w, STEP_MS).simMs).toBe(w.simMs + STEP_MS);
+  });
+});
+
+describe('v0.7.1 storage recovery', () => {
+  it('a v0.5 named shelter (bare layout, no envelope) still opens', () => {
+    const l = blankLayout();
+    store.setItem('shelter-sim:v1:user:' + l.id, JSON.stringify(l));
+    expect(getUser(l.id)?.id).toBe(l.id);
+  });
+  it('an unreadable draft stays in place when the backup cannot be written, and the text is returned', () => {
+    store.setItem('shelter-sim:v1:draft', '{broken');
+    const orig = store.setItem.bind(store);
+    store.setItem = (k: string, v: string) => { if (k.endsWith('draft-unreadable')) throw new Error('quota'); orig(k, v); };
+    const d = loadDraft();
+    store.setItem = orig;
+    expect(d.recovered).toBe('{broken');
+    expect(store.getItem('shelter-sim:v1:draft')).toBe('{broken');
   });
 });

@@ -114,7 +114,7 @@ function refresh(l: Layout, run0: Run): Run {
   let next: Run = latched === run.latched ? run : { ...run, latched };
   if (next.activeMode) {
     const holds = ch && next.activeMode === ch.target ? goalHolds(l, next, ch) : modeMatches(l, next, next.activeMode);
-    if (!holds) next = { ...next, activeMode: null, broken: true };
+    if (!holds) next = { ...next, activeMode: null, broken: true, status: next.status === 'won' ? 'playing' : next.status };
   }
   return next;
 }
