@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { apartment } from '../data/apartment';
-import { school } from '../data/school';
+import { school } from '../data/legacy/school';
 import { BUNDLED } from '../data';
 import { PROOFS } from '../data/proofs';
+import { LEGACY_PROOFS } from '../data/legacy/proofs';
 import { activate, cycleState, deriveStates, matchingModes, meterMoving, play, requestMode, restartRun, setState, shuffleChallenges, solvedAtStart, startRun, tick, transitionOf, powerState, setOutage } from './engine';
 import type { Action } from './types';
 
@@ -72,7 +73,7 @@ describe('engine basics (school: meter and milestone challenge)', () => {
   });
 
   it('manual change breaks the active configuration immediately', () => {
-    let r = play(L, startRun(L, 'yo'), PROOFS.koulu.yo);
+    let r = play(L, startRun(L, 'yo'), LEGACY_PROOFS.koulu.yo);
     expect(r.activeMode).toBe('yo');
     r = setState(L, r, 'LA', 'on');
     expect(r.activeMode).toBeNull();
@@ -185,12 +186,41 @@ describe('bundled layouts', () => {
       });
     });
   }
-  it('control counts match the brief', () => {
-    expect(BUNDLED[0].controls.length).toBeGreaterThanOrEqual(12);
-    expect(BUNDLED[0].controls.length).toBeLessThanOrEqual(16);
-    expect(BUNDLED[1].controls.length).toBeGreaterThanOrEqual(12);
-    expect(BUNDLED[1].controls.length).toBeLessThanOrEqual(16);
-    expect(BUNDLED[2].controls.length).toBeGreaterThanOrEqual(20);
-    expect(BUNDLED[2].rooms.length).toBeGreaterThanOrEqual(7);
+  it('all bundled layouts: four ministry-named columns, lines, technical objectives, no lamp or furniture puzzles', () => {
+    for (const l of BUNDLED) {
+      expect(l.modes.map((m) => m.term)).toEqual(['valmiustila', 'ohituskaytto', 'sulkukaytto', 'suodatuskaytto']);
+      expect((l.lines ?? []).length, l.id).toBeGreaterThanOrEqual(2);
+      expect(l.challenges.length, l.id).toBeGreaterThanOrEqual(3);
+      for (const k of ['lamp', 'desklamp', 'reading', 'cupboard', 'chairs', 'sign', 'selector', 'bin', 'divider', 'boards']) expect(l.controls.some((c) => c.kind === k), `${l.id} ${k}`).toBe(false);
+      expect(l.challenges.some((c) => c.meter), l.id).toBe(false);
+      expect(l.challenges.some((c) => c.blackoutAt !== undefined), l.id).toBe(true);
+    }
+  });
+  it('line counts per example: apartment 2, school 3, rock shelter 5 cabinets', () => {
+    expect(BUNDLED.map((l) => l.lines!.length)).toEqual([2, 3, 5]);
+    for (const l of BUNDLED) for (const ln of l.lines!) expect(l.controls.find((c) => c.id === ln.cabinet)?.kind).toBe('linjakaappi');
+  });
+  it('school and rock shelter share objects between lines', () => {
+    for (const l of [BUNDLED[1], BUNDLED[2]]) {
+      const count = new Map<string, number>();
+      for (const ln of l.lines!) for (const m of ln.members) count.set(m.c, (count.get(m.c) ?? 0) + 1);
+      expect([...count.values()].some((n) => n > 1), l.id).toBe(true);
+    }
+  });
+  it('each bundled challenge needs every route step (a near miss never wins)', () => {
+    for (const l of BUNDLED) for (const c of l.challenges) {
+      const pf = PROOFS[l.id][c.id];
+      const need = pf.filter((a) => a.t === 'set' && startRun(l, c.id).states[a.c] !== a.s);
+      for (const drop of need) expect(play(l, startRun(l, c.id), pf.filter((a) => a !== drop)).status, `${l.id}/${c.id} without ${drop.t === 'set' ? drop.c : ''}`).toBe('playing');
+    }
+  });
+  it('multi-line challenge in every example: its conditions touch at least two lines', () => {
+    for (const l of BUNDLED) {
+      const ch = l.challenges.find((c) => c.id === 'sahkokatko')!;
+      const m = l.modes.find((x) => x.id === ch.target)!;
+      const ids = [...Object.keys(m.requires), 'SK1', 'VG1'];
+      const touched = new Set(l.lines!.filter((ln) => ln.members.some((mm) => ids.includes(mm.c))).map((ln) => ln.id));
+      expect(touched.size, l.id).toBeGreaterThanOrEqual(2);
+    }
   });
 });

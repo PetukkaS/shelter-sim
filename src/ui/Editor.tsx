@@ -15,7 +15,7 @@ import { BUNDLED } from '../data';
 import { getUnreadableDraft, getUser, listUser, loadDraft, putUser, saveDraft } from '../storage';
 import { LIMITS, clampText, textOk } from '../engine/limits';
 import { AMBER, INK, TEAL } from '../render/palette';
-import { ChallengesPanel, CheckPanel, GroupsPanel, ModesPanel, PropsPanel, tt } from './EditorPanels';
+import { ChallengesPanel, CheckPanel, GroupsPanel, LinesPanel, ModesPanel, PropsPanel, tt } from './EditorPanels';
 import type { Sel, Tab } from './EditorPanels';
 
 type Tool = 'select' | 'room' | 'wall' | 'opening' | 'place';
@@ -472,7 +472,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
         </div>
         <aside className="epanel" data-ui="1" data-scroll="1">
           <div className="ptabs" role="tablist">
-            {([['props', 'Kohde', 'Object'], ['groups', 'Ryhmät', 'Groups'], ['modes', 'Tilat', 'Modes'], ['challenges', 'Haasteet', 'Challenges'], ['check', 'Tarkistus', 'Check']] as const).map(([k, fi, en]) => (
+            {([['props', 'Kohde', 'Object'], ['groups', 'Ryhmät', 'Groups'], ['lines', 'Linjat', 'Lines'], ['modes', 'Tilat', 'Modes'], ['challenges', 'Haasteet', 'Challenges'], ['check', 'Tarkistus', 'Check']] as const).map(([k, fi, en]) => (
               <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t(fi, en)}{k === 'check' && issues.length > 0 && <b className={errors ? 'badge err' : 'badge'}>{issues.length}</b>}</button>
             ))}
           </div>
@@ -482,6 +482,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
             </label>
             {tab === 'props' && <PropsPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
             {tab === 'groups' && <GroupsPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
+            {tab === 'lines' && <LinesPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
             {tab === 'modes' && <ModesPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
             {tab === 'challenges' && <ChallengesPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
             {tab === 'check' && <CheckPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} goMode={setTab} />}

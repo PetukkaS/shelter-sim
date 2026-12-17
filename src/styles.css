@@ -90,7 +90,7 @@ svg g.ctl:focus-visible > rect:first-of-type { stroke: var(--amber); }
 .hint { font-size: 13px; margin-top: 4px; opacity: .85; }
 
 /* line card */
-.card { width: clamp(300px, 24vw, 360px); flex: none; background: var(--paper2); border-left: 1.5px solid var(--ink); display: flex; flex-direction: column; min-height: 0; position: relative; z-index: 4; box-shadow: -3px 0 10px rgba(48,47,43,.12); }
+.card { width: clamp(330px, 29vw, 470px); flex: none; background: var(--paper2); border-left: 1.5px solid var(--ink); display: flex; flex-direction: column; min-height: 0; position: relative; z-index: 4; box-shadow: -3px 0 10px rgba(48,47,43,.12); }
 .card::before { content: ""; position: absolute; inset: 5px; border: .8px solid var(--line); pointer-events: none; }
 .card-head { display: flex; align-items: baseline; gap: 8px; padding: 10px 14px 6px; }
 .card-head h2 { margin: 0; font-size: 15px; letter-spacing: .18em; text-transform: uppercase; font-weight: 700; }

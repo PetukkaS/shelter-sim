@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { school as apartment } from '../data/school';
-import { PROOFS } from '../data/proofs';
+import { school as apartment } from '../data/legacy/school';
+import { LEGACY_PROOFS } from '../data/legacy/proofs';
 import { play, startRun, meterMoving, tick, STEP_MS } from './engine';
 import { challengeFingerprint, layoutFingerprint } from './fingerprint';
 import { exportJson, importJson, roundTrips } from './io';
@@ -20,7 +20,7 @@ beforeEach(() => { store = new MemStore(); (globalThis as unknown as { localStor
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const L = (): Layout => clone(apartment);
-const won = (l: Layout) => play(l, startRun(l, 'yo'), PROOFS[l.id].yo);
+const won = (l: Layout) => play(l, startRun(l, 'yo'), LEGACY_PROOFS[l.id].yo);
 
 describe('names and shared limits', () => {
   const named = (n: number): Layout => ({ ...editableCopy(L()), name: { fi: 'x'.repeat(n), en: 'x'.repeat(n) } });
