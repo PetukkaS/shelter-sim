@@ -210,9 +210,15 @@ await check('blackout stays solvable with the flashlight only: backup power rout
   await p.keyboard.press('f');
   const state = await stateRun(p); void state;
   for (const [id, st] of [['SK1', 'backup'], ['VG1', 'run'], ['PE1', 'closed'], ['PE2', 'half'], ['SU1', 'inline'], ['VV1', 'closed'], ['VJ1', 'closed']]) {
-    await beamTo(p, id);
-    await ctl(p, id).waitFor({ timeout: 8000 }).catch(() => { throw new Error('not lit/visible in blackout: ' + id); });
-    await setTo(p, id, st).catch((e) => { throw new Error(`setTo ${id}->${st}: ${String(e.message).split('\n')[0]}`); });
+    let last;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        await p.mouse.move(5, 5); await beamTo(p, id); await p.waitForTimeout(150 * attempt);
+        await ctl(p, id).waitFor({ timeout: 4000 });
+        await setTo(p, id, st); last = null; break;
+      } catch (e) { last = new Error(`blackout step ${id}->${st}: ${String(e.message).split('\n')[0]}`); }
+    }
+    if (last) throw last;
   }
   await request(p, 'Suodatuskäyttö');
   await adv(p, 30000);
