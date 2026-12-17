@@ -1,5 +1,24 @@
 # Migration notes
 
+## v0.7 to v1.0 (schema 3)
+
+Schema 3 is additive. Files with `schema` 1, 2 or 3 and envelope `version` 1 to 3 import; the app always writes schema 3, version 3. Format id `suojasim-layout`, the repository name, URL and save keys (`shelter-sim:v1:`) are unchanged.
+
+| Addition | Detail |
+| --- | --- |
+| control kinds | `pdoor` (Paineovi), `gdoor` (Kaasutiivis ovi), `pesc` (escape hatch), `wvalve`, `svalve`, `linjakaappi` (inert cabinet, single state, opens its card) |
+| `lines` | optional list of `{id, name, cabinet, members:[{c, tag}], pos?}`. Schematic edges follow member order; matrix cells are derived from the modes' `requires`. Tags are unique per line and an object has the same tag on every line it belongs to |
+| `lights` | optional `{id, x, y, r, backup?}` emergency lights |
+| `power` | optional `{generator}`: the control whose state `run` gives partial backup power |
+| challenge `blackoutAt` | optional seconds after start at which the mains fail once |
+| run `outage` | optional flag, restored on load |
+
+Layouts without `lines` keep working: the legacy whole-shelter line card is shown. Old layouts are never rewritten on load.
+
+Bundled shelters: `kerrostalo`, `koulu` and `halli` keep their IDs but were rebuilt around lines, the four ministry mode names, door types and blackout. Saves made against the old versions have different object IDs or rules, so the fingerprint check drops them and the shelter starts fresh. The pre-1.0 school and hall survive as test fixtures only (`src/data/legacy/`).
+
+The mode name "Yö" and the lamp and furniture puzzles are gone from the bundled content. Custom layouts that use them still play.
+
 ## Layout files (`suojasim-layout`)
 
 The format id stays `suojasim-layout` so existing files keep importing. Downloads are named `*.suoja.json`.

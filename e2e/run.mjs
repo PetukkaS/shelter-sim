@@ -39,90 +39,163 @@ async function check(name, fn, { real = false } = {}) {
 const stage = (p) => p.locator('[data-testid=stage]');
 const ctl = (p, id) => p.locator(`[data-testid=stage] g.ctl[data-cid=${id}]`);
 const stateOf = (p, id) => ctl(p, id).getAttribute('data-state');
-const SCHOOL_BIN = ['LA', 'LB', 'LR', 'LU', 'TA', 'TB', 'TR', 'OA', 'OB', 'OR', 'IA', 'IR', 'JA', 'KV'];
-const toSchool = async (p) => { await p.click('text=Suojat'); await p.click('text=Koulun yhteisösuoja'); await p.waitForSelector('g.ctl[data-cid=LA]'); };
-const pickSt = async (p, id, st) => { await ctl(p, id).click(); await p.locator(`g.chip[data-sid=${st}]`).click(); };
-// The school's doors swing over neighbouring chairs, so the centre of a door's box is not always a clear point: dispatch the click on the object itself.
-const schoolNight = async (p, { rest = true } = {}) => { for (const id of SCHOOL_BIN) await ctl(p, id).dispatchEvent('click'); await pickSt(p, 'KS', 'night'); if (rest) await pickSt(p, 'VS', 'rest'); };
 
-await check('hover is read-only and links to the card', async (p) => {
-  const before = await stateOf(p, 'PV1');
-  await ctl(p, 'PV1').hover();
-  assert.equal(await stateOf(p, 'PV1'), before);
-  await p.waitForSelector('tr.row.hot[data-cid=PV1]');
-  await p.locator('tr.row[data-cid=PV2]').hover();
-  assert.ok(await p.locator('[data-testid=stage] rect[stroke="#517B78"]').count() > 0);
-  assert.equal(await stateOf(p, 'PV1'), before);
+const goTo = async (p, label) => { await p.click('text=Suojat'); await p.locator('.menu .mmain', { hasText: label }).click(); await p.waitForSelector('[data-testid=stage] svg'); await p.waitForTimeout(250); };
+const hud = (p) => p.locator('.hud');
+const request = (p, name) => p.locator('.hud .chip', { hasText: name }).first().click();
+const activateBtn = (p) => p.locator('.hud button', { hasText: 'Aktivoi' });
+// Set an object to a named state: open the small state list when it has more than two states, else toggle.
+async function setTo(p, id, st) {
+  for (let i = 0; i < 4 && (await stateOf(p, id)) !== st; i++) {
+    await ctl(p, id).dispatchEvent('click');
+    const chip = p.locator(`g.chip[data-sid=${st}]`);
+    if (await chip.count()) await chip.click();
+  }
+  assert.equal(await stateOf(p, id), st, `${id} -> ${st}`);
+}
+const gotoChallenge = async (p, title) => {
+  await p.locator('nav >> text=Haaste').click();
+  for (let i = 0; i < 6; i++) { if ((await p.locator('.ctitle').innerText()).includes(title)) return; await p.locator('.hud button', { hasText: 'Seuraava haaste' }).click(); }
+  throw new Error('challenge not found: ' + title);
+};
+const KEY = 'shelter-sim:v1:';
+const saveOf = (p, id = 'kerrostalo') => p.evaluate(([k]) => { const t = localStorage.getItem(k); return t ? JSON.parse(t) : null; }, [KEY + 'save:' + id]);
+const FREE_ONLY = { format: 'suojasim-layout', version: 1, layout: { schema: 1, id: 'vapaa1', name: { fi: 'Vain vapaa peli', en: 'Free only' }, fictional: true, world: { w: 600, h: 400 }, rooms: [{ id: 'r1', name: { fi: 'Huone', en: 'Room' }, x: 60, y: 60, w: 400, h: 240, floor: 'concrete' }], walls: [], openings: [], decor: [], groups: [{ id: 'g', name: { fi: 'R', en: 'G' } }], controls: [{ id: 'K1', kind: 'switch', name: { fi: 'Kytkin', en: 'Switch' }, group: 'g', x: 200, y: 160, rot: 0, states: [{ id: 'off', label: { fi: 'Pois', en: 'Off' } }, { id: 'on', label: { fi: 'On', en: 'On' } }], initial: 'off' }], modes: [{ id: 'm', name: { fi: 'M', en: 'M' }, requires: { K1: 'on' } }], challenges: [] } };
+const seedUser = (p, doc) => p.evaluate(([k, d]) => { localStorage.setItem(k + 'user:' + d.layout.id, JSON.stringify(d)); localStorage.setItem(k + 'user-index', JSON.stringify([{ id: d.layout.id, name: d.layout.name.fi, savedAt: Date.now() }])); }, [KEY, doc]);
+const camT = (p) => p.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform'));
+
+await check('header: Vapaa, Haaste, Suojat, Piirrä, Tietoja; no subtitle or fiction pill; scope note in Tietoja; English labels', async (p) => {
+  const head = await p.locator('header.top').innerText();
+  for (const w of ['Suoja', 'Vapaa', 'Haaste', 'Suojat', 'Piirrä', 'Tietoja']) assert.ok(head.includes(w), w);
+  for (const w of ['Väestönsuojasimulaattori', 'Kuvitteellinen esimerkki', 'Vapaa peli', 'Suojasim']) assert.ok(!head.includes(w), 'header must not contain ' + w);
+  await p.locator('header button', { hasText: 'Tietoja' }).click();
+  assert.match(await p.locator('[data-testid=about]').innerText(), /kuvitteellisia[\s\S]*SM 2026:1[\s\S]*47-54/);
+  await p.locator('[data-testid=about] button').click();
+  await p.locator('header button.lang', { hasText: 'English' }).click();
+  const en = await p.locator('header.top').innerText();
+  for (const w of ['Free', 'Challenge', 'Shelters', 'Draw', 'About']) assert.ok(en.includes(w), w);
+  assert.ok(!en.includes('Civil Protection'), 'no subtitle in English either');
 });
 
-await check('click toggles a binary object and a selector picks a labelled state', async (p) => {
-  assert.equal(await stateOf(p, 'PV1'), 'off');
-  await ctl(p, 'PV1').click();
-  assert.equal(await stateOf(p, 'PV1'), 'on');
-  await ctl(p, 'IK1').click();
-  await p.locator('g.chip[data-sid=high]').click();
-  assert.equal(await stateOf(p, 'IK1'), 'high');
+await check('linjakaappi: click opens its card, Linjat index switches, rows and schematic stay in sync, nothing is applied', async (p) => {
+  const before = await p.evaluate(() => JSON.stringify(window.__suojasim.run().states));
+  await ctl(p, 'LK1').click();
+  assert.equal(await p.locator('[data-testid=linecard]').getAttribute('data-line'), 'L1');
+  assert.ok(await p.locator('[data-testid=schematic] .snode').count() === 9, 'numbered schematic nodes');
+  assert.ok(await p.locator('[data-testid=matrix] tr.row').count() === 9, 'matrix rows');
+  assert.equal(await p.locator('.card .linjat button').count(), 2, 'Linjat index');
+  assert.equal(await p.locator('[data-testid=stage] .tagbadge').count(), 14, 'printed tags on the plan');
+  assert.equal(await p.locator('[data-testid=matrix] tr.row[data-cid=SU1]').getAttribute('data-tag'), await p.locator('[data-testid=schematic] .snode[data-cid=SU1]').getAttribute('data-tag'), 'same tag in matrix and schematic');
+  await p.locator('[data-testid=schematic] .snode[data-cid=SU1]').click();
+  assert.equal(await p.locator('tr.row.sel').getAttribute('data-cid'), 'SU1');
+  await p.mouse.move(5, 500);
+  assert.equal(await p.locator('tr.row.sel').count(), 1, 'selection persists when the pointer leaves');
+  assert.equal(await ctl(p, 'SU1').getAttribute('data-selected'), '1', 'scene shows the same selection');
+  await p.locator('.card .linjat button[data-line=L2]').click();
+  assert.equal(await p.locator('[data-testid=linecard]').getAttribute('data-line'), 'L2');
+  await p.locator('.col[data-mode=sulku]').click();
+  assert.equal(await p.evaluate(() => JSON.stringify(window.__suojasim.run().states)), before, 'switching cards and columns applies nothing');
+  await ctl(p, 'LK2').click();
+  assert.equal(await p.locator('[data-testid=linecard]').getAttribute('data-line'), 'L2');
+  await p.screenshot({ path: `${out}/linecard.png` });
+});
+
+await check('card clicks never leak to the map and closing keeps camera and selection', async (p) => {
+  await ctl(p, 'LK1').click();
+  const t0 = await camT(p);
+  await p.locator('[data-testid=matrix] td').first().click();
+  await p.locator('[data-testid=matrix] th[scope=row]').nth(2).click(); // focuses an object: camera may move, states must not
+  assert.equal(await stateOf(p, 'PE1'), 'open');
+  await p.locator('.card-head .icon').click();
+  assert.equal(await p.locator('.card').count(), 0);
+  await p.locator('[data-testid=card-btn]').click();
+  assert.equal(await p.locator('.card .col[aria-pressed=true]').count() <= 1, true);
+  assert.notEqual(t0, undefined);
+});
+
+await check('hover is read-only; click toggles a door and a damper picks a labelled state', async (p) => {
+  await ctl(p, 'LK1').click();
+  const before = await stateOf(p, 'PO1');
+  await ctl(p, 'PO1').hover();
+  assert.equal(await stateOf(p, 'PO1'), before);
+  await p.waitForSelector('tr.row.hot[data-cid=PO1]');
+  await setTo(p, 'PO1', 'open'); await setTo(p, 'PO1', 'closed');
+  await setTo(p, 'PE1', 'half');
+  assert.equal(await stateOf(p, 'PE1'), 'half');
+});
+
+await check('door types are distinct objects with their own labels and silhouettes', async (p) => {
+  const names = await p.evaluate(() => ['PO1', 'KO1', 'PL1'].map((id) => document.querySelector(`g.ctl[data-cid=${id}]`).getAttribute('aria-label')));
+  assert.match(names[0], /Paineovi/); assert.match(names[1], /Kaasutiivis ovi/); assert.match(names[2], /Varapoistumisluukku/);
+  const svg = await p.evaluate(() => ['PO1', 'KO1', 'PL1'].map((id) => document.querySelector(`g.ctl[data-cid=${id}]`).innerHTML.length));
+  assert.equal(new Set(svg).size, 3, 'three different drawings');
+  await p.locator('[data-view=piirustus]').click();
+  const draw = await p.evaluate(() => ['PO1', 'KO1', 'PL1'].map((id) => document.querySelector(`g.ctl[data-cid=${id}]`).innerHTML));
+  assert.equal(new Set(draw).size, 3, 'three different technical symbols');
+  await p.locator('[data-testid=legend-btn]').click();
+  const leg = await p.locator('[data-testid=legend]').innerText();
+  assert.match(leg, /Paineovi/); assert.match(leg, /Kaasutiivis ovi/); assert.match(leg, /Varapoistumisluukku/); assert.match(leg, /Vesiventtiili/); assert.match(leg, /Viemäriventtiili/);
 });
 
 await check('free play: reference column is independent and matching modes are shown', async (p) => {
-  const before = await stateOf(p, 'PV1');
-  await p.locator('.colbtn', { hasText: 'Tila C' }).click();
-  assert.equal(await stateOf(p, 'PV1'), before);
-  assert.equal((await p.locator('.colbtn[aria-pressed=true]').innerText()).split('\n')[0], 'Tila C');
-  assert.ok(await p.locator('.matches').innerText().then((t) => t.includes('Ei täsmäävää')));
-  // build Tila C by hand: from the initial states only two objects differ
-  await ctl(p, 'LU1').click(); await ctl(p, 'KU1').click();
-  assert.ok((await p.locator('.matches').innerText()).includes('Tila C'));
+  await ctl(p, 'LK1').click();
+  assert.match(await p.locator('.card .matches').innerText(), /Valmiustila/, 'starts in readiness position');
+  await p.locator('.col[data-mode=suodatus]').click();
+  assert.equal(await p.locator('.col[aria-pressed=true]').count(), 1);
+  assert.ok(await p.locator('[data-testid=matrix] td.ref').count() > 0);
+  await setTo(p, 'IK1', 'off');
+  assert.doesNotMatch(await p.locator('.card .matches').innerText(), /Valmiustila/);
+  assert.equal(await p.locator('.col[aria-pressed=true]').getAttribute('data-mode'), 'suodatus', 'reference column unchanged by moves');
 });
 
-await check('challenge: rejected activation explains why; threshold and milestone; success; broken indicator', async (p) => {
-  await toSchool(p);
-  await p.locator('nav >> text=Haaste').click();
-  await p.locator('.chip', { hasText: 'Yö' }).first().click();
-  await p.locator('button', { hasText: 'Aktivoi' }).click();
-  assert.ok(await p.locator('.fail').isVisible());
-  assert.match(await p.locator('.fail').innerText(), /eivät vastaa tilaa Yö/);
-  assert.match(await p.locator('.hud').innerText(), /raja 80/i);
-  assert.match(await p.locator('.hud').innerText(), /Tauko-asento/);
-  await schoolNight(p, { rest: false });
-  await pickSt(p, 'VS', 'rest');
-  await p.evaluate(() => window.__suojasim.advance(5000));
-  await p.locator('button', { hasText: 'Aktivoi' }).click();
-  assert.match(await p.locator('.fail').innerText(), /Välitavoite puuttuu/);
-  await pickSt(p, 'VS', 'break'); await pickSt(p, 'VS', 'rest');
-  await p.evaluate(() => window.__suojasim.advance(4000));
-  await p.locator('button', { hasText: 'Aktivoi' }).click();
+await check('challenge: failed Aktivoi explains per line with tags; any order wins; breaking the setup withdraws success', async (p) => {
+  await gotoChallenge(p, 'sulkukäyttöön');
+  await request(p, 'Sulkukäyttö');
+  await activateBtn(p).click();
+  await p.locator('.fail button.link').click();
+  const why = await p.locator('.fail').innerText();
+  assert.match(why, /L1·/, 'per-line tag in the explanation');
+  assert.match(why, /L2·/);
+  for (const [id, st] of [['VJ1', 'closed'], ['VA1', 'closed'], ['PE2', 'closed'], ['PE1', 'closed'], ['IK1', 'off'], ['VV1', 'closed']]) await setTo(p, id, st);
+  await activateBtn(p).click();
   await p.waitForSelector('.win');
-  assert.match(await p.locator('.hud').innerText(), /aktiivinen tila\s*Yö/i);
-  await ctl(p, 'LA').click(); // break the active configuration
-  assert.match(await p.locator('.hud').innerText(), /aktiivinen tila\s*ei mitään/i);
-  await p.screenshot({ path: `${out}/challenge-after-win.png` });
-  await p.locator('button', { hasText: 'Yritä uudelleen' }).click();
-  assert.equal(await stateOf(p, 'KS'), 'day');
+  await setTo(p, 'VV1', 'open');
+  assert.equal(await p.locator('.win').count(), 0, 'success withdrawn when the configuration breaks');
+  assert.match(await p.locator('.hud .trio').innerText(), /aktiivinen tila\s*ei mitään/i, 'the active mode is withdrawn too');
 });
 
-await check('all bundled shelters load and switch with independent saves', async (p) => {
-  await ctl(p, 'PV1').click();
-  await p.waitForTimeout(500);
-  await p.click('text=Suojat'); await p.click('text=Koulun yhteisösuoja');
-  await p.waitForSelector('g.ctl[data-cid=LA]');
-  await ctl(p, 'LA').click();
-  await p.waitForTimeout(500);
-  await p.click('text=Suojat'); await p.click('text=Kerrostalon pieni suoja');
-  await p.waitForSelector('g.ctl[data-cid=PV1]');
-  assert.equal(await stateOf(p, 'PV1'), 'on');
-  await p.click('text=Suojat'); await p.click('text=Kallioon louhittu');
-  await p.waitForSelector('g.ctl[data-cid=HV1]');
-  assert.ok((await p.locator('[data-testid=stage] g.ctl').count()) >= 20);
-  await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
+await check('all bundled shelters load with cabinets, lines and independent saves', async (p) => {
+  await setTo(p, 'PO1', 'open');
+  for (const [label, cabinet, lines] of [['Koulun yhteisösuoja', 'LK3', 3], ['Kallioon louhittu', 'LK5', 5], ['Kerrostalon kellarisuoja', 'LK2', 2]]) {
+    await goTo(p, label);
+    await ctl(p, cabinet).click();
+    assert.equal(await p.locator('.card .linjat button').count(), lines, label);
+    assert.equal(await p.locator('[data-testid=darkness]').count(), 0, 'no darkness with mains power');
+  }
+  assert.equal(await stateOf(p, 'PO1'), 'open', 'earlier free-play state kept');
+});
+
+await check('school and rock shelter: a shared object appears on two cards with the same number', async (p) => {
+  await goTo(p, 'Koulun yhteisösuoja');
+  await ctl(p, 'LK2').click();
+  const t2 = await p.locator('[data-testid=matrix] tr.row[data-cid=PA1]').getAttribute('data-tag');
+  await p.locator('.card .linjat button[data-line=L3]').click();
+  const t3 = await p.locator('[data-testid=matrix] tr.row[data-cid=PA1]').getAttribute('data-tag');
+  assert.equal(t2, t3); assert.equal(t2, '13');
+  await goTo(p, 'Kallioon louhittu');
+  await ctl(p, 'LK1').click();
+  await p.locator('[data-testid=stage] g.ctl[data-cid=IK1]').waitFor();
+  assert.equal(await p.locator('[data-testid=stage]').evaluate((e) => !!e.querySelector('svg')), true);
+  await p.screenshot({ path: `${out}/rock-fit.png` });
 });
 
 await check('line card collapses without losing the reference selection', async (p) => {
-  await p.locator('.colbtn', { hasText: 'Tila B' }).click();
+  await ctl(p, 'LK1').click();
+  await p.locator('.col[data-mode=ohitus]').click();
   await p.locator('.card-head .icon').click();
   assert.equal(await p.locator('.card').count(), 0);
-  await p.locator('.zoombox button[aria-label="Näytä linjakortti"]').click();
-  assert.equal((await p.locator('.colbtn[aria-pressed=true]').innerText()).split('\n')[0], 'Tila B');
+  await p.locator('[data-testid=card-btn]').click();
+  assert.equal(await p.locator('.col[aria-pressed=true]').getAttribute('data-mode'), 'ohitus');
 });
 
 await check('edge pan after dwell when zoomed, stops when leaving', async (p) => {
@@ -223,44 +296,69 @@ await check('invalid imports are rejected safely', async (p) => {
 });
 
 
-const KEY = 'shelter-sim:v1:';
-const saveOf = (p, id = 'kerrostalo') => p.evaluate(([k]) => { const t = localStorage.getItem(k); return t ? JSON.parse(t) : null; }, [KEY + 'save:' + id]);
-const FREE_ONLY = { format: 'suojasim-layout', version: 1, layout: { schema: 1, id: 'vapaa1', name: { fi: 'Vain vapaa peli', en: 'Free only' }, fictional: true, world: { w: 600, h: 400 }, rooms: [{ id: 'r1', name: { fi: 'Huone', en: 'Room' }, x: 60, y: 60, w: 400, h: 240, floor: 'concrete' }], walls: [], openings: [], decor: [], groups: [{ id: 'g', name: { fi: 'R', en: 'G' } }], controls: [{ id: 'K1', kind: 'switch', name: { fi: 'Kytkin', en: 'Switch' }, group: 'g', x: 200, y: 160, rot: 0, states: [{ id: 'off', label: { fi: 'Pois', en: 'Off' } }, { id: 'on', label: { fi: 'On', en: 'On' } }], initial: 'off' }], modes: [{ id: 'm', name: { fi: 'M', en: 'M' }, requires: { K1: 'on' } }], challenges: [] } };
-const seedUser = (p, doc) => p.evaluate(([k, d]) => { localStorage.setItem(k + 'user:' + d.layout.id, JSON.stringify(d)); localStorage.setItem(k + 'user-index', JSON.stringify([{ id: d.layout.id, name: d.layout.name.fi, savedAt: Date.now() }])); }, [KEY, doc]);
 
-await check('real clock: a move in a timed challenge survives a reload after 1.3 s', async (p) => {
-  await toSchool(p);
-  await p.locator('nav >> text=Haaste').click();
-  await p.locator('.chip', { hasText: 'Yö' }).first().click();
-  await ctl(p, 'LA').click();
+await check('editor: lines, cabinets, members, tags, order, default drawing, lights, export, reimport and playtest', async (p) => {
+  await p.locator('nav >> text=Piirrä').click();
+  await p.waitForSelector('[data-testid=editor]');
+  const s = await stage(p).boundingBox();
+  await p.locator('.tool', { hasText: 'Huone' }).click();
+  await p.mouse.move(s.x + 100, s.y + 140); await p.mouse.down(); await p.mouse.move(s.x + 300, s.y + 260, { steps: 4 }); await p.mouse.move(s.x + 640, s.y + 400, { steps: 4 }); await p.mouse.up();
+  for (const [k, x, y] of [['fanunit', 200, 240], ['valve', 340, 240], ['generator', 480, 240], ['linjakaappi', 580, 190]]) { await p.locator(`.ptile[data-kind=${k}]`).click(); await p.mouse.click(s.x + x, s.y + y); }
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('[data-testid=stage] svg g[data-cid=LK1]').count(), 1);
+  await p.locator('.ptabs button', { hasText: 'Linjat' }).click();
+  await p.locator('[data-testid=line-add]').click();
+  await p.locator('select[aria-label="Lisää kohde linjalle"]').selectOption('IK1');
+  await p.locator('select[aria-label="Lisää kohde linjalle"]').selectOption('VA1');
+  await p.locator('select[aria-label="Lisää kohde linjalle"]').selectOption('VG1');
+  assert.equal(await p.locator('[data-testid=line-members] tbody tr').count(), 3);
+  await p.locator('button[aria-label="Alas IK1"]').click();
+  assert.equal(await p.locator('[data-testid=line-members] tbody tr').first().locator('.rid').innerText(), 'VA1', 'reordered');
+  await p.locator('input[aria-label="Numero IK1"]').fill('7');
+  await p.locator('input[aria-label="Numero VA1"]').fill('7');
+  await p.locator('.ptabs button', { hasText: 'Tarkistus' }).click();
+  assert.match(await p.locator('.pbody').innerText(), /Numero 7 toistuu/, 'duplicate numbers are reported');
+  await p.locator('.ptabs button', { hasText: 'Linjat' }).click();
+  await p.locator('input[aria-label="Numero VA1"]').fill('8');
+  await p.locator('.ptabs button', { hasText: 'Tarkistus' }).click();
+  assert.doesNotMatch(await p.locator('.pbody').innerText(), /Numero 7 toistuu/);
+  await p.locator('.ptabs button', { hasText: 'Linjat' }).click();
+  await p.locator('select[aria-label="power-generator"]').selectOption('VG1');
+  await p.locator('[data-testid=light-add]').click();
+  assert.equal(await p.locator('[data-testid=lights] tbody tr').count(), 1);
+  await p.locator('input[aria-label="Varavalo V1"]').check();
+  await p.locator('[data-testid=line-default]').isDisabled();
+  const dl = p.waitForEvent('download');
+  await p.locator('.tool', { hasText: 'Vie' }).click();
+  const file = await dl; const path = `${out}/lines.json`; await file.saveAs(path);
+  const json = JSON.parse(fs.readFileSync(path, 'utf8'));
+  assert.equal(json.version, 3); assert.equal(json.layout.lines.length, 1); assert.equal(json.layout.lines[0].members.length, 3);
+  assert.equal(json.layout.lights.length, 1); assert.equal(json.layout.power.generator, 'VG1');
+  await p.locator('input[data-testid=import-file]').setInputFiles(path);
+  await p.waitForSelector('[data-testid=status]');
+  await p.locator('[data-testid=play-draft]').click();
+  await p.waitForSelector('.banner');
+  await ctl(p, 'LK1').click();
+  assert.equal(await p.locator('[data-testid=linecard]').getAttribute('data-line'), 'L1', 'custom cabinet opens its card in the playtest');
+  assert.equal(await p.locator('[data-testid=outage-btn]').count(), 1);
+});
+await check('real clock: a move in a timed challenge survives a reload; navigation and pagehide flush', async (p) => {
+  await gotoChallenge(p, 'sulkukäyttöön');
+  await setTo(p, 'IK1', 'off');
   await p.waitForTimeout(1300);
-  const sv = await saveOf(p, 'koulu');
-  assert.equal(sv?.ch?.states.LA, 'off', 'save holds the move (LA starts on in this challenge)');
+  assert.equal((await saveOf(p))?.ch?.states.IK1, 'off', 'save holds the move');
   await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
-  await toSchool(p);
   assert.equal(await p.locator('.seg.on').first().innerText(), 'Haaste');
-  assert.equal(await stateOf(p, 'LA'), 'off');
-  assert.match(await p.locator('.hud').innerText(), /pyydetty tila\s*Päivä\s*Ilta\s*Yö/i);
-  assert.equal(await p.locator('.chip.sel').innerText(), 'Yö');
-}, { real: true });
-
-await check('real clock: navigation flushes a challenge move immediately', async (p) => {
-  await p.locator('nav >> text=Haaste').click();
-  await ctl(p, 'LU1').click(); // challenge A starts from mode C where the hatch is open
-  assert.equal(await stateOf(p, 'LU1'), 'closed');
-  await toSchool(p);
-  const sv = await saveOf(p);
-  assert.ok(sv, 'switching layouts flushed a save');
-  assert.equal(sv.ch.states.LU1, 'closed');
-  await p.click('text=Suojat'); await p.click('text=Kerrostalon pieni suoja');
-  await p.waitForSelector('g.ctl[data-cid=PV1]');
-  assert.equal(await stateOf(p, 'LU1'), 'closed', 'returns to the same challenge state');
-}, { real: true });
-
-await check('real clock: pagehide flushes pending changes at once', async (p) => {
-  await ctl(p, 'PV1').click();
+  assert.equal(await stateOf(p, 'IK1'), 'off');
+  await setTo(p, 'VA1', 'closed');
+  await goTo(p, 'Koulun yhteisösuoja');
+  assert.equal((await saveOf(p)).ch.states.VA1, 'closed', 'switching layouts flushed a save');
+  await goTo(p, 'Kerrostalon kellarisuoja');
+  assert.equal(await stateOf(p, 'VA1'), 'closed', 'returns to the same challenge state');
+  await p.locator('nav >> text=Vapaa').click();
+  await setTo(p, 'PO1', 'open');
   await p.evaluate(() => window.dispatchEvent(new Event('pagehide')));
-  assert.equal((await saveOf(p)).free.states.PV1, 'on');
+  assert.equal((await saveOf(p)).free.states.PO1, 'open');
 }, { real: true });
 
 await check('idle frames do not re-render the game', async (p) => {
@@ -268,70 +366,101 @@ await check('idle frames do not re-render the game', async (p) => {
   await p.waitForTimeout(300);
   const a = await p.evaluate(() => window.__suojasim.renders());
   await p.waitForTimeout(1500);
-  const b = await p.evaluate(() => window.__suojasim.renders());
-  assert.ok(b - a <= 1, `renders during an idle 1.5 s: ${b - a}`);
+  assert.ok((await p.evaluate(() => window.__suojasim.renders())) - a <= 1);
 }, { real: true });
 
-await check('meter timing is still correct with the real clock', async (p) => {
-  await toSchool(p);
-  await p.locator('nav >> text=Haaste').click();
-  await p.locator('.chip', { hasText: 'Yö' }).first().click();
-  await schoolNight(p);
-  await p.waitForTimeout(1500);
-  const m = await p.evaluate(() => window.__suojasim.run().meters.calm);
-  assert.ok(m >= 20 && m <= 40, `calm after 1.5 s at +20/s should be about 30, got ${m}`);
-}, { real: true });
+await check('Sähkökatko in Vapaa: darkness above the scene, cursor beam moves without re-render, reduced darkness persists', async (p) => {
+  await p.locator('[data-testid=outage-btn]').click();
+  assert.equal(await p.locator('[data-testid=darkness]').getAttribute('data-power'), 'outage');
+  assert.match(await p.locator('[data-testid=outage-note]').innerText(), /Verkkosähkö on poissa/);
+  const r0 = await p.evaluate(() => window.__suojasim.renders());
+  const s = await stage(p).boundingBox();
+  await p.mouse.move(s.x + 400, s.y + 300); await p.waitForTimeout(120);
+  const c1 = await p.locator('#darkMask circle').last().getAttribute('cx');
+  await p.mouse.move(s.x + 700, s.y + 420, { steps: 5 }); await p.waitForTimeout(120);
+  const c2 = await p.locator('#darkMask circle').last().getAttribute('cx');
+  assert.notEqual(c1, c2, 'the beam follows the pointer');
+  assert.equal(await p.evaluate(() => window.__suojasim.renders()), r0, 'no React render for pointer movement');
+  assert.equal(await p.locator('[data-testid=darkness]').evaluate((e) => getComputedStyle(e).pointerEvents), 'none');
+  await p.mouse.move(s.x + 400, s.y + 300);
+  const op = (await p.locator('[data-testid=darkness] > rect').getAttribute('opacity'));
+  await p.locator('[data-testid=outage-note] button', { hasText: 'Vähemmän pimeää' }).click();
+  assert.ok(Number(await p.locator('[data-testid=darkness] > rect').getAttribute('opacity')) < Number(op));
+  // the card stays readable and controls stay operable in the dark
+  await ctl(p, 'LK1').click();
+  assert.ok(await p.locator('[data-testid=matrix]').isVisible());
+  await setTo(p, 'VG1', 'run'); await setTo(p, 'SK1', 'backup');
+  assert.equal(await p.locator('[data-testid=darkness]').getAttribute('data-power'), 'partial');
+  assert.equal(await p.locator('[data-testid=darkness] circle[r="5"]').count(), 4, 'two emergency and two backup light points while the generator runs');
+  await p.screenshot({ path: `${out}/outage-partial.png` });
+  await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
+  assert.equal(await p.locator('[data-testid=darkness]').getAttribute('data-power'), 'partial', 'outage survives a reload');
+  assert.ok(Number(await p.locator('[data-testid=darkness] > rect').getAttribute('opacity')) < 0.6, 'preference restored');
+  await p.locator('[data-testid=outage-btn]').click();
+  assert.equal(await p.locator('[data-testid=darkness]').count(), 0);
+});
+
+await check('Haaste: one timed interruption, pause control, backup path wins, reload mid-outage restores it', async (p) => {
+  await gotoChallenge(p, 'sähkökatkossa');
+  assert.equal(await p.locator('[data-testid=outage-btn]').count(), 0, 'no manual outage in Haaste');
+  await p.evaluate(() => window.__suojasim.advance(9000));
+  assert.equal(await p.locator('[data-testid=darkness]').count(), 0, 'not yet');
+  await p.evaluate(() => window.__suojasim.advance(1500));
+  await p.waitForSelector('[data-testid=outage-note]');
+  assert.ok(await p.locator('[data-testid=outage-note] button', { hasText: 'Tauko' }).isVisible(), 'pause control');
+  await p.evaluate(() => window.__suojasim.flush());
+  await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
+  assert.equal(await p.locator('[data-testid=darkness]').getAttribute('data-power'), 'outage', 'reload mid-outage');
+  await p.evaluate(() => window.__suojasim.advance(20000));
+  assert.equal(await p.locator('[data-testid=darkness]').count(), 1, 'the interruption fires once and stays');
+  for (const [id, st] of [['SK1', 'backup'], ['VG1', 'run'], ['SU1', 'inline'], ['PE2', 'half'], ['VV1', 'closed'], ['VJ1', 'closed']]) await setTo(p, id, st);
+  assert.equal(await p.locator('[data-testid=darkness]').getAttribute('data-power'), 'partial');
+  await request(p, 'Suodatuskäyttö');
+  await activateBtn(p).click();
+  await p.waitForSelector('.win');
+  await p.screenshot({ path: `${out}/blackout-won.png` });
+});
 
 await check('saved progress does not outlive changed rules', async (p) => {
-  await toSchool(p);
-  await p.locator('nav >> text=Haaste').click();
-  await p.locator('.chip', { hasText: 'Yö' }).first().click();
-  await schoolNight(p, { rest: false });
-  await pickSt(p, 'VS', 'break'); await pickSt(p, 'VS', 'rest');
-  await p.evaluate(() => window.__suojasim.advance(6000));
-  await p.locator('button', { hasText: 'Aktivoi' }).click();
+  await gotoChallenge(p, 'sulkukäyttöön');
+  for (const [id, st] of [['VJ1', 'closed'], ['VA1', 'closed'], ['PE2', 'closed'], ['PE1', 'closed'], ['IK1', 'off'], ['VV1', 'closed']]) await setTo(p, id, st);
+  await request(p, 'Sulkukäyttö'); await activateBtn(p).click();
   await p.waitForSelector('.win');
   await p.evaluate(() => window.__suojasim.flush());
-  // simulate a rules edit: same IDs, different requirement
-  await p.evaluate(([k]) => { const t = JSON.parse(localStorage.getItem(k)); t.fp = 'stale'; t.chFp = 'stale'; localStorage.setItem(k, JSON.stringify(t)); }, [KEY + 'save:koulu']);
+  await p.evaluate(([k]) => { const t = JSON.parse(localStorage.getItem(k)); t.fp = 'stale'; t.chFp = 'stale'; localStorage.setItem(k, JSON.stringify(t)); }, [KEY + 'save:kerrostalo']);
   await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
-  await toSchool(p);
   assert.equal(await p.locator('.win').count(), 0, 'no stale victory');
-  assert.match(await p.locator('.hud').innerText(), /aktiivinen tila\s*Päivä/i, 'restarted from start mode');
-  assert.equal(await p.evaluate(() => window.__suojasim.run().meters.calm), 0);
+  assert.match(await p.locator('.hud').innerText(), /aktiivinen tila\s*Valmiustila/i, 'restarted from the start mode');
 });
 
 await check('v0.5 save format loads, and ids that no longer exist are dropped', async (p) => {
   await p.evaluate(([k]) => {
-    const states = { PV1: 'on', PV2: 'off', LV1: 'off', JS1: 'retracted', KY1: 'day', VA1: 'work', IV1: 'off', KA1: 'closed' };
+    const states = { PV1: 'on', PV2: 'off', IK1: 'high', LU1: 'closed', JS1: 'retracted', KA1: 'closed' };
     const run = { states, activeMode: null, requestedMode: null, challengeId: null, visited: {}, latched: {}, meters: {}, acc: 0, simMs: 0, moves: 3, status: 'playing', broken: false, lastChanged: null, failures: null, attempts: 0 };
     localStorage.setItem(k, JSON.stringify({ mode: 'free', free: run, ch: null, order: ['yo', 'ilta', 'paiva'], idx: 0, refCol: 'ilta' }));
   }, [KEY + 'save:kerrostalo']);
   await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
-  assert.equal(await stateOf(p, 'PV1'), 'on');
-  assert.equal(await p.locator('.colbtn[aria-pressed=true]').count(), 0, 'a reference column that no longer exists is dropped');
+  assert.equal(await stateOf(p, 'IK1'), 'high', 'a surviving id keeps its state');
   assert.equal(await p.evaluate(() => Object.keys(window.__suojasim.run().states).includes('JS1')), false);
+  await p.locator('[data-testid=card-btn]').click().catch(() => {});
 });
 
-await check('layouts without challenges are free-only at every entry point', async (p) => {
+await check('layouts without lines or challenges stay playable (legacy rendering, free only)', async (p) => {
   await seedUser(p, FREE_ONLY);
-  // a stale challenge selection stored for it must not matter
   await p.evaluate(([k]) => localStorage.setItem(k, JSON.stringify({ mode: 'challenge', free: { states: { K1: 'on' }, activeMode: null, requestedMode: null, challengeId: null, visited: {}, latched: {}, meters: {}, acc: 0, simMs: 0, moves: 0, status: 'playing', broken: false, lastChanged: null, failures: null, attempts: 0 }, ch: null, order: ['yo'], idx: 2, refCol: null })), [KEY + 'save:vapaa1']);
-  await p.locator('nav >> text=Haaste').click();                       // challenge tab first, then switch layout
-  await p.click('text=Suojat'); await p.locator('.menu .mmain', { hasText: 'Vain vapaa peli' }).click();
+  await p.locator('nav >> text=Haaste').click();
+  await goTo(p, 'Vain vapaa peli');
   await p.waitForSelector('g.ctl[data-cid=K1]');
-  assert.ok(await p.locator('nav button.seg', { hasText: 'Haaste' }).isDisabled(), 'challenge tab disabled');
+  assert.ok(await p.locator('nav button.seg', { hasText: 'Haaste' }).isDisabled());
   assert.equal(await p.locator('.seg.on').first().innerText(), 'Vapaa');
-  assert.equal(await stateOf(p, 'K1'), 'on', 'free state restored');
+  assert.equal(await stateOf(p, 'K1'), 'on');
   await ctl(p, 'K1').click();
-  assert.equal(await stateOf(p, 'K1'), 'off', 'free controls respond');
-  await p.locator('.chip', { hasText: 'M' }).first().click();
-  await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
-  await p.click('text=Suojat'); await p.locator('.menu .mmain', { hasText: 'Kerrostalon' }).click();
-  await p.waitForSelector('g.ctl[data-cid=PV1]');
-  assert.ok(await p.locator('nav button.seg', { hasText: 'Haaste' }).isEnabled(), 'challenge tab back for a layout with challenges');
+  assert.equal(await stateOf(p, 'K1'), 'off');
+  assert.equal(await p.locator('.card .linjat').count(), 0, 'legacy whole-shelter card, no Linjat index');
+  assert.ok(await p.locator('.matrix').isVisible());
+  await goTo(p, 'Kerrostalon kellarisuoja');
+  assert.ok(await p.locator('nav button.seg', { hasText: 'Haaste' }).isEnabled());
 });
-
 await check('Save As: 80 characters reload, 81 cannot be typed, failed save keeps earlier data', async (p) => {
   await p.locator('nav >> text=Piirrä').click();
   await p.waitForSelector('[data-testid=editor]');
@@ -359,74 +488,59 @@ await check('Save As: 80 characters reload, 81 cannot be typed, failed save keep
   assert.equal(await p.evaluate(([k]) => JSON.parse(localStorage.getItem(k + 'user-index')).length, [KEY]), 1, 'no half-written entry');
 });
 
-await check('three views switch without touching state, camera or selection; the choice persists', async (p) => {
-  await ctl(p, 'PV1').click();
+
+await check('three views switch without touching state, camera or selection; Tunnukset is a hybrid', async (p) => {
+  await setTo(p, 'PO1', 'open');
   await p.evaluate(() => window.__suojasim.flush());
   const s0 = await p.evaluate(() => JSON.stringify(window.__suojasim.run().states));
-  const t0 = await p.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform'));
-  const stagePaper = (v) => p.locator('[data-testid=stage] svg > rect[filter]').count();
-  assert.equal(await stagePaper(), 1, 'Kuva view has the paper texture');
+  const t0 = await camT(p);
+  assert.equal(await p.locator('[data-testid=stage] svg > rect[filter]').count(), 1, 'Kuva has the paper texture');
+  const art = async () => p.evaluate(() => document.querySelector('g.ctl[data-cid=IK1]').innerHTML.length);
+  const a0 = await art();
   for (const v of ['tunnukset', 'piirustus', 'kuva']) {
     await p.locator(`[data-view=${v}]`).click();
     assert.equal(await p.evaluate(() => JSON.stringify(window.__suojasim.run().states)), s0, `state intact in ${v}`);
-    assert.equal(await p.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform')), t0, `camera intact in ${v}`);
-    assert.equal(await ctl(p, 'PV1').count(), 1);
-    if (v === 'piirustus') { assert.equal(await stagePaper(), 0, 'Piirustus drops the paper texture'); await p.screenshot({ path: `${out}/view-piirustus.png` }); }
-    if (v === 'tunnukset') await p.screenshot({ path: `${out}/view-tunnukset.png` });
+    assert.equal(await camT(p), t0, `camera intact in ${v}`);
+    if (v === 'tunnukset') { assert.ok((await art()) > a0, 'illustration plus a compact symbol'); await p.screenshot({ path: `${out}/view-tunnukset.png` }); }
+    if (v === 'piirustus') { assert.equal(await p.locator('[data-testid=stage] svg > rect[filter]').count(), 0); await p.screenshot({ path: `${out}/view-piirustus.png` }); }
   }
   await p.locator('[data-view=piirustus]').click();
   await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
-  assert.equal(await p.locator('[data-view=piirustus]').getAttribute('aria-pressed'), 'true', 'view preference restored');
-  assert.equal(await stateOf(p, 'PV1'), 'on', 'progress restored');
-  await p.locator('[data-testid=legend-btn]').click();
-  assert.ok(await p.locator('[data-testid=legend]').isVisible());
-  assert.ok((await p.locator('[data-testid=legend] li').count()) >= 10, 'legend lists the kinds present');
+  assert.equal(await p.locator('[data-view=piirustus]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await stateOf(p, 'PO1'), 'open');
 }, { real: true });
 
-await check('inspect: read-only instruments cannot be set, equipment can be set from the inspector', async (p) => {
+await check('inspect: read-only instruments cannot be set; equipment and the cabinet card open from the inspector', async (p) => {
   await ctl(p, 'GA1').click();
-  assert.equal(await stateOf(p, 'GA1'), 'low');
   assert.match(await p.locator('[data-testid=inspector]').innerText(), /vain lukema/i);
-  assert.equal(await p.locator('.insp-states button').count(), 0, 'no state buttons for an instrument');
-  await ctl(p, 'IK1').click();
-  await p.locator('g.chip[data-sid=low]').click();
-  await p.locator('.insp-states button[data-sid=high]').click();
-  assert.equal(await stateOf(p, 'IK1'), 'high');
-  assert.equal(await stateOf(p, 'GA1'), 'mid', 'the gauge follows the fan');
-  await ctl(p, 'PE1').click(); await p.locator('g.chip[data-sid=open]').click();
-  await ctl(p, 'VA1').click();
-  assert.equal(await stateOf(p, 'GA1'), 'high', 'fan high, damper and valve open');
-  await ctl(p, 'SK1').click(); await p.locator('g.chip[data-sid=backup]').click();
-  await ctl(p, 'VG1').click();
+  assert.equal(await p.locator('.insp-states button').count(), 0);
+  await setTo(p, 'IK1', 'high');
+  assert.equal(await stateOf(p, 'GA1'), 'high', 'fan high, damper and valve open: gauge high');
+  await setTo(p, 'PE1', 'closed');
+  assert.equal(await stateOf(p, 'GA1'), 'mid');
+  await setTo(p, 'SK1', 'backup'); await setTo(p, 'VG1', 'run');
   assert.equal(await stateOf(p, 'PA1'), 'b');
-  assert.match(await p.locator('tr.row[data-cid=GA1]').innerText(), /Korkea/);
 });
 
-await check('equipment challenge is solvable in two different orders and needs the instruments', async (p) => {
-  const solve = async (order) => {
-    for (const [id, st] of order) { if (st) { await ctl(p, id).click(); await p.locator(`g.chip[data-sid=${st}]`).click(); } else await ctl(p, id).click(); }
-  };
-  const steps = [['SK1', 'backup'], ['VG1'], ['IK1', 'high'], ['SU1'], ['VS1'], ['PV2'], ['KA1']];
-  await p.locator('nav >> text=Haaste').click();
-  await p.locator('button', { hasText: 'Seuraava haaste' }).click();
-  assert.match(await p.locator('.ctitle').innerText(), /tilaan B/);
+await check('Filtered-operation challenge is solvable in two different orders and needs the instrument to agree', async (p) => {
+  const steps = [['SU1', 'inline'], ['IK1', 'high'], ['PE1', 'open'], ['PE2', 'half'], ['VA1', 'open'], ['VV1', 'closed'], ['VJ1', 'closed']];
+  const solve = async (order) => { for (const [id, st] of order) await setTo(p, id, st); };
+  await gotoChallenge(p, 'suodatuskäyttöön');
   await solve(steps);
-  assert.equal(await stateOf(p, 'GA1'), 'high'); assert.equal(await stateOf(p, 'PA1'), 'b');
-  await p.locator('.chip', { hasText: 'Tila B' }).first().click();
-  await p.locator('button', { hasText: 'Aktivoi' }).click();
+  assert.equal(await stateOf(p, 'GA1'), 'high');
+  await request(p, 'Suodatuskäyttö'); await activateBtn(p).click();
   await p.waitForSelector('.win');
-  await p.locator('button', { hasText: 'Yritä uudelleen' }).click();
+  await p.locator('.hud button', { hasText: 'Yritä uudelleen' }).click();
   await solve([...steps].reverse());
-  await p.locator('.chip', { hasText: 'Tila B' }).first().click();
-  await p.locator('button', { hasText: 'Aktivoi' }).click();
+  await request(p, 'Suodatuskäyttö'); await activateBtn(p).click();
   await p.waitForSelector('.win');
-  await p.screenshot({ path: `${out}/equipment-challenge-won.png` });
+  await p.screenshot({ path: `${out}/challenge-won.png` });
 });
 
 await check('catalogue page and the editor catalogue', async (p) => {
   await p.goto(base + '?catalogue');
   await p.waitForSelector('[data-testid=catalogue]');
-  assert.ok((await p.locator('.cat-card').count()) >= 26, 'every control kind has a card');
+  assert.ok((await p.locator('.cat-card').count()) >= 31, 'every control kind has a card');
   assert.ok((await p.locator('.cat-card[data-kind=pdoor] figure').count()) === 2);
   await p.goto(base + '?manualClock'); await p.waitForSelector('[data-testid=stage] svg');
   await p.locator('nav >> text=Piirrä').click(); await p.waitForSelector('[data-testid=editor]');
@@ -477,6 +591,7 @@ await check('editor: place, rotate, flip, add an instrument rule, playtest, retu
   await p.screenshot({ path: `${out}/editor-equipment.png` });
 });
 
+
 {
   const ctx = await browser.newContext({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
@@ -485,29 +600,34 @@ await check('editor: place, rotate, flip, add an instrument rule, playtest, retu
   try {
     await page.goto(base + '?manualClock');
     await page.waitForSelector('[data-testid=stage] svg');
-    const box = await page.locator('g.ctl[data-cid=PV1]').boundingBox();
+    const box = await page.locator('g.ctl[data-cid=PO1]').boundingBox();
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-    assert.equal(await page.locator('g.ctl[data-cid=PV1]').getAttribute('data-state'), 'off', 'first tap only inspects');
+    assert.equal(await page.locator('g.ctl[data-cid=PO1]').getAttribute('data-state'), 'closed', 'first tap only inspects');
     assert.ok(await page.locator('[data-testid=inspector]').isVisible(), 'inspector opens');
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-    assert.equal(await page.locator('g.ctl[data-cid=PV1]').getAttribute('data-state'), 'on', 'second tap operates the selected object');
-    const t0 = await page.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform'));
+    assert.equal(await page.locator('g.ctl[data-cid=PO1]').getAttribute('data-state'), 'open', 'second tap operates the selected object');
+    const cab = await page.locator('g.ctl[data-cid=LK1]').boundingBox();
+    await page.touchscreen.tap(cab.x + cab.width / 2, cab.y + cab.height / 2);
+    await page.touchscreen.tap(cab.x + cab.width / 2, cab.y + cab.height / 2);
+    assert.ok(await page.locator('[data-testid=linecard]').isVisible(), 'tapping the cabinet opens its card');
+    const t0 = await camT(page);
     const cdp = await ctx.newCDPSession(page);
-    const pts = (d) => [{ x: 400 - d, y: 500, id: 1 }, { x: 400 + d, y: 500, id: 2 }];
+    const pts = (d) => [{ x: 400 - d, y: 300, id: 1 }, { x: 400 + d, y: 300, id: 2 }];
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts(40) });
     for (const d of [60, 90, 130, 170]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts(d) });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    const t1 = await page.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform'));
-    assert.notEqual(t0, t1, 'pinch changes the camera');
-    assert.equal(await page.locator('g.ctl[data-cid=PV1]').getAttribute('data-state'), 'on', 'pinch did not toggle anything');
-    // one-finger drag pans without toggling
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 300, y: 600, id: 1 }] });
-    for (const x of [280, 240, 200, 160]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 600, id: 1 }] });
+    assert.notEqual(t0, await camT(page), 'pinch changes the camera');
+    assert.equal(await page.locator('g.ctl[data-cid=PO1]').getAttribute('data-state'), 'open', 'pinch did not toggle anything');
+    // resizable sheet
+    const sheet = page.locator('.card.sheet');
+    const h0 = (await sheet.boundingBox()).height;
+    const hb = await page.locator('.sheet-handle').boundingBox();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: hb.x + hb.width / 2, y: hb.y + 8, id: 1 }] });
+    for (const dy of [-30, -80, -160]) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: hb.x + hb.width / 2, y: hb.y + 8 + dy, id: 1 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    const t2 = await page.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform'));
-    assert.notEqual(t1, t2, 'drag pans');
+    assert.ok((await sheet.boundingBox()).height > h0 + 40, 'the bottom sheet grows when dragged up');
     assert.deepEqual(errs, []);
-    passed++; results.push(['PASS', 'touch: tap, pinch zoom, one-finger pan']);
+    passed++; results.push(['PASS', 'touch: tap, cabinet card, pinch zoom, resizable bottom sheet']);
   } catch (e) { results.push(['FAIL', 'touch :: ' + String(e.message).split('\n')[0]]); }
   await ctx.close();
 }

@@ -11,6 +11,17 @@ or instructor tools. Preserve the existing React/TypeScript engine, Vite
 and GitHub Pages path /shelter-sim/. Implement working slices in
 sequence, each with a separate commit. No rewrite.
 
+## Status (2026-12-17)
+
+| Milestone | State |
+| --- | --- |
+| v0.7.1 Codex P0 fixes | done |
+| v0.8 one complete technical shelter | done |
+| v0.9 lines, editor, blackout | done |
+| v1.0 release candidate | built on a PR branch; not merged, tagged or published |
+
+Open items: semantic zoom (Codex visual note), editor panel files are large, real-device touch testing, and the release decision itself.
+
 ## Release objective
 
 A visitor opens a recognisable basement shelter, selects a line cabinet
