@@ -8,6 +8,7 @@ export type Family =
 
 export type ControlKind =
   | 'pdoor' | 'gdoor' | 'pesc' | 'wvalve' | 'svalve' | 'linjakaappi' | 'phatch' | 'fanunit' | 'filter' | 'valve' | 'damper' | 'gauge' | 'panel' | 'elcab' | 'generator' | 'watertank' | 'toilet'
+  | 'sink' | 'wc' | 'drytoilet' | 'floordrain'
   | 'lamp' | 'desklamp' | 'reading' | 'switch' | 'divider' | 'sign' | 'selector'
   | 'cupboard' | 'bin' | 'chairs' | 'hatch' | 'door' | 'vent' | 'boards'
   /* v1.2 connected equipment: ports, media and roles are defined in kinds.ts */
@@ -89,6 +90,8 @@ export interface Control {
   anchor?: Anchor;
   /** The wall this object was anchored to is gone and the player chose to detach it. Shown as unresolved in the editor. */
   unresolved?: boolean;
+  /** Drain trap (water seal) of a fixture or floor drain. Unknown stays unknown: nothing is inferred from it. */
+  trap?: 'intact' | 'ineffective' | 'unknown';
   /** Game parameters of relief and reverse-closure devices. */
   params?: DeviceParams;
   /**

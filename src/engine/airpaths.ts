@@ -1,18 +1,15 @@
 /**
- * Illustrative air leakage through water and sewer connections (see docs/SIMULATION.md). Liquid connectivity, fixture
- * usability and atmospheric communication are different things: only an explicit air path counts here.
+ * Illustrative air leakage through drains (v1.3). Water supply, drainage and air communication are three separate things.
+ *
+ * Only a fixture or floor drain whose trap is explicitly `ineffective`, with a continuous open drain route to the sewer
+ * boundary, opens an air path. An intact trap blocks it and an unknown trap is not guessed. The per-path conductance is a
+ * GAME ASSUMPTION, not a measured or manufacturer value. A water pipe never leaks air in this model.
  */
-import { CONTROL_KINDS } from './kinds';
 import type { analyse } from './network';
 import type { Layout } from './types';
 
-export function airPathLeak(l: Layout, an: ReturnType<typeof analyse>, _p: number): number {
-  let g = 0;
-  for (const pen of an.penetrations) {
-    const c = l.controls.find((x) => x.id === pen.id);
-    const coef = c?.kind === 'sout' ? 0.245 : 0.115;
-    g += 0.005 + coef * Math.min(1, pen.open);
-  }
-  void CONTROL_KINDS; void _p;
-  return g;
+export const DRAIN_AIR_G = 0.06;
+export function airPathLeak(_l: Layout, an: ReturnType<typeof analyse>, _p: number): number {
+  void _l; void _p;
+  return an.penetrations.length * DRAIN_AIR_G;
 }

@@ -304,14 +304,24 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
       if (open) { const r = reach(adj, n); for (const s of sSnk) if (anyOf(r, s.node) > 0) { const t = traceTo(r, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); } }
     }
   }
-  const consumers = (kind: 'watertank' | 'toilet') => l.controls.filter((c) => c.kind === kind);
-  for (const s of wSrc) {
-    const r = reach(adj, s.node);
-    out.penetrations.push({ id: s.c.id, open: consumers('watertank').reduce((m2, t) => Math.max(m2, anyOf(r, nodeOfPort(t.id, 'in'))), 0) });
-  }
-  for (const s of sSnk) {
-    const r = reach(adj, s.node);
-    out.penetrations.push({ id: s.c.id, open: consumers('toilet').reduce((m2, t) => Math.max(m2, anyOf(r, nodeOfPort(t.id, 'out'))), 0) });
+  // Fixtures (v1.3): water supply and drainage are separate connections; usability is derived from both.
+  // Air leakage is a THIRD, separate thing: it exists only when a fixture's trap is explicitly ineffective AND its drain
+  // has a continuous open route to the sewer boundary. An intact or unknown trap adds nothing.
+  for (const c of l.controls) {
+    if (c.kind !== 'sink' && c.kind !== 'wc' && c.kind !== 'floordrain') continue;
+    if (c.kind !== 'floordrain') {
+      const n = nodeOfPort(c.id, 'w');
+      const open = wSrc.some((s) => anyOf(reach(adj, n), s.node) > 0), str2 = wSrc.some((s) => anyOf(reach(str, n), s.node) > 0);
+      out.water[c.id] = open ? 'ok' : str2 ? 'blocked' : 'disconnected';
+      if (open) { const r = reach(adj, n); for (const s of wSrc) if (anyOf(r, s.node) > 0) { const t = traceTo(r, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); } }
+    }
+    const dn = nodeOfPort(c.id, 'd');
+    const dOpen = sSnk.some((s) => anyOf(reach(adj, dn), s.node) > 0), dStr = sSnk.some((s) => anyOf(reach(str, dn), s.node) > 0);
+    out.sewer[c.id] = dOpen ? 'ok' : dStr ? 'blocked' : 'disconnected';
+    if (dOpen) { const r = reach(adj, dn); for (const s of sSnk) if (anyOf(r, s.node) > 0) { const t = traceTo(r, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); } }
+    const bad = c.kind !== 'floordrain' && out.water[c.id] !== 'ok' ? out.water[c.id] : out.sewer[c.id];
+    out.reason[c.id] = bad;
+    if (dOpen && c.trap === 'ineffective') out.penetrations.push({ id: c.id, open: 1 });
   }
 
   // Reasons for in-line equipment: has the object any effect right now?

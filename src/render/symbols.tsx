@@ -4,7 +4,7 @@ import type { ControlKind, DecorKind, Lang, Mode } from '../engine/types';
 import { AMBER, INK, MONO, PAPER, SERIF, TEAL } from './palette';
 import { Box, ln, shadow, thin } from './art';
 import type { SymProps } from './art';
-import { Damper, Duct, GDoor, PEsc, WValve, SValve, LinjaKaappi, ElCab, FanUnit, FilterUnit, FuelCan, Gauge, Generator, PDoor, PHatch, Panel, CableTray, PipeRun, Toilet, Valve, WaterTank } from './equipment';
+import { Damper, Duct, GDoor, PEsc, WValve, SValve, LinjaKaappi, ElCab, FanUnit, FilterUnit, FuelCan, Gauge, Generator, PDoor, PHatch, Panel, CableTray, PipeRun, Toilet, Sink, FloorDrain, Valve, WaterTank } from './equipment';
 import { LineSymbol } from './linesym';
 
 export type { SymProps };
@@ -341,7 +341,7 @@ const SYMBOLS: Record<ControlKind, (p: SymProps) => ReactElement> = {
   lamp: Lamp, desklamp: DeskLamp, reading: Reading, switch: Switch, divider: Divider, sign: Sign, selector: Selector,
   cupboard: Cupboard, bin: Bin, chairs: Chairs, hatch: Hatch, door: Door, vent: Vent, boards: Boards,
   gdoor: GDoor, pesc: PEsc, wvalve: WValve, svalve: SValve, linjakaappi: LinjaKaappi,
-  pdoor: PDoor, phatch: PHatch, fanunit: FanUnit, filter: FilterUnit, valve: Valve, damper: Damper, gauge: Gauge, panel: Panel, elcab: ElCab, generator: Generator, watertank: WaterTank, toilet: Toilet,
+  pdoor: PDoor, phatch: PHatch, fanunit: FanUnit, filter: FilterUnit, valve: Valve, damper: Damper, gauge: Gauge, panel: Panel, elcab: ElCab, generator: Generator, watertank: WaterTank, toilet: Toilet, sink: Sink, wc: Toilet, drytoilet: Toilet, floordrain: FloorDrain,
   ivunit: IvUnit, diverter: Diverter, intake: Intake, diffuser: Diffuser, exhin: ExhIn, outlet: Outlet, relief: Relief, backflow: Backflow, reliefclosure: ReliefClosure, wmain: WMain, sout: SOut, wallvent: WallVent,
 };
 export function ControlSymbol(p: SymProps & { kind: ControlKind; view?: View }) {

@@ -277,7 +277,7 @@ function SceneImpl(p: SceneProps) {
             return (
               <g key={c.id} transform={`translate(${c.x} ${c.y}) rotate(${c.rot})`} data-vis={c.id}>
                 <g transform={c.flip ? 'scale(-1 1)' : undefined}>
-                  <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} names={c.states.map((x) => x.label[lang])} view={view === 'piirustus' ? 'piirustus' : 'kuva'} wall={wallOf(c)} sid={run?.states[c.id]} drive={c.drive} steps={c.steps} />
+                  <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} names={c.states.map((x) => x.label[lang])} view={view === 'piirustus' ? 'piirustus' : 'kuva'} wall={wallOf(c)} sid={run?.states[c.id]} trap={c.trap} drive={c.drive} steps={c.steps} />
                 </g>
                 {view === 'tunnukset' && (
                   <g transform={`translate(${-b.lw / 2 + 2} ${-b.lh / 2 + b.lcy + 2}) scale(${Math.max(0.42, 0.55 * s * 1.6)})`}>

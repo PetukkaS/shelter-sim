@@ -358,6 +358,39 @@ export function WaterTank({ si }: SymProps) {
   );
 }
 
+/* -------------------------------------------------------- sink, floor drain */
+export function Sink({ si }: SymProps) {
+  const on = si === 1;
+  return (
+    <g>
+      <rect x={-20} y={-17} width={44} height={40} rx={7} {...shadow} />
+      <rect {...ln} x={-22} y={-19} width={44} height={40} rx={7} fill={PAPER} />
+      <ellipse {...ln} cx={0} cy={3} rx={15} ry={12} fill={FACE} />
+      <ellipse {...thin} cx={0} cy={4} rx={11} ry={8} fill="url(#hatchSoft)" />
+      <circle cx={0} cy={8} r={1.8} {...ln} fill={INK} />
+      {/* tap on the back edge, water inlet above */}
+      <path d="M-14 -22V-14" {...ln} strokeWidth={2.2} />
+      <path d="M-14 -14Q-14 -9 -9 -9H-3" {...ln} strokeWidth={2} />
+      <circle cx={-18} cy={-14} r={2.2} {...ln} fill={on ? AMBER : PAPER} />
+      {on && <path d="M-3 -9V1" stroke={TEAL} strokeWidth={1.4} strokeDasharray="2 2" />}
+    </g>
+  );
+}
+export function FloorDrain({ trap }: SymProps) {
+  return (
+    <g>
+      <rect x={-15} y={-15} width={34} height={34} rx={4} {...shadow} />
+      <rect {...ln} x={-17} y={-17} width={34} height={34} rx={4} fill={PAPER} />
+      <circle {...ln} r={12} fill={FACE} />
+      <circle {...thin} r={9} fill="url(#hatchSoft)" />
+      {[-6, -2, 2, 6].map((x) => <path key={x} d={`M${x} -8V8`} {...ln} strokeWidth={0.9} />)}
+      {/* trap: water seal drawn as a small U beneath the grate; dashed = ineffective, question mark = unknown */}
+      <path d="M-6 13V16Q0 21 6 16V13" {...ln} strokeWidth={1.2} strokeDasharray={trap === 'ineffective' ? '2 2' : undefined} fill={trap === 'intact' ? 'rgba(81,123,120,0.45)' : 'none'} />
+      {trap === 'unknown' && <text y={-19.5} textAnchor="middle" fontSize={9} fontWeight={700} fill={INK}>?</text>}
+    </g>
+  );
+}
+
 /* ------------------------------------------------------------------- toilet */
 export function Toilet({ si }: SymProps) {
   const open = si === 1;

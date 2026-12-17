@@ -123,6 +123,22 @@ const WaterTank = ({ si }: SymProps) => (
     <path d="M20 5H30" {...k} />{si ? <path d="M30 5V15M27 12L30 15L33 12" {...f} /> : <path d="M30 -2V12" {...k} strokeWidth={2.6} />}
   </g>
 );
+const Sink = ({ si }: SymProps) => (
+  <g>
+    <rect {...k} x={-22} y={-19} width={44} height={40} rx={7} fill={W} />
+    <ellipse {...k} cy={3} rx={14} ry={11} fill={W} />
+    <path d="M-14 -22V-12H-3" {...k} />{si === 1 && <path d="M-3 -12V0" {...f} strokeDasharray="2 2" />}
+  </g>
+);
+const FloorDrain = ({ trap }: SymProps) => (
+  <g>
+    <rect {...k} x={-17} y={-17} width={34} height={34} fill={W} />
+    <circle {...k} r={11} fill={W} />
+    {[-5, 0, 5].map((x) => <path key={x} d={`M${x} -8V8`} {...f} />)}
+    <path d="M-6 13V16Q0 21 6 16V13" {...k} strokeDasharray={trap === 'ineffective' ? '2 2' : undefined} />
+    {trap === 'unknown' && <text y={-20} textAnchor="middle" fontSize={9} fill={INK}>?</text>}
+  </g>
+);
 const Toilet = ({ si }: SymProps) => (
   <g>
     <rect {...k} x={-12} y={-22} width={24} height={9} fill={W} />
@@ -200,7 +216,7 @@ const LINE: Record<ControlKind, (p: SymProps) => ReactElement> = {
   lamp: Lamp, desklamp: Small, reading: Small, switch: Switch, divider: Divider, sign: Sign, selector: Selector, cupboard: Cupboard, bin: Bin, chairs: Chairs,
   hatch: Hatch, door: Door, vent: Vent, boards: Boards,
   gdoor: GDoor, pesc: Esc, wvalve: WValve, svalve: SValve, linjakaappi: LinjaKaappi,
-  pdoor: PDoor, phatch: PHatch, fanunit: FanUnit, filter: Filter, valve: Valve, damper: Damper, gauge: Gauge, panel: Panel, elcab: ElCab, generator: Generator, watertank: WaterTank, toilet: Toilet,
+  pdoor: PDoor, phatch: PHatch, fanunit: FanUnit, filter: Filter, valve: Valve, damper: Damper, gauge: Gauge, panel: Panel, elcab: ElCab, generator: Generator, watertank: WaterTank, toilet: Toilet, sink: Sink, wc: Toilet, drytoilet: Toilet, floordrain: FloorDrain,
   ivunit: IvUnit, diverter: Diverter, intake: Intake, diffuser: Diffuser, exhin: ExhIn, outlet: Outlet, relief: Relief, backflow: Backflow, reliefclosure: ReliefClosure, wmain: WMain, sout: SOut, wallvent: WallVent,
 };
 export function LineSymbol(p: SymProps & { kind: ControlKind }) { const C = LINE[p.kind]; return <C {...p} />; }

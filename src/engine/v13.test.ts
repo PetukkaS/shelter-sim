@@ -173,3 +173,47 @@ describe('v1.3 standalone wall devices', () => {
     if (r.ok) { const c = r.layout.controls.find((x) => x.id === 'WV')!; expect(c.conn).toBe('wall'); expect(c.flow).toBe('out'); expect(c.sides).toEqual({ front: 'A', back: 'out' }); }
   });
 });
+
+describe('v1.3 M4 plumbing and sanitation', () => {
+  const plumb = (trap: 'intact' | 'ineffective' | 'unknown' | undefined, drainOpen = true, water = true) => {
+    let l = enableNetwork(blankLayout());
+    const add = (k: ControlKind, x: number, y: number) => { const r = addControl(l, k, x, y); l = r.layout; return r.id; };
+    const wm = add('wmain', 40, 40), sk = add('sink', 200, 120), so = add('sout', 40, 300), so2 = add('sout', 40, 360), fd = add('floordrain', 300, 260);
+    const ep = (c: string, p: string): Endpoint => ({ c, p });
+    const join = (m: 'water' | 'sewer', a: Endpoint, b: Endpoint) => { const r = addEdge(l, m, a, b, []); if ('layout' in r) l = r.layout; else throw new Error(String(r.error)); };
+    if (water) join('water', ep(wm, 'out'), ep(sk, 'w'));
+    if (drainOpen) { join('sewer', ep(sk, 'd'), ep(so, 'in')); join('sewer', ep(fd, 'd'), ep(so2, 'in')); }
+    if (trap) l = { ...l, controls: l.controls.map((c) => (c.id === fd || c.id === sk ? { ...c, trap } : c)) };
+    return { l, sk, fd };
+  };
+  const leak = (l: Layout) => { const run = startRun(l, null); return equilibrium(l, run); };
+  it('sink and WC have separate water and drain ports; the dry toilet has none', async () => {
+    const { CONTROL_KINDS } = await import('./kinds');
+    expect(CONTROL_KINDS.sink.ports!.map((p) => p.medium).sort()).toEqual(['sewer', 'water']);
+    expect(CONTROL_KINDS.wc.ports!.map((p) => p.medium).sort()).toEqual(['sewer', 'water']);
+    expect(CONTROL_KINDS.drytoilet.ports).toBeUndefined();
+  });
+  it('an intact or unknown trap adds no air path, an ineffective trap with a continuous drain does', async () => {
+    const { analyse } = await import('./network');
+    const pen = (t?: 'intact' | 'ineffective' | 'unknown') => { const { l } = plumb(t); return analyse(l, startRun(l, null).states, true).penetrations.length; };
+    expect(pen('intact')).toBe(0); expect(pen('unknown')).toBe(0); expect(pen(undefined)).toBe(0);
+    expect(pen('ineffective')).toBeGreaterThan(0);
+  });
+  it('an ineffective trap without a drain route leaks nothing, and a water pipe alone never leaks air', async () => {
+    const { analyse } = await import('./network');
+    const a = plumb('ineffective', false); expect(analyse(a.l, startRun(a.l, null).states, true).penetrations.length).toBe(0);
+    const b = plumb(undefined, false, true); expect(analyse(b.l, startRun(b.l, null).states, true).penetrations.length).toBe(0);
+    expect(leak(plumb('ineffective').l).p).toBeDefined();
+  });
+  it('water and drain status are independent', async () => {
+    const { analyse } = await import('./network');
+    const { l, sk } = plumb('intact', true, false);
+    const an = analyse(l, startRun(l, null).states, true);
+    expect(an.water[sk]).not.toBe('ok'); expect(an.sewer[sk]).toBe('ok');
+  });
+  it('trap survives JSON round trip', () => {
+    const { l, fd } = plumb('ineffective');
+    const r = importJson(exportJson(l)); if (!r.ok) throw new Error(r.error);
+    expect(r.layout.controls.find((c) => c.id === fd)!.trap).toBe('ineffective');
+  });
+});

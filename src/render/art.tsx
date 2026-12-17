@@ -38,6 +38,7 @@ export type SymProps = { si: number; n: number; len?: number; lang: 'fi' | 'en';
   /** Standalone wall device (no duct): which way air may pass. f2b = from the front (body-facing, -y) to the back (+y). null = unresolved wall. */
   wall?: { pass: 'f2b' | 'b2f' | 'both' | null };
   /** Current state id, and the blower drive (crank, speeds) or damper step count, for symbols that show them. */
+  trap?: 'intact' | 'ineffective' | 'unknown';
   sid?: string; drive?: { electric: boolean; manual: boolean; speeds: 1 | 2 | 3 }; steps?: 3 | 5 };
 export type Pass = 'f2b' | 'b2f' | 'both';
 export type Wrap = (p: { children: ReactNode }) => ReactNode;

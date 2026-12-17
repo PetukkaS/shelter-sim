@@ -210,6 +210,7 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
         )}
         {isInertKind(c.kind) && <CabinetLine c={c} draft={draft} commit={commit} lang={lang} />}
         {draft.net && (isDoorLike(c) || c.kind === 'elcab') && <EnvelopeRole c={c} draft={draft} commit={commit} lang={lang} />}
+        {(c.kind === 'floordrain' || c.kind === 'sink' || c.kind === 'wc') && <TrapPanel c={c} draft={draft} commit={commit} lang={lang} />}
         {c.kind === 'fanunit' && <DrivePanel c={c} draft={draft} commit={commit} lang={lang} />}
         {c.kind === 'damper' && <StepsPanel c={c} draft={draft} commit={commit} lang={lang} />}
         {draft.net && isWallDevKind(c.kind) && <WallPanel c={c} draft={draft} commit={commit} lang={lang} />}
@@ -817,6 +818,22 @@ function StepsPanel({ c, draft, commit, lang }: { c: Control; draft: Layout; com
         <option value={3}>{t('3: kiinni, puoliksi, auki', '3: closed, half, open')}</option>
         <option value={5}>{t('5: terän kulma 0 / 22 / 45 / 67 / 90 °', '5: blade angle 0 / 22 / 45 / 67 / 90 deg')}</option>
       </select>
+    </fieldset>
+  );
+}
+
+function TrapPanel({ c, draft, commit, lang }: { c: Control; draft: Layout; commit: (l: Layout) => void; lang: Lang }) {
+  const t = tt(lang);
+  const up = (trap: Control['trap']) => commit({ ...draft, controls: draft.controls.map((x) => { if (x.id !== c.id) return x; const { trap: _o, ...rest } = x; void _o; return trap ? { ...rest, trap } : rest; }) });
+  return (
+    <fieldset className="field" data-testid="trap-panel">
+      <legend>{t('Vesilukko', 'Trap (water seal)')}</legend>
+      <select value={c.trap ?? 'unknown'} onChange={(e) => up(e.target.value as Control['trap'])}>
+        <option value="intact">{t('Ehjä: estää ilmareitin', 'Intact: blocks the air path')}</option>
+        <option value="ineffective">{t('Tehoton: ilmareitti on mahdollinen', 'Ineffective: an air path is possible')}</option>
+        <option value="unknown">{t('Tuntematon: ei päätellä mitään', 'Unknown: nothing is inferred')}</option>
+      </select>
+      <p className="muted">{t('Ilmavuoto vaatii tehottoman vesilukon ja yhtenäisen viemärireitin ulos. Veden saatavuus ei ole ilmareitti.', 'Air leakage needs an ineffective trap and a continuous drain route to the outside. Water supply is not an air path.')}</p>
     </fieldset>
   );
 }

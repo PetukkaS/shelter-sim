@@ -75,6 +75,26 @@ export const EQUIPMENT: Partial<Record<ControlKind, EquipText>> = {
     purpose: T('Vanha käymälämalli (tuotu aiemmasta versiosta): kuivakäymälä viemäriliitännällä.', 'Legacy toilet (imported from an earlier version): a dry toilet with a sewer port.'),
     connection: T('Viemäriliitäntä. Ilma- ja vesivuotoja ei päätellä tästä.', 'Sewer port. No air or water leakage is inferred from it.'),
   },
+  sink: {
+    purpose: T('Pesuallas tarvitsee vesiliitännän ja erillisen viemäriliitännän.', 'A sink needs a water inlet and a separate drain outlet.'),
+    connection: T('Vesi (hana) ja viemäri ovat kaksi eri liitäntää. Vesi ei kulje viemäriin eikä ilmaa vesiputken kautta.', 'Water (tap) and drain are two separate connections. Water does not travel as air, and the drain carries no supply water.'),
+    options: T('Hana auki tai kiinni.', 'Tap open or closed.'),
+  },
+  wc: {
+    purpose: T('Vesi-WC tarvitsee vettä huuhteluun ja viemärin jätteen poistoon.', 'A water closet needs water to flush and a drain to carry waste away.'),
+    connection: T('Vesiliitäntä ja viemäriliitäntä ovat erilliset. Käyttökelpoinen vain, kun molemmat toimivat.', 'Water and drain connections are separate. Usable only when both work.'),
+    options: T('Kansi auki tai kiinni.', 'Lid open or closed.'),
+  },
+  drytoilet: {
+    purpose: T('Kuivakäymälä toimii ilman vettä ja viemäriä.', 'A dry toilet works without water or a drain.'),
+    connection: T('Ei liitäntöjä. Toimii yksinään, eikä aiheuta ilmavuotoa.', 'No connections. Works on its own and causes no air leakage.'),
+    options: T('Kansi auki tai kiinni.', 'Lid open or closed.'),
+  },
+  floordrain: {
+    purpose: T('Lattiakaivo johtaa lattialle tulleen veden viemäriin.', 'A floor drain carries water from the floor into the drain.'),
+    connection: T('Viemäriliitäntä. Vesilukko (haju- ja ilmasulku) on oma asetuksensa: ehjä, tehoton tai tuntematon.', 'Drain connection. The water seal (trap) is its own setting: intact, ineffective or unknown.'),
+    auto: T('Ilmareitti syntyy vain, jos vesilukko on tehoton ja viemärireitti on yhtenäinen ulos asti. Tuntematonta ei arvata.', 'An air path exists only if the trap is ineffective and the drain route is continuous to the outside. Unknown is never guessed.'),
+  },
   wvalve: {
     purpose: T('Vesiventtiili sulkee tai avaa vesijohdon.', 'The water valve closes or opens the supply pipe.'),
     connection: T('Vesiputkessa, kaksi liitäntää.', 'In the water pipe, two ports.'),

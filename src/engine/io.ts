@@ -127,6 +127,7 @@ export function parseLayout(raw: unknown): Layout {
       ...(o.conn === 'wall' || o.conn === 'duct' ? { conn: o.conn } : {}), ...(isObj(o.sides) ? { sides: sidesOf(o.sides) } : {}), ...(o.flow === 'out' || o.flow === 'in' || o.flow === 'both' ? { flow: o.flow } : {}),
       ...(isObj(o.drive) ? { drive: { electric: o.drive.electric !== false, manual: o.drive.manual === true, speeds: o.drive.speeds === 1 || o.drive.speeds === 3 ? o.drive.speeds : 2 } } : {}),
       ...(o.steps === 3 || o.steps === 5 ? { steps: o.steps } : {}),
+      ...(o.trap === 'intact' || o.trap === 'ineffective' || o.trap === 'unknown' ? { trap: o.trap } : {}),
       ...(o.flip === true ? { flip: true } : {}), ...(o.len !== undefined ? { len: num(o.len, 'ohjain', 20, 1200) } : {}),
       ...(isObj(o.note) ? { note: l10n(o.note, 'huomautus') } : {}), ...(observe ? { observe } : {}), states, initial: id(o.initial, 'ohjain'),
     };
