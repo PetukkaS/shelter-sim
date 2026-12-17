@@ -9,7 +9,7 @@ import { edgeAtPort } from './netOps';
 import { CONTROL_KINDS, connOf, isWallDevKind, portsFor } from './kinds';
 import { wallInfo } from './wallconn';
 import { isDevice, paramIssues, paramsOf } from './devices';
-import type { Challenge, Layout, L10n, Pred } from './types';
+import type { Challenge, Control, Layout, L10n, Pred } from './types';
 
 /** 'unverified' means the checker gave up (search budget) and could not decide. It never blocks playing. */
 export interface Issue { sev: 'error' | 'warn' | 'unverified'; target: string; msg: L10n }
@@ -205,8 +205,11 @@ export function validateLayout(l: Layout): Issue[] {
   const lines = l.lines ?? [];
   if (lines.length) {
     const inLine = new Set(lines.flatMap((ln) => ln.members.map((m) => m.c)));
+    const wired = new Set([...(l.sim?.entrances ?? []).flat(), ...(l.sim?.seals ?? [])]);
+    // Ordinary doors and loose fixtures (water container, toilets) are used by hand and belong to no line.
+    const loose = (c: Control) => (c.kind === 'door' && !wired.has(c.id)) || c.kind === 'watertank' || c.kind === 'wc' || c.kind === 'drytoilet';
     for (const c of l.controls) {
-      if (isInertKind(c.kind) || (!!l.net && (isFixedKind(c.kind) || c.states.length < 2)) || isReadonlyKind(c.kind) || inLine.has(c.id)) continue;
+      if (loose(c) || isInertKind(c.kind) || (!!l.net && (isFixedKind(c.kind) || c.states.length < 2)) || isReadonlyKind(c.kind) || inLine.has(c.id)) continue;
       out.push(W(c.id, 'Ohjattava kohde ei kuulu mihinkään linjaan: se puuttuu linjakortin matriisista.', 'Controllable object is on no line: it is missing from the line card matrix.'));
     }
     for (const m of l.modes) for (const cid of Object.keys(m.requires)) if (!inLine.has(cid) && l.controls.some((c) => c.id === cid)) out.push(W(`mode:${m.id}`, `Tilan ${m.name.fi} vaatima ${cid} ei ole millään linjalla.`, `${cid}, required by ${m.name.en}, is on no line.`));

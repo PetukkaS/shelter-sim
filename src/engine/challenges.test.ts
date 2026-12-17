@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { BUNDLED } from '../data';
 import { PROOFS } from '../data/proofs';
 import { play, startRun } from './engine';
@@ -27,6 +28,12 @@ describe('bundled challenges', () => {
       rows.push(`${l.id}/${c.id} replay=won near-miss=${near} solver=${verdict}`);
     });
   }
+  it('exports the routes for the browser checks when asked', () => {
+    const to = process.env.DUMP_PROOFS;
+    if (!to) return;
+    mkdirSync(to.replace(/[^/]*$/, '') || '.', { recursive: true });
+    writeFileSync(to, JSON.stringify(PROOFS));
+  });
   it('reports totals', () => {
     const total = BUNDLED.reduce((n, l) => n + l.challenges.length, 0);
     expect(total).toBeGreaterThan(10);

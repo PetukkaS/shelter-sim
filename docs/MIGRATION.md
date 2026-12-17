@@ -85,3 +85,4 @@ Run saves are stored per layout under `shelter-sim:v1:save:<layoutId>`. The key 
 * New optional fields: `sides`, `flow`, `drive`, `steps`, `trap`. All are optional; old layouts load unchanged.
 * New kinds: `wallvent`, `sink`, `wc`, `drytoilet`, `floordrain`. The legacy `toilet` is kept and labelled as legacy; it is not converted because dry toilet and water closet cannot be told apart.
 * Behaviour change: water and sewer connections no longer add illustrative air leakage by themselves. Saves whose rules fingerprint changes are reported as having dropped progress.
+* Bundled shelters were redrawn in v1.3 (same IDs). Their rules fingerprint changed, so a stored run on the old drawing is dropped and reported in the load result. Your own layouts and their saves are not touched.

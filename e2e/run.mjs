@@ -535,6 +535,46 @@ await check('v1.3 editor: presets, drive panel, damper steps and trap state surv
 
 
 
+
+const PROOFS = JSON.parse((await import('node:fs')).readFileSync('e2e/out/proofs.json', 'utf8'));
+for (const [label, lid] of [['Koivurinne', 'kerrostalo'], ['Kuusimäen', 'koulu'], ['Kalliohalli', 'halli']]) {
+  await check(`v1.3 challenge on screen, ${lid}: the sealed-operation challenge is solved through the visible controls and a near miss is rejected`, async (p) => {
+    await goTo(p, label);
+    await gotoChallenge(p, 'sulkukäyttöön');
+    const route = PROOFS[lid].sulku;
+    const sets = route.filter((a) => a.t === 'set');
+    for (const a of sets.slice(0, -1)) await setTo(p, a.c, a.s);
+    await request(p, 'Sulkukäyttö'); await adv(p, 30000);
+    await activateBtn(p).click();
+    assert.equal(await p.locator('[data-testid=win]').count(), 0, 'near miss rejected');
+    await p.locator('[data-testid=modebar] button', { hasText: 'Yritä uudelleen' }).click();
+    for (const a of sets) await setTo(p, a.c, a.s);
+    await request(p, 'Sulkukäyttö'); await adv(p, 30000);
+    await activateBtn(p).click();
+    await p.waitForSelector('[data-testid=win]', { timeout: 4000 });
+  });
+}
+
+await check('v1.3 damper in play: graduated steps, the chosen step survives reload', async (p) => {
+  await goTo(p, 'Kuusimäen');
+  await ctl(p, 'PE1').dispatchEvent('click');
+  const ids = await p.locator('g.chip').evaluateAll((els) => els.map((e) => e.getAttribute('data-sid')));
+  assert.deepEqual(ids, ['closed', 'half', 'open'], 'damper steps: ' + ids.join(','));
+  await p.locator('g.chip[data-sid=half]').click();
+  assert.equal(await stateOf(p, 'PE1'), 'half');
+  await p.evaluate(() => window.__suojasim.flush());
+  await p.reload(); await p.waitForSelector('[data-testid=stage] svg'); await goTo(p, 'Kuusimäen');
+  assert.equal(await stateOf(p, 'PE1'), 'half', 'step kept after reload');
+});
+
+await check('v1.3 real clock: a change is saved by itself and a reload restores it, with the real timer running', async (p) => {
+  await goTo(p, 'Koivurinne');
+  await setTo(p, 'PO1', 'open');
+  await p.waitForTimeout(3500);
+  await p.reload(); await p.waitForSelector('[data-testid=stage] svg'); await goTo(p, 'Koivurinne');
+  assert.equal(await stateOf(p, 'PO1'), 'open', 'door state restored from the autosave');
+}, { real: true });
+
 await browser.close();
 for (const r of results) console.log(r.join('  '));
 console.log(`${passed}/${results.length} browser checks passed`);

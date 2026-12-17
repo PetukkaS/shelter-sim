@@ -26,13 +26,13 @@ const gauge: Control = {
     ],
     fallback: 'low',
   },
-  note: L('Kuvitteellinen lukema: seuraa puhaltimen, pellin ja venttiilin asentoa.', 'Fictional reading: follows fan, damper and valve positions.'),
+  note: L('Seuraa puhaltimen, pellin ja venttiilin asentoa.', 'Follows fan, damper and valve positions.'),
 };
 const panel: Control = {
   ...ctrl('PA1', 'panel', 'mittarit', 'Voimapaneeli', 'Power panel', 335, 125),
   initial: 'idle',
   observe: { rules: [{ when: { SK1: 'mains' }, show: 'a' }, { when: { SK1: 'backup', VG1: 'run' }, show: 'b' }], fallback: 'idle' },
-  note: L('Valo A: verkko. Valo B: vara käy. Kuvitteellinen.', 'Lamp A: mains. Lamp B: backup running. Fictional.'),
+  note: L('Valo A: verkko. Valo B: vara käy.', 'Lamp A: mains. Lamp B: backup running.'),
 };
 
 const START: Record<string, string> = { ...READY, SK1: 'mains' };

@@ -356,3 +356,5 @@ button.infotoggle[aria-pressed=true] { background: var(--amber); }
 .crankbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 4px 14px; background: #FFF6E3; border-bottom: 1.2px solid var(--ink); font-size: 13px; }
 .crankbar span { display: inline-flex; gap: 6px; align-items: center; }
 @keyframes tipin { from { opacity: 0 } to { opacity: 1 } }
+
+fieldset[data-testid=drive-panel] label { display: block; margin: 4px 0; }

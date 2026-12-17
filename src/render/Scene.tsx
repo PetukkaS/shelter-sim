@@ -78,7 +78,9 @@ function rockGeom(layout: Layout) {
     const k = 9 + (i % 3) * 5;
     return `M${mx.toFixed(1)} ${my.toFixed(1)}l${((dx / L) * k).toFixed(1)} ${((dy / L) * k).toFixed(1)}`;
   }).join('');
-  return { d, ticks };
+  // Solid rock between rooms: the bounding box minus every room.
+  const gaps = `M${x0} ${y0}H${x1}V${y1}H${x0}Z` + layout.rooms.map((q) => `M${q.x} ${q.y}h${q.w}v${q.h}h${-q.w}Z`).join('');
+  return { d, ticks, gaps };
 }
 
 /** Choose a free corner for a room name so it does not sit under furniture. */
@@ -93,7 +95,7 @@ function labelSpots(layout: Layout, lang: Lang) {
     const text = r.name[lang] || r.name.fi;
     const tw = text.length * 8 + 8, th = 18;
     const spots: [number, number, 'start' | 'end'][] = [
-      [r.x + 12, r.y + 22, 'start'], [r.x + 12, r.y + r.h - 12, 'start'], [r.x + r.w - 12, r.y + 22, 'end'], [r.x + r.w - 12, r.y + r.h - 12, 'end'],
+      [r.x + 12, r.y + 22, 'start'], [r.x + r.w - 12, r.y + 22, 'end'], [r.x + 12, r.y + r.h - 12, 'start'], [r.x + r.w - 12, r.y + r.h - 12, 'end'],
     ];
     const free = spots.find(([x, y, a]) => {
       const x0 = a === 'start' ? x : x - tw, x1 = x0 + tw, y0 = y - th, y1 = y + 4;
@@ -118,6 +120,9 @@ const WorldArt = memo(function WorldArt({ layout, lang, labelK, view }: { layout
           <path d={`M0 0H${w}V${h}H0Z${rock.d}`} fill="url(#cross)" fillRule="evenodd" opacity={0.55} />
           <path d={`M0 0H${w}V${h}H0Z${rock.d}`} fill="url(#stippleDense)" fillRule="evenodd" opacity={0.4} />
           <path d={rock.d} fill={FLOOR.concrete} stroke={INK} strokeWidth={2.2} strokeLinejoin="round" />
+          <path d={rock.gaps} fill="#DDCFAA" fillRule="evenodd" />
+          <path d={rock.gaps} fill="url(#cross)" fillRule="evenodd" opacity={0.55} />
+          <path d={rock.gaps} fill="url(#stippleDense)" fillRule="evenodd" opacity={0.4} />
           <path d={rock.ticks} stroke={INK} strokeWidth={1} fill="none" strokeLinecap="round" opacity={0.75} />
         </g>
       )}
