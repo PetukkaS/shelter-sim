@@ -35,7 +35,7 @@ export type Sat = 'yes' | 'no' | 'unknown';
 export const SEARCH_BUDGET = 300_000;
 
 /** Is there some assignment satisfying the final-state predicate? Exhaustive within the budget; beyond it the answer is 'unknown', never 'yes'. */
-export function satisfiable(l: Layout, p: Pred, budget: number = SEARCH_BUDGET): Sat {
+export function satisfiable(l: Layout, p: Pred, budget: number = SEARCH_BUDGET, reduce = true): Sat {
   const refs = { controls: new Set<string>(), modes: new Set<string>(), states: [] as [string, string][] };
   predRefs(p, refs);
   for (const m of refs.modes) { const md = l.modes.find((x) => x.id === m); if (md) for (const c of Object.keys(md.requires)) refs.controls.add(c); }
@@ -48,16 +48,28 @@ export function satisfiable(l: Layout, p: Pred, budget: number = SEARCH_BUDGET):
     for (const r of c.observe?.rules ?? []) for (const k of Object.keys(r.when)) if (!refs.controls.has(k)) { refs.controls.add(k); queue.push(k); }
   }
   const cs = [...refs.controls].map((id) => l.controls.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c && !isReadonlyKind(c.kind));
+  // Search domain per control. When nothing measures the environment, a state that no mode, goal or rule names behaves like
+  // any other unnamed state of the same control (the final-state predicate only reads named states), so one stand-in is enough.
+  const measuresEnv = !reduce || JSON.stringify(p).includes('"t":"env"');
+  const named = new Set(refs.states.map(([c, s2]) => `${c}\u0000${s2}`));
+  for (const m of refs.modes) { const md = l.modes.find((x) => x.id === m); if (md) for (const [c, s2] of Object.entries(md.requires)) named.add(`${c}\u0000${s2}`); }
+  for (const c of cs) for (const r of l.controls.filter((x) => isReadonlyKind(x.kind) && x.observe)) for (const ru of r.observe!.rules) if (ru.when[c.id]) named.add(`${c.id}\u0000${ru.when[c.id]}`);
+  const domain = cs.map((c) => {
+    if (measuresEnv) return c.states;
+    const keep = c.states.filter((x) => named.has(`${c.id}\u0000${x.id}`));
+    const other = c.states.find((x) => !named.has(`${c.id}\u0000${x.id}`));
+    return other ? [...keep, other] : keep;
+  });
   let total = 1;
-  for (const c of cs) { total *= c.states.length; if (total > budget) return 'unknown'; }
+  for (const d of domain) { total *= d.length; if (total > budget) return 'unknown'; }
   const base = startRun(l);
   const idx = cs.map(() => 0);
   for (let n = 0; n < total; n++) {
     const raw = { ...base.states };
-    cs.forEach((c, i) => { raw[c.id] = c.states[idx[i]].id; });
+    cs.forEach((c, i) => { raw[c.id] = domain[i][idx[i]].id; });
     const run = withDerived(l, { ...base, states: raw });
     if (evalPred(l, run, p, true)) return 'yes';
-    for (let i = 0; i < idx.length; i++) { if (++idx[i] < cs[i].states.length) break; idx[i] = 0; }
+    for (let i = 0; i < idx.length; i++) { if (++idx[i] < domain[i].length) break; idx[i] = 0; }
   }
   return 'no';
 }

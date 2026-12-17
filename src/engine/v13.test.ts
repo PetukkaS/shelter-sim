@@ -243,3 +243,22 @@ describe('v1.3 M5 bundled shelters', () => {
     expect(analyse(school, { ...states, IK1: 'high' }, false).drivers.IK1.effective).toBe(false);
   });
 });
+
+describe('v1.3 solver domain reduction', () => {
+  it('gives the same verdict as full enumeration on the bundled shelters', async () => {
+    const { BUNDLED } = await import('../data');
+    const { satisfiable } = await import('./validate');
+    for (const l of BUNDLED) for (const m of l.modes) {
+      const p = { t: 'mode', m: m.id } as const;
+      const full = satisfiable(l, p, 2_000_000, false);
+      expect(satisfiable(l, p)).toBe(full);
+    }
+  });
+  it('reduces the search without hiding an unsatisfiable goal', async () => {
+    const { satisfiable } = await import('./validate');
+    const l = blankLayout(); const a = addControl(l, 'fanunit', 100, 100);
+    const lay = { ...a.layout, controls: a.layout.controls.map((c) => ({ ...c, states: [...c.states, { id: 'x1', label: { fi: 'x', en: 'x' } }, { id: 'x2', label: { fi: 'y', en: 'y' } }] })), modes: [{ id: 'm', name: { fi: 'm', en: 'm' }, requires: { [a.id]: 'nope' } }] };
+    expect(satisfiable(lay, { t: 'mode', m: 'm' })).toBe('no');
+    expect(satisfiable(lay, { t: 'mode', m: 'm' }, 1)).toBe('no');
+  });
+});
