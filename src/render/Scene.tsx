@@ -170,7 +170,7 @@ const WorldArt = memo(function WorldArt({ layout, lang, labelK, view }: { layout
         <rect width={172} height={26} fill="none" stroke={INK} strokeWidth={1.2} />
         <rect x={2.5} y={2.5} width={167} height={21} fill="none" stroke={INK} strokeWidth={0.5} />
         <text x={8} y={12} fontFamily={SERIF} fontSize={8.6} fill={INK} fontWeight={700} letterSpacing={0.5}>{(layout.name[lang] || layout.name.fi).slice(0, 34).toUpperCase()}</text>
-        <text x={8} y={21} fontFamily={SERIF} fontStyle="italic" fontSize={7.6} fill={INK}>{lang === 'fi' ? 'Piirros 1 · kuvitteellinen · ei mittakaavassa' : 'Drawing 1 · fictional · not to scale'}</text>
+        <text x={8} y={21} fontFamily={SERIF} fontStyle="italic" fontSize={7.6} fill={INK}>{lang === 'fi' ? 'Piirros 1' : 'Drawing 1'}</text>
       </g>
       {labelSpots(layout, lang).map((r) => (
         <text key={'t' + r.id} x={r.x} y={r.y} textAnchor={r.anchor} fontFamily={SERIF} fontStyle="italic" fontSize={13 * labelK} fill={INK} opacity={0.88} letterSpacing={0.6} stroke={draw ? '#FFFDF5' : FLOOR.concrete} strokeWidth={3 * labelK} paintOrder="stroke" style={{ pointerEvents: 'none' }}>{r.text}</text>
@@ -341,7 +341,7 @@ function SceneImpl(p: SceneProps) {
               return (
                 <g key={c.id} transform={`translate(${c.x} ${c.y}) rotate(${c.rot})`}
                   data-cid={c.id} data-state={sid} data-selected={p.selected === c.id ? '1' : undefined} className="ctl"
-                  tabIndex={0} role="button"
+                  tabIndex={0} role={ro ? 'img' : 'button'}
                   aria-label={`${c.id} ${c.name[lang]}: ${stateLabel(c, sid)[lang]}`}
                   onPointerEnter={(e) => { if (e.pointerType === 'mouse') p.setHover(c.id); }}
                   onPointerLeave={(e) => { if (e.pointerType === 'mouse') p.setHover(null); }}
@@ -371,7 +371,7 @@ function SceneImpl(p: SceneProps) {
                       if (c.states.length > 2) p.setOpen(p.open === c.id ? null : c.id); else p.onControl?.(c.id);
                     } else if (e.key === 'Escape') { p.setOpen(null); p.setHover(null); }
                   }}
-                  style={{ cursor: 'pointer', outline: 'none' }}>
+                  style={{ cursor: ro ? 'default' : 'pointer', outline: 'none' }}>
                   <rect x={-Math.max(b.lw + 10, 40 * s) / 2} y={-Math.max(b.lh + 10, 40 * s) / 2 + b.lcy} width={Math.max(b.lw + 10, 40 * s)} height={Math.max(b.lh + 10, 40 * s)} fill="transparent" />
                 </g>
               );

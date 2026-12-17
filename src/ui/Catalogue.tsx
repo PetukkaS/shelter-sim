@@ -31,7 +31,7 @@ export function Catalogue({ lang, onPick, onClose, standalone }: Props) {
       <svg width={0} height={0} aria-hidden="true" style={{ position: 'absolute' }}><Defs /></svg>
       <header className="cat-head">
         <h2>{L('Laitekatalogi', 'Equipment catalogue')}</h2>
-        <p>{L('Kuvitteellisia malleja. Jokainen asento näkyy sekä kuvana että piirustussymbolina. Mittarit ja paneelit ovat vain lukemia.', 'Fictional models. Every state is shown as an illustration and as a drawing symbol. Gauges and panels are readings only.')}</p>
+        <p>{L('Jokainen asento näkyy kuvana ja piirustussymbolina.', 'Every state shows as an illustration and as a drawing symbol.')}</p>
         {onClose && <button className="t" onClick={onClose}>{L('Sulje', 'Close')}</button>}
       </header>
       {fam.map(([id, f]) => {

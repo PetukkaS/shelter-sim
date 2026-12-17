@@ -131,7 +131,7 @@ export function validateLayout(l: Layout): Issue[] {
     if (c.group !== undefined && !groupIds.has(c.group)) out.push(E(c.id, `Ryhmää "${c.group}" ei ole.`, `Group "${c.group}" does not exist.`));
     if (new Set(c.states.map((s) => s.id)).size !== c.states.length) out.push(E(c.id, 'Tilojen tunnisteet toistuvat.', 'State IDs repeat.'));
     if (isReadonlyKind(c.kind)) {
-      if (!c.observe) out.push(W(c.id, 'Vain lukemana toimivalla kohteella ei ole havaintosääntöjä.', 'Read-only object has no observation rules.'));
+      if (!c.observe) out.push(W(c.id, 'Mittarin sääntö puuttuu.', 'The gauge has no rule.'));
       for (const r of c.observe?.rules ?? []) {
         for (const [k, v] of Object.entries(r.when)) {
           const t = l.controls.find((x) => x.id === k);
@@ -142,7 +142,7 @@ export function validateLayout(l: Layout): Issue[] {
         if (!c.states.some((s) => s.id === r.show)) out.push(E(c.id, `Sääntö näyttää tilaa "${r.show}", jota ei ole.`, `Rule shows state "${r.show}", which does not exist.`));
       }
       if (c.observe && !c.states.some((s) => s.id === c.observe!.fallback)) out.push(E(c.id, 'Oletuslukemaa ei ole kohteen tilojen joukossa.', 'Fallback reading is not one of the states.'));
-    } else if (c.observe) out.push(W(c.id, 'Havaintosäännöt vaikuttavat vain lukemana toimiviin kohteisiin.', 'Observation rules only apply to read-only objects.'));
+    } else if (c.observe) out.push(W(c.id, 'Säännöt kuuluvat vain mittareille ja paneeleille.', 'Rules belong only to gauges and panels.'));
     if (!l.rooms.some((r) => c.x >= r.x && c.x <= r.x + r.w && c.y >= r.y && c.y <= r.y + r.h)) out.push(W(c.id, 'Esine on huoneiden ulkopuolella.', 'Object is outside every room.'));
   }
   for (const m of l.modes) {

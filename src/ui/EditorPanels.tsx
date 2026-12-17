@@ -349,7 +349,6 @@ export function ModesPanel({ lang, draft, commit, setSel, issues }: PanelProps) 
   return (
     <div className="form wide">
       <h3>{t('Tilat ja matriisi', 'Modes and matrix')}</h3>
-      <p className="muted">{t('Termi on pelkkä nimike Sisäministeriön julkaisun 2026:1 kohdasta 5.3. Se ei määritä laitteiden asentoja eikä ole ohje.', 'A term is only a label from section 5.3 of Ministry of the Interior publication 2026:1. It does not set equipment positions and is not guidance.')}</p>
       <p className="muted">{t('Jokainen sarake on peliin kuuluva tila. Valitse jokaiselle kohteelle vaadittu tila tai jätä rajaamatta (–).', 'Each column is a game mode. Pick the required state per object or leave it unconstrained (–).')}</p>
       <div className="mtx" data-scroll="1">
         <table className="matrix ed">

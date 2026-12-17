@@ -18,12 +18,12 @@ const rules = (a: Record<string, string>, show: string) => ({ when: a, show });
 const gauge: Control = {
   ...ctrl('GA1', 'gauge', '', 'Tuloilmamittari', 'Supply gauge', 600, 300), initial: 'mid',
   observe: { rules: [rules({ IK1: 'high', PE1: 'open', VA1: 'open' }, 'high'), rules({ IK1: 'high' }, 'mid'), rules({ IK1: 'low' }, 'mid')], fallback: 'low' },
-  note: L('Kuvitteellinen lukema: seuraa tulopuhaltimen, pellin ja venttiilin asentoa.', 'Fictional reading: follows supply fan, damper and valve positions.'),
+  note: L('Seuraa tulopuhaltimen, pellin ja venttiilin asentoa.', 'Follows supply fan, damper and valve positions.'),
 };
 const panel: Control = {
   ...ctrl('PA1', 'panel', '', 'Voimapaneeli', 'Power panel', 1040, 380), initial: 'a',
   observe: { rules: [rules({ SK1: 'mains' }, 'a'), rules({ SK1: 'backup', VG1: 'run' }, 'b')], fallback: 'idle' },
-  note: L('Valo A: verkko. Valo B: vara käy. Kuvitteellinen.', 'Lamp A: mains. Lamp B: backup running. Fictional.'),
+  note: L('Valo A: verkko. Valo B: vara käy.', 'Lamp A: mains. Lamp B: backup running.'),
 };
 const START: Record<string, string> = { ...READY, SK1: 'mains' };
 

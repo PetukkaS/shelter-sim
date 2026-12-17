@@ -16,6 +16,7 @@ interface Props {
 export function Header(p: Props) {
   const { lang } = p;
   const [menu, setMenu] = useState(false);
+  const [about, setAbout] = useState(false);
   const [users, setUsers] = useState<UserEntry[]>([]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (menu) setUsers(listUser()); p.onMenu?.(menu); }, [menu]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -63,6 +64,15 @@ export function Header(p: Props) {
         {seg('edit', 'draw')}
       </nav>
       <div className="right">
+        <div className="menuwrap">
+          <button className="lang" aria-haspopup="true" aria-expanded={about} onClick={() => setAbout(!about)}>{lang === 'fi' ? 'Tietoja' : 'About'}</button>
+          {about && (
+            <div className="menu about" role="dialog" aria-label={lang === 'fi' ? 'Tietoja' : 'About'} onKeyDown={(e) => { if (e.key === 'Escape') setAbout(false); }}>
+              <p>{lang === 'fi' ? 'Suoja on selaimessa toimiva suojasimulaattori ja karttaeditori.' : 'Suoja is a browser shelter simulator and map editor.'}</p>
+              <a href="https://github.com/PetukkaS/shelter-sim/blob/main/docs/equipment-sources.md" target="_blank" rel="noreferrer">{lang === 'fi' ? 'Lähteet ja mallin rajat' : 'Sources and model limits'}</a>
+            </div>
+          )}
+        </div>
         <button className="lang" onClick={() => p.setLang(lang === 'fi' ? 'en' : 'fi')} aria-label="Language">{tr(lang, 'language')}</button>
       </div>
     </header>

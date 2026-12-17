@@ -116,7 +116,6 @@ export function tipFor(c: Control, now: L10n, why?: L10n | null): Tip {
   if (e?.connection) lines.push(e.connection);
   if (e?.options) lines.push(T('Valinnat: ' + e.options.fi, 'Options: ' + e.options.en));
   if (e?.auto) lines.push(T('Automaattinen: ' + e.auto.fi, 'Automatic: ' + e.auto.en));
-  if (spec.readonly) lines.push(T('Vain lukema.', 'Read-only.'));
   lines.push(T('Nyt: ' + now.fi, 'Now: ' + now.en));
   if (why) lines.push(T('Ei vaikutusta: ' + why.fi, 'No effect: ' + why.en));
   return { title: c.name, lines };

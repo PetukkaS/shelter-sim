@@ -36,7 +36,7 @@ export function Inspector({ layout, lang, run, id, onClose, onSet, onCabinet }: 
         </svg>
         <div className="insp-title">
           <b>{c.name[lang]}</b>
-          <span className="insp-meta"><span className="rid">{c.id}</span> · {FAMILIES[k.family].name[lang]}{ro && <> · <i>{tr(lang, 'readOnly')}</i></>}</span>
+          <span className="insp-meta"><span className="rid">{c.id}</span> · {FAMILIES[k.family].name[lang]}</span>
           <span className="insp-state">{ro ? tr(lang, 'readingOf') : tr(lang, 'now')}: <b data-testid="insp-state">{stateLabel(c, cur)[lang]}</b></span>
         </div>
         <button className="icon" onClick={onClose} aria-label={tr(lang, 'closeInspector')} title={tr(lang, 'closeInspector')}>×</button>

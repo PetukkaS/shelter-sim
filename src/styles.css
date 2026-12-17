@@ -243,7 +243,6 @@ details summary { cursor: pointer; font-size: 13px; font-weight: 600; }
 .dial figcaption { display: flex; flex-direction: column; align-items: center; font-size: 12.5px; }
 .dial figcaption small { font-size: 11px; opacity: .7; font-style: italic; }
 .needle { transition: transform .9s cubic-bezier(.3,.6,.3,1); transform-box: view-box; transform-origin: 0 0; }
-.instr-note { margin: 0; font-size: 11px; font-style: italic; opacity: .7; }
 @media (prefers-reduced-motion: reduce) { .needle { transition: none; } }
 
 /* ---- line card document ---- */
@@ -277,7 +276,6 @@ details summary { cursor: pointer; font-size: 13px; font-weight: 600; }
 .rid { font-family: var(--mono); font-size: 11.5px; color: var(--teal); font-weight: 700; }
 .doc .matrix tr.row { cursor: pointer; } .doc .matrix tr.row.hot { background: rgba(81,123,120,.12); }
 .doc .matrix tr.row.sel { outline: 2.5px solid var(--amber); outline-offset: -2px; background: rgba(217,154,54,.16); }
-.doc-foot { flex: none; padding: 4px 14px 8px; font-size: 11.5px; font-style: italic; opacity: .75; }
 @media (max-width: 900px) {
   .doc-body { grid-template-columns: 1fr; grid-template-rows: minmax(0, 42%) minmax(0, 1fr); }
   .doc-hint { font-size: 11.5px; } .doc-head { padding: 6px 8px; }
@@ -288,7 +286,7 @@ details summary { cursor: pointer; font-size: 13px; font-weight: 600; }
   .modebar { padding: 4px 8px; max-height: 46vh; overflow: auto; }
   .main { flex-direction: column; }
   .instr { width: auto; flex-direction: row; border-left: 0; border-top: 1.5px solid var(--ink); padding: 4px 8px; gap: 8px; justify-content: center; align-items: center; }
-  .dial { flex: none; width: 96px; } .dial figcaption { font-size: 11px; } .instr-note { display: none; }
+  .dial { flex: none; width: 96px; } .dial figcaption { font-size: 11px; }
   .mb-btns { margin-left: 0; }
 }
 .stage .zoombox { top: 10px; left: 10px; }
@@ -343,3 +341,6 @@ details summary { cursor: pointer; font-size: 13px; font-weight: 600; }
 .tipdetail { animation: tipin 0.12s ease 0.4s backwards; }
 @keyframes tipin { from { opacity: 0 } to { opacity: 1 } }
 @media (prefers-reduced-motion: reduce) { .tipdetail { animation-duration: 0s; } }
+
+.menu.about { right: 0; left: auto; min-width: 240px; padding: 10px 12px; }
+.menu.about p { margin: 0 0 6px; }

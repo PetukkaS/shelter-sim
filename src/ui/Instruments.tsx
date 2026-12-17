@@ -56,7 +56,6 @@ export function Instruments({ layout, run, lang }: { layout: Layout; run: Run; l
         label={(v) => String(Math.round(v))} reading={`${pRel > 0 ? '+' : ''}${pRel}`} trend={tr0.p} trendText={tt(tr0.p)} />
       <Dial id="temperature" title={tr(lang, 'temperature')} sub="°C" value={T} lo={T_MIN} hi={T_MAX} major={5} minor={1}
         label={(v) => String(Math.round(v))} reading={`${T.toFixed(1)}`} trend={tr0.T} trendText={tt(tr0.T)} />
-      <p className="instr-note">{tr(lang, 'instrNote')}</p>
     </aside>
   );
 }
