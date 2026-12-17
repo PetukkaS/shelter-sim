@@ -167,11 +167,32 @@ const LinjaKaappi = () => (
   </g>
 );
 
+
+const IvUnit = ({ si }: SymProps) => <g><rect {...k} x={-38} y={-20} width={76} height={40} fill={W} /><circle {...f} cx={-14} r={13} /><path d={si ? 'M-14 -9V9M-23 0H-5' : 'M-23 -9L-5 9'} {...f} /><text x={14} y={3.5} textAnchor="middle" fontFamily="ui-monospace,monospace" fontSize={10} fontWeight={700} fill={INK}>IV</text><path d="M-43 0H-38M38 0H43" {...k} /></g>;
+const Diverter = ({ si }: SymProps) => <g><rect {...k} x={-24} y={-18} width={48} height={36} fill={W} /><path d={`M-30 0H-24M24 -14H30M24 14H30M-24 0H-6L6 ${si ? 14 : -14}H24`} {...k} /><path d={`M10 ${si ? -14 : 14}H24`} {...f} strokeDasharray="2 2" /><text x={-30} y={-5} fontFamily="ui-monospace,monospace" fontSize={7} fontWeight={700} fill={INK} textAnchor="middle">C</text></g>;
+const Grille = ({ out, mark }: { out: boolean; mark?: string }) => <g><rect {...k} x={-18} y={-3} width={36} height={14} fill={W} />{[-12, -6, 0, 6, 12].map((x) => <path key={x} d={`M${x} 0L${x + 3} 8`} {...f} />)}<path d="M0 -3V-15" {...k} /><path d={out ? 'M-3 -8L0 -5L3 -8' : 'M-3 -10L0 -13L3 -10'} {...f} />{mark && <text x={0} y={22} textAnchor="middle" fontFamily="ui-monospace,monospace" fontSize={7.5} fontWeight={700} fill={INK}>{mark}</text>}</g>;
+const Intake = () => <Grille out={false} />;
+const Outlet = () => <Grille out />;
+const WMain = () => <Grille out={false} mark="V" />;
+const SOut = () => <Grille out mark="J" />;
+const Diffuser = () => <g><rect {...k} x={-20} y={-13} width={40} height={26} fill={W} /><circle {...f} r={9} /><circle {...f} r={4.5} /><path d="M-24 0H-20" {...k} /><path d="M-9 -20L0 -16L9 -20" {...f} /></g>;
+const ExhIn = () => <g><rect {...k} x={-20} y={-13} width={40} height={26} fill={W} /><circle {...f} r={9} /><circle {...f} r={4.5} /><path d="M20 0H24" {...k} /><path d="M-9 -16L0 -20L9 -16" {...f} /></g>;
+const Dev = ({ relief, closure, dev }: { relief: boolean; closure: boolean; dev?: SymProps['dev'] }) => (
+  <g><rect {...k} x={-20} y={-4} width={40} height={16} fill={W} /><path d="M0 -4V-16" {...k} />
+    {relief && <path d="M-15 8C-13 3 -11 13 -9 8S-5 3 -3 8" {...f} />}
+    {closure && <path d={`M10 8L${dev?.phase === 'closed' || dev?.phase === 'residual' ? '1 8' : '2 0'}`} {...k} />}
+    <text x={0} y={-19} textAnchor="middle" fontFamily="ui-monospace,monospace" fontSize={6.5} fontWeight={700} fill={INK}>{relief && closure ? 'P+S' : relief ? 'P' : 'S'}</text></g>
+);
+const Relief = (p: SymProps) => <Dev relief closure={false} dev={p.dev} />;
+const Backflow = (p: SymProps) => <Dev relief={false} closure dev={p.dev} />;
+const ReliefClosure = (p: SymProps) => <Dev relief closure dev={p.dev} />;
+
 const LINE: Record<ControlKind, (p: SymProps) => ReactElement> = {
   lamp: Lamp, desklamp: Small, reading: Small, switch: Switch, divider: Divider, sign: Sign, selector: Selector, cupboard: Cupboard, bin: Bin, chairs: Chairs,
   hatch: Hatch, door: Door, vent: Vent, boards: Boards,
   gdoor: GDoor, pesc: Esc, wvalve: WValve, svalve: SValve, linjakaappi: LinjaKaappi,
   pdoor: PDoor, phatch: PHatch, fanunit: FanUnit, filter: Filter, valve: Valve, damper: Damper, gauge: Gauge, panel: Panel, elcab: ElCab, generator: Generator, watertank: WaterTank, toilet: Toilet,
+  ivunit: IvUnit, diverter: Diverter, intake: Intake, diffuser: Diffuser, exhin: ExhIn, outlet: Outlet, relief: Relief, backflow: Backflow, reliefclosure: ReliefClosure, wmain: WMain, sout: SOut,
 };
 export function LineSymbol(p: SymProps & { kind: ControlKind }) { const C = LINE[p.kind]; return <C {...p} />; }
 

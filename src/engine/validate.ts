@@ -122,7 +122,7 @@ export function validateLayout(l: Layout): Issue[] {
   if (!l.controls.length) out.push(W('', 'Lisää esineitä, joita pelaaja voi ohjata.', 'Add objects the player can operate.'));
   for (const c of l.controls) {
     if (!c.states.some((s) => s.id === c.initial)) out.push(E(c.id, `Aloitustila "${c.initial}" ei ole kohteen tilojen joukossa.`, `Initial state "${c.initial}" is not one of the states.`));
-    if (!groupIds.has(c.group)) out.push(E(c.id, `Ryhmää "${c.group}" ei ole.`, `Group "${c.group}" does not exist.`));
+    if (c.group !== undefined && !groupIds.has(c.group)) out.push(E(c.id, `Ryhmää "${c.group}" ei ole.`, `Group "${c.group}" does not exist.`));
     if (new Set(c.states.map((s) => s.id)).size !== c.states.length) out.push(E(c.id, 'Tilojen tunnisteet toistuvat.', 'State IDs repeat.'));
     if (isReadonlyKind(c.kind)) {
       if (!c.observe) out.push(W(c.id, 'Vain lukemana toimivalla kohteella ei ole havaintosääntöjä.', 'Read-only object has no observation rules.'));

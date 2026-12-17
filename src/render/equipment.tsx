@@ -184,23 +184,23 @@ export function Valve({ si }: SymProps) {
 
 /* ------------------------------------------------------------------- damper */
 export function Damper({ si, n }: SymProps) {
-  const a = [90, 45, 0][Math.min(si, 2)] ?? 0;
+  // Butterfly damper: a round bore with a disc on a shaft. Closed = disc across the bore, half = turned, open = edge-on.
+  const k = [1, 0.5, 0.06][Math.min(si, 2)] ?? 1;
   const lev = [-52, 0, 52][Math.min(si, 2)] ?? 0;
   void n;
   return (
     <g>
       <rect x={-23} y={-10} width={50} height={26} rx={1.5} {...shadow} />
       <rect {...ln} x={-25} y={-12} width={50} height={24} fill={PAPER} />
-      <rect {...thin} x={-25} y={-8.5} width={50} height={17} fill="url(#hatchSoft)" />
       <Flange x={-28} y={-12} w={3.6} h={24} /><Flange x={24.4} y={-12} w={3.6} h={24} />
-      {/* blade */}
-      <g transform={`rotate(${a})`}>
-        <rect {...ln} x={-11.5} y={-1.6} width={23} height={3.2} rx={1} fill={STEEL} />
-        <path d="M-10 0H10" {...hair} />
-      </g>
-      <circle r={2.4} {...ln} fill={INK} />
+      {/* bore and disc */}
+      <circle {...ln} r={10.6} fill="url(#hatchSoft)" />
+      <circle {...thin} r={8.8} fill={PAPER} opacity={0.9} />
+      <ellipse {...ln} rx={Math.max(1.1, 8.6 * k)} ry={8.6} fill={STEEL} />
+      <path d="M0 -10.6V10.6" {...thin} />
+      <circle r={2} {...ln} fill={INK} />
       {/* flow arrows */}
-      <g stroke={INK} strokeWidth={0.6} fill="none" opacity={0.45}><path d="M-22 -10.2H-16M-18 -11.8L-16 -10.2L-18 -8.6M16 10.2H22M20 8.6L22 10.2L20 11.8" /></g>
+      <g stroke={INK} strokeWidth={0.6} fill="none" opacity={0.45}><path d="M-24 -10.2H-16M-20 -11.8L-16 -10.2L-20 -8.6M16 10.2H24M20 8.6L24 10.2L20 11.8" /></g>
       {/* lever on a three-notch quadrant */}
       <path d="M-14 12L-14 16A14 14 0 0 0 14 16V12" {...thin} />
       {[-52, 0, 52].map((d) => <path key={d} d={`M${Math.sin(rad(d)) * 12} ${12 + (1 - Math.cos(rad(d))) * 4 + 2}l${Math.sin(rad(d)) * 3} 3`} {...ln} strokeWidth={0.8} />)}

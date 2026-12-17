@@ -146,12 +146,12 @@ describe('activation never names the failing object', () => {
 
 describe('schema 4 migration', () => {
   for (const [n, l] of SHELTERS) {
-    it(`${n}: round trip is lossless, and a schema 3 file imports as 4 with no data loss`, () => {
+    it(`${n}: round trip is lossless, and a schema 3 file imports as 5 with no data loss`, () => {
       const t = importJson(exportJson(l)); expect(t.ok).toBe(true);
       const o = JSON.parse(exportJson(l)); o.version = 3; o.layout.schema = 3; delete o.layout.sim;
       const r = importJson(JSON.stringify(o));
       expect(r.ok).toBe(true);
-      if (r.ok) { expect(r.layout.schema).toBe(4); expect(r.layout.controls.length).toBe(l.controls.length); expect(r.layout.lines!.length).toBe(l.lines!.length); }
+      if (r.ok) { expect(r.layout.schema).toBe(5); expect(r.layout.controls.length).toBe(l.controls.length); expect(r.layout.lines!.length).toBe(l.lines!.length); }
     });
   }
   it('a file with an unknown environment condition field is rejected safely', () => {
