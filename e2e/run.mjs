@@ -211,6 +211,7 @@ await check('blackout stays solvable with the flashlight only: backup power rout
   const state = await stateRun(p); void state;
   for (const [id, st] of [['SK1', 'backup'], ['VG1', 'run'], ['PE1', 'closed'], ['PE2', 'half'], ['SU1', 'inline'], ['VV1', 'closed'], ['VJ1', 'closed']]) {
     await beamTo(p, id);
+    await ctl(p, id).waitFor({ timeout: 8000 }).catch(() => { throw new Error('not lit/visible in blackout: ' + id); });
     await setTo(p, id, st);
   }
   await request(p, 'Suodatuskäyttö');
