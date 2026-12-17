@@ -18,6 +18,8 @@
 import { CONTROL_KINDS } from './kinds';
 import { EV_GAIN, G_DEV, deviceState, eventPending, eventTime, hasClosure, hasRelief, paramsOf } from './devices';
 import { analyse } from './network';
+import { airPathLeak } from './airpaths';
+import { exteriorWallDevices, wallInfo } from './wallconn';
 import type { Control, EnvState, Layout, Run } from './types';
 
 /** What the environment needs of a run: positions, power and (for the synthetic fixture) simulated time. */
@@ -146,29 +148,52 @@ const q6 = (v: number) => Math.round(v * 1e6) / 1e6;
  * a connected path reaches; water and sewer penetrations leak only when the line really reaches inside. Entrances and
  * door seals still come from `sim` because they describe the enclosure, not equipment connections.
  */
-export function graphLeakage(l: Layout, run: EqRun, p: number): { total: number; ingress: number; open: number } {
+/** One relief, closure or vent term of the enclosure: a ducted sink reached through the network, or a standalone exterior wall opening. */
+export interface Term { c: Control; path: number; wall: boolean }
+export function deviceTerms(l: Layout, an: ReturnType<typeof analyse>): Term[] {
+  const out: Term[] = [];
+  for (const sk of an.sinks) { const c = ctl(l, sk.id); if (c) out.push({ c, path: sk.path, wall: false }); }
+  // Each physical wall opening counts once, however many ducts or lines happen to pass nearby.
+  for (const w of exteriorWallDevices(l)) out.push({ c: w.c, path: 1, wall: true });
+  return out;
+}
+
+/**
+ * Graph mode (schema 5). Supply and extract come from effective, connected drivers; exhaust leakage from the sinks that
+ * a connected path reaches; standalone wall openings from the walls themselves (schema 6). Water and sewer lines add
+ * air leakage only through an explicit modelled air path (see airPaths). Entrances and door seals still come from `sim`
+ * because they describe the enclosure, not equipment connections. `dir` is the sign of the net flow when the pressure
+ * does not know it yet (0 = unknown).
+ */
+export function graphLeakage(l: Layout, run: EqRun, p: number, dir: 1 | 0 | -1 = 0): { total: number; ingress: number; open: number } {
   const states = run.states;
   const an = analyse(l, states, powerAvailable(l, run));
   const sim = l.sim ?? {};
   let g = G_SHELL;
   for (const grp of sim.entrances ?? []) g += series(grp.map((id) => doorConductance(ctl(l, id), states[id])));
   for (const id of sim.seals ?? []) { const c = ctl(l, id); if (c && isDoorLike(c)) g += penetrationConductance(c, states[id]); }
-  for (const pen of an.penetrations) {
-    const c = ctl(l, pen.id);
-    const coef = c?.kind === 'sout' ? 0.245 : 0.115;
-    g += 0.005 + coef * Math.min(1, pen.open);
-  }
+  g += airPathLeak(l, an, p);
   let ingress = 0, open = 0;
   const t = eventTime(run.simMs ?? 0, run.reverseAt);
-  for (const sk of an.sinks) {
-    const c = ctl(l, sk.id); if (!c) continue;
+  const ev = t !== null && t < 12;
+  for (const { c, path, wall } of deviceTerms(l, an)) {
     const q = paramsOf(c);
-    if (sk.kind === 'outlet') { g += G_DEV * sk.path; if (t !== null && t < 12) ingress += EV_GAIN * G_DEV * sk.path; continue; }
+    if (c.kind === 'outlet') { g += G_DEV * path; if (ev) ingress += EV_GAIN * G_DEV * path; continue; }
+    if (c.kind === 'wallvent') {
+      const info = wall ? wallInfo(l, c) : null;
+      const allowOut = info ? info.allowOut : true, allowIn = info ? info.allowIn : true;
+      const f = states[c.id] === 'open' ? 1 : 0;
+      // A vent that only lets air one way passes nothing against that way: it counts while the net flow runs along it.
+      const counts = f > 0 && (dir === 0 ? allowOut || allowIn : dir > 0 ? allowOut : allowIn);
+      if (counts) g += G_DEV * path * f;
+      if (ev && f > 0 && allowIn) ingress += EV_GAIN * G_DEV * path * f;
+      continue;
+    }
     const ds = deviceState(c, p, run.simMs ?? 0, run.reverseAt);
     // closed (or residual) conductance always counts; the part above it counts only while the device passes air
-    g += G_DEV * sk.path * (hasRelief(c.kind) ? q.residual : ds.fraction);
-    if (hasRelief(c.kind) && p >= q.threshold) { open += G_DEV * sk.path * (1 - q.residual); }
-    if (t !== null && t < 12) ingress += EV_GAIN * G_DEV * sk.path * (hasClosure(c.kind) ? Math.max(ds.fraction, hasRelief(c.kind) && p < q.threshold ? q.residual : 0) : q.residual);
+    g += G_DEV * path * (hasRelief(c.kind) ? q.residual : ds.fraction);
+    if (hasRelief(c.kind) && p >= q.threshold) { open += G_DEV * path * (1 - q.residual); }
+    if (ev) ingress += EV_GAIN * G_DEV * path * (hasClosure(c.kind) ? Math.max(ds.fraction, hasRelief(c.kind) && p < q.threshold ? q.residual : 0) : q.residual);
   }
   return { total: g, ingress, open };
 }
@@ -177,12 +202,14 @@ function graphEquilibrium(l: Layout, run: EqRun, powered: boolean): EnvState {
   const an = analyse(l, run.states, powered);
   const qin = an.supplyQ, qout = an.extractQ;
   const t = eventTime(run.simMs ?? 0, run.reverseAt);
-  const base = graphLeakage(l, run, 0);
+  const raw = graphLeakage(l, run, 0);
+  const hint = ((qin - qout - (t !== null ? raw.ingress : 0)) >= 0 ? 1 : -1) as 1 | -1;
+  const base = graphLeakage(l, run, 0, hint);
   const net = qin - qout - (t !== null ? base.ingress : 0);
   let p = clamp((net / base.total) * P_GAIN, P_MIN, P_MAX);
   if (net > 0) {
     // relief devices open one by one, lowest threshold first, and hold the pressure at their threshold
-    const sinks = an.sinks.filter((s) => { const c = ctl(l, s.id); return !!c && hasRelief(c.kind); }).map((s) => ({ s, c: ctl(l, s.id)!, th: paramsOf(ctl(l, s.id)!).threshold })).sort((a, b) => a.th - b.th);
+    const sinks = deviceTerms(l, an).filter((s) => hasRelief(s.c.kind)).map((s) => ({ s, c: s.c, th: paramsOf(s.c).threshold })).sort((a, b) => a.th - b.th);
     let g = base.total;
     for (const d of sinks) {
       const q = paramsOf(d.c);

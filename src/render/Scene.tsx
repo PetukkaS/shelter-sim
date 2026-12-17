@@ -20,6 +20,8 @@ import type { NetHighlight } from './NetLayer';
 import { analyse, networkOfControl, networkOf as networkOfEdge } from '../engine/network';
 import { powerAvailable } from '../engine/physics';
 import { PHASE_LABEL, deviceState, isDevice } from '../engine/devices';
+import { connOf, isWallDevKind } from '../engine/kinds';
+import { passOf } from '../engine/wallconn';
 
 const T = 8; // wall thickness
 const DRAW_BG = '#FBF7EA';
@@ -234,6 +236,7 @@ function SceneImpl(p: SceneProps) {
   const dark = !!p.power && p.power !== 'normal' && !!p.camRef && !!p.sizeRef && !!p.beam;
   const visible = (id: string) => !dark || !p.lit || p.lit.has(id);
   const ordered = useMemo(() => [...layout.controls].sort((a, b) => Number(!!CONTROL_KINDS[b.kind].swing) - Number(!!CONTROL_KINDS[a.kind].swing)), [layout.controls]);
+  const wallOf = (c: Control) => (isWallDevKind(c.kind) && connOf(c) === 'wall' ? { pass: passOf(layout, c) } : undefined);
   const stateOf = (c: Control) => (run ? run.states[c.id] : c.initial);
   const siOf = (c: Control) => (c.kind === 'linjakaappi' ? (p.cabinetOpen ? 1 : 0) : Math.max(0, c.states.findIndex((st) => st.id === stateOf(c))));
   const hov = p.hover && visible(p.hover) ? layout.controls.find((c) => c.id === p.hover) : undefined;
@@ -272,12 +275,12 @@ function SceneImpl(p: SceneProps) {
             return (
               <g key={c.id} transform={`translate(${c.x} ${c.y}) rotate(${c.rot})`} data-vis={c.id}>
                 <g transform={c.flip ? 'scale(-1 1)' : undefined}>
-                  <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} names={c.states.map((x) => x.label[lang])} view={view === 'piirustus' ? 'piirustus' : 'kuva'} />
+                  <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} names={c.states.map((x) => x.label[lang])} view={view === 'piirustus' ? 'piirustus' : 'kuva'} wall={wallOf(c)} />
                 </g>
                 {view === 'tunnukset' && (
                   <g transform={`translate(${-b.lw / 2 + 2} ${-b.lh / 2 + b.lcy + 2}) scale(${Math.max(0.42, 0.55 * s * 1.6)})`}>
                     <rect x={-16} y={-16} width={32} height={32} rx={4} fill="#FFFEFA" stroke={INK} strokeWidth={1} opacity={0.94} />
-                    <g transform="scale(0.5)"><ControlSymbol kind={c.kind} si={si} n={c.states.length} len={CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} view="piirustus" /></g>
+                    <g transform="scale(0.5)"><ControlSymbol kind={c.kind} si={si} n={c.states.length} len={CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} view="piirustus" wall={wallOf(c)} /></g>
                   </g>
                 )}
                 {run && isDevice(c.kind) && (() => {

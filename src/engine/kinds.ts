@@ -1,4 +1,4 @@
-import type { ControlKind, DecorKind, Family, L10n, PortDef, StateDef } from './types';
+import type { Control, ControlKind, DecorKind, Family, L10n, PortDef, StateDef } from './types';
 
 const st = (id: string, fi: string, en: string): StateDef => ({ id, label: { fi, en } });
 const onoff = [st('off', 'Pois', 'Off'), st('on', 'Päällä', 'On')];
@@ -29,6 +29,8 @@ export interface KindSpec {
   wall?: boolean;
   /** Width of the wall opening this object needs when mounted. 0 = it is mounted in the wall without a passage. */
   aperture?: number;
+  /** v1.3: the wall itself can be the connection (standalone wall opening) between two identified spaces. */
+  walldev?: boolean;
 }
 
 const P = (id: string, medium: PortDef['medium'], x: number, y: number, dir: PortDef['dir']): PortDef => ({ id, medium, x, y, dir });
@@ -75,9 +77,10 @@ export const CONTROL_KINDS: Record<ControlKind, KindSpec> = {
   diffuser: { family: 'ventilation', code: 'TP', fixed: true, equipment: true, ports: [P('in', 'air', -24, 0, 180)], name: { fi: 'Tuloilmapääte', en: 'Supply terminal' }, w: 44, h: 28, states: [st('open', 'Auki', 'Open')], desc: { fi: 'Tuo ilman suojatilaan. Kanava, joka ei pääty tähän, ei tuo ilmaa sisään.', en: 'Delivers air into the shelter room. A duct that does not end here brings no air in.' } },
   exhin: { family: 'ventilation', code: 'PO', fixed: true, equipment: true, ports: [P('out', 'air', 24, 0, 0)], name: { fi: 'Poistoilman otto', en: 'Exhaust inlet' }, w: 44, h: 28, states: [st('open', 'Auki', 'Open')], desc: { fi: 'Ottaa ilmaa suojatilasta poistokanavaan.', en: 'Takes air from the shelter room into the exhaust duct.' } },
   outlet: { family: 'ventilation', code: 'UL', fixed: true, equipment: true, wall: true, aperture: 0, ports: [P('in', 'air', 0, -15, 270)], name: { fi: 'Poistoilman ulospuhallus', en: 'Exhaust outlet' }, w: 40, h: 22, states: [st('open', 'Auki', 'Open')], desc: { fi: 'Seinään asennettu poistoilman ulostulo ulkoilmaan.', en: 'Wall-mounted exhaust outlet to the outside.' } },
-  relief: { family: 'valve', code: 'YP', fixed: true, equipment: true, wall: true, aperture: 0, ports: [P('in', 'air', 0, -16, 270)], name: { fi: 'Ylipainepelti', en: 'Pressure relief device' }, w: 40, h: 24, states: [st('armed', 'Valmis', 'Armed')], desc: { fi: 'Seinään asennettu. Päästää ilmaa ulos, kun paine ylittää pelin vasteen rajan. Ei sulkeudu käänteistapahtumassa. Kuvitteellinen.', en: 'Wall-mounted. Lets air out above the game response threshold. Does not close on a reverse event. Fictional.' } },
-  backflow: { family: 'valve', code: 'PK', fixed: true, equipment: true, wall: true, aperture: 0, ports: [P('in', 'air', 0, -16, 270)], name: { fi: 'Paluuläppä', en: 'Reverse-closure flap' }, w: 40, h: 24, states: [st('armed', 'Valmis', 'Armed')], desc: { fi: 'Seinään asennettu. Sulkeutuu viiveellä käänteistapahtumassa, mutta ei päästä ylipainetta ulos. Kuvitteellinen.', en: 'Wall-mounted. Closes after a delay on a reverse event, but does not relieve overpressure. Fictional.' } },
-  reliefclosure: { family: 'valve', code: 'YS', fixed: true, equipment: true, wall: true, aperture: 0, ports: [P('in', 'air', 0, -16, 270)], name: { fi: 'Ylipaine- ja sulkupelti', en: 'Relief and closure device' }, w: 44, h: 26, states: [st('armed', 'Valmis', 'Armed')], desc: { fi: 'Kuvitteellinen yhdistelmämalli: sekä ylipaineen päästö että sulkeutuminen käänteistapahtumassa.', en: 'Fictional combined variant: both pressure relief and closure on a reverse event.' } },
+  relief: { walldev: true, family: 'valve', code: 'YP', fixed: true, equipment: true, wall: true, aperture: 0, ports: [P('in', 'air', 0, -16, 270)], name: { fi: 'Ylipainepelti', en: 'Pressure relief device' }, w: 40, h: 24, states: [st('armed', 'Valmis', 'Armed')], desc: { fi: 'Seinään asennettu. Päästää ilmaa ulos, kun paine ylittää pelin vasteen rajan. Ei sulkeudu käänteistapahtumassa. Kuvitteellinen.', en: 'Wall-mounted. Lets air out above the game response threshold. Does not close on a reverse event. Fictional.' } },
+  backflow: { walldev: true, family: 'valve', code: 'PK', fixed: true, equipment: true, wall: true, aperture: 0, ports: [P('in', 'air', 0, -16, 270)], name: { fi: 'Paluuläppä', en: 'Reverse-closure flap' }, w: 40, h: 24, states: [st('armed', 'Valmis', 'Armed')], desc: { fi: 'Seinään asennettu. Sulkeutuu viiveellä käänteistapahtumassa, mutta ei päästä ylipainetta ulos. Kuvitteellinen.', en: 'Wall-mounted. Closes after a delay on a reverse event, but does not relieve overpressure. Fictional.' } },
+  reliefclosure: { walldev: true, family: 'valve', code: 'YS', fixed: true, equipment: true, wall: true, aperture: 0, ports: [P('in', 'air', 0, -16, 270)], name: { fi: 'Ylipaine- ja sulkupelti', en: 'Relief and closure device' }, w: 44, h: 26, states: [st('armed', 'Valmis', 'Armed')], desc: { fi: 'Kuvitteellinen yhdistelmämalli: sekä ylipaineen päästö että sulkeutuminen käänteistapahtumassa.', en: 'Fictional combined variant: both pressure relief and closure on a reverse event.' } },
+  wallvent: { walldev: true, family: 'valve', code: 'SP', wall: true, aperture: 0, equipment: true, name: { fi: 'Seinäpelti', en: 'Wall vent damper' }, w: 44, h: 26, states: closedOpen, desc: { fi: 'Seinään asennettu ilma-aukko, jonka voi avata tai sulkea. Toimii ilman kanavaa. Kuvitteellinen.', en: 'Wall-mounted air aperture that can be opened or closed. Works without any duct. Fictional.' } },
   wmain: { family: 'water', code: 'VL', fixed: true, equipment: true, wall: true, aperture: 0, ports: [P('out', 'water', 0, -15, 270)], name: { fi: 'Vesiliitäntä', en: 'Water inlet' }, w: 36, h: 22, states: [st('open', 'Auki', 'Open')], desc: { fi: 'Vesijohdon liitäntä seinässä. Veden lähde.', en: 'Wall connection of the water supply. The water source.' } },
   sout: { family: 'sanitation', code: 'VT', fixed: true, equipment: true, wall: true, aperture: 0, ports: [P('in', 'sewer', 0, -15, 270)], name: { fi: 'Viemäriliitäntä', en: 'Sewer outlet' }, w: 36, h: 22, states: [st('open', 'Auki', 'Open')], desc: { fi: 'Viemärin liitäntä seinässä. Jäteveden purkupaikka.', en: 'Wall connection of the sewer. Where waste water leaves.' } },
 
@@ -99,6 +102,12 @@ export const CONTROL_KINDS: Record<ControlKind, KindSpec> = {
 };
 
 export const portsOf = (k: ControlKind): PortDef[] => CONTROL_KINDS[k].ports ?? [];
+/** Can the wall itself be this object's connection (no duct)? */
+export const isWallDevKind = (k: ControlKind): boolean => CONTROL_KINDS[k].walldev === true;
+/** 'wall' = standalone wall opening, 'duct' = ducted endpoint. A missing value is the legacy ducted variant when the kind has a port. */
+export const connOf = (c: Control): 'wall' | 'duct' => (!isWallDevKind(c.kind) ? 'duct' : c.conn ?? ((CONTROL_KINDS[c.kind].ports ?? []).length ? 'duct' : 'wall'));
+/** Ports of this particular object: a standalone wall device has none. */
+export const portsFor = (c: Control): PortDef[] => (isWallDevKind(c.kind) && connOf(c) === 'wall' ? [] : CONTROL_KINDS[c.kind].ports ?? []);
 export const isFixedKind = (k: ControlKind): boolean => CONTROL_KINDS[k].fixed === true;
 export const isInertKind = (k: ControlKind): boolean => CONTROL_KINDS[k].inert === true;
 export const isReadonlyKind = (k: ControlKind): boolean => CONTROL_KINDS[k].readonly === true;

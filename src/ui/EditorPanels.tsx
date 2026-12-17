@@ -3,7 +3,8 @@ import { useMemo, useState } from 'react';
 import type { Observation, TermId } from '../engine/types';
 import type { ReactNode } from 'react';
 import type { Challenge, Control, Lang, Layout, Pred } from '../engine/types';
-import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, isInertKind, isReadonlyKind } from '../engine/kinds';
+import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, connOf, isInertKind, isReadonlyKind, isWallDevKind } from '../engine/kinds';
+import { OUT, defaultFlow, wallInfo } from '../engine/wallconn';
 import { TERMS, TERM_IDS } from '../engine/terminology';
 import { KindPreview } from './Catalogue';
 import { addLight, addLine, addMember, clone, copyLine, defaultDrawing, deleteControl, duplicateItem, moveMember, removeLight, removeLine, removeMember, renameControl, renameLine, rotate90, seedLineFromGroup, setCabinet, setPos, setTag, uniqueId, updateLight } from '../engine/editorOps';
@@ -16,7 +17,7 @@ import { envRoleOf, setEnvRole } from '../engine/editorOps';
 import type { DeviceParams } from '../engine/types';
 import { assignLine, bestSuggestion, suggestLines } from '../engine/editorOps';
 import { removeShared, restoreShared, sharedBoundaries, sharedCut } from '../engine/walls';
-import { dissolveJunction, mediumName, removeEdge, removeJunction } from '../engine/netOps';
+import { detachControl, dissolveJunction, mediumName, removeEdge, removeJunction } from '../engine/netOps';
 import { edgeFault } from '../engine/network';
 import type { Endpoint } from '../engine/types';
 
@@ -207,6 +208,7 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
         )}
         {isInertKind(c.kind) && <CabinetLine c={c} draft={draft} commit={commit} lang={lang} />}
         {draft.net && (isDoorLike(c) || c.kind === 'elcab') && <EnvelopeRole c={c} draft={draft} commit={commit} lang={lang} />}
+        {draft.net && isWallDevKind(c.kind) && <WallPanel c={c} draft={draft} commit={commit} lang={lang} />}
         {draft.net && isDevice(c.kind) && <DeviceParamsEditor c={c} lang={lang} up={up} />}
         {isReadonlyKind(c.kind) && <ObserveEditor c={c} draft={draft} lang={lang} up={up} />}
         <IssueList issues={mine} lang={lang} />
@@ -723,3 +725,61 @@ function CabinetLine({ c, draft, commit, lang }: { c: Control; draft: Layout; co
   );
 }
 const unassignCab = (l: Layout, cab: string): Layout => ({ ...l, lines: (l.lines ?? []).map((ln) => (ln.cabinet === cab ? { ...ln, cabinet: '' } : ln)) });
+
+/* ---------------------------------------------------------------- wall devices (schema 6) */
+const SPACE_NAME = (draft: Layout, id: string | null, lang: Lang): string => (id === null ? '?' : id === OUT ? (lang === 'fi' ? 'Ulkopuoli' : 'Outside') : draft.rooms.find((r) => r.id === id)?.name[lang] ?? id);
+
+/** The wall is the connection: which two spaces it joins, which way air may pass, and whether it is ducted at all. */
+function WallPanel({ c, draft, commit, lang }: { c: Control; draft: Layout; commit: (l: Layout) => void; lang: Lang }) {
+  const t = tt(lang);
+  const conn = connOf(c);
+  const info = wallInfo(draft, c);
+  const flow = c.flow ?? defaultFlow(c.kind);
+  const up = (p: Partial<Control>) => commit({ ...draft, controls: draft.controls.map((x) => (x.id === c.id ? { ...x, ...p } : x)) });
+  const setConn = (to: 'wall' | 'duct') => {
+    if (to === conn) return;
+    // Leaving the duct model keeps every run: the ends stay as open ends where the port was.
+    commit(to === 'wall' ? { ...detachControl(draft, c.id), controls: draft.controls.map((x) => (x.id === c.id ? { ...x, conn: 'wall' } : x)) } : { ...draft, controls: draft.controls.map((x) => (x.id === c.id ? { ...x, conn: 'duct' } : x)) });
+  };
+  const spaces = [{ id: OUT, name: SPACE_NAME(draft, OUT, lang) }, ...draft.rooms.map((r) => ({ id: r.id, name: r.name[lang] }))];
+  const sel = (side: 'front' | 'back') => (
+    <select aria-label={side === 'front' ? t('Edessä oleva tila', 'Space in front') : t('Takana oleva tila', 'Space behind')} data-testid={`wall-${side}`} value={c.sides?.[side] ?? ''}
+      onChange={(e) => up({ sides: { ...c.sides, [side]: e.target.value || undefined } })}>
+      <option value="">{t('Automaattinen', 'Automatic')}: {SPACE_NAME(draft, info.sides[side], lang)}</option>
+      {spaces.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+    </select>
+  );
+  return (
+    <details open data-testid="wall-panel">
+      <summary>{t('Seinäliitäntä', 'Wall connection')}</summary>
+      {c.kind !== 'wallvent' && (
+        <Field label={t('Liitäntätapa', 'Connection type')}>
+          <select value={conn} data-testid="wall-conn" onChange={(e) => setConn(e.target.value as 'wall' | 'duct')}>
+            <option value="wall">{t('Pelkkä seinä (ei kanavaa)', 'The wall itself (no duct)')}</option>
+            <option value="duct">{t('Kanavapääte (vanha malli)', 'Ducted endpoint (legacy variant)')}</option>
+          </select>
+        </Field>
+      )}
+      {conn === 'wall' && (
+        <>
+          <p className="muted" data-testid="wall-summary">
+            {info.sides.valid
+              ? `${SPACE_NAME(draft, info.sides.front, lang)} ⇄ ${SPACE_NAME(draft, info.sides.back, lang)} · ${info.exterior ? t('ulkoseinä', 'exterior wall') : info.internal ? t('sisäseinä: ei ulkoista virtausta', 'interior wall: no exterior flow') : t('epäselvä', 'ambiguous')}`
+              : t('Ei seinää: aseta laite seinälle.', 'No wall: place the device on a wall.')}
+          </p>
+          {info.problem === 'ambiguous' && <p className="warn" role="alert">{t('Seinän puolet ovat epäselvät. Valitse ne alta.', 'The sides of the wall are ambiguous. Choose them below.')}</p>}
+          <Field label={t('Edessä (laitteen kasvot)', 'Front (the side it faces)')}>{sel('front')}</Field>
+          <Field label={t('Takana', 'Behind')}>{sel('back')}</Field>
+          <Field label={t('Sallittu suunta', 'Allowed direction')}>
+            <select value={flow} data-testid="wall-flow" disabled={c.kind !== 'wallvent'} onChange={(e) => up({ flow: e.target.value as 'out' | 'in' | 'both' })}>
+              <option value="out">{t('Vain ulospäin (suojatilasta poispäin)', 'Outward only (away from the protected side)')}</option>
+              <option value="in">{t('Vain sisäänpäin', 'Inward only')}</option>
+              <option value="both">{t('Molempiin suuntiin', 'Both directions')}</option>
+            </select>
+          </Field>
+          <p className="muted">{t('Avoin aukko sallii virtauksen, mutta ei määrää sen suuntaa tai määrää. Käännä laite (R) vaihtaaksesi puolet.', 'An open aperture permits flow; it does not prescribe its direction or amount. Rotate the device (R) to swap the sides.')}</p>
+        </>
+      )}
+    </details>
+  );
+}

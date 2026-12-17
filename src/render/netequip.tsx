@@ -3,6 +3,7 @@
 import { AMBER, INK, PAPER, TEAL } from './palette';
 import { Bolt, Flange, hair, ln, shadow, thin } from './art';
 import type { SymProps } from './art';
+import type { Pass } from './art';
 
 const rad = (deg: number) => (deg * Math.PI) / 180;
 const FACE = '#FFFBEF';
@@ -100,7 +101,23 @@ export const Diffuser = (_p: SymProps) => <Terminal side={-1} into />; // eslint
 export const ExhIn = (_p: SymProps) => <Terminal side={1} into={false} />; // eslint-disable-line @typescript-eslint/no-unused-vars
 
 /** Wall-mounted relief and closure devices. Spring = relief capability, hinged flap = reverse-event closure. */
-function DeviceBody({ relief, closure, dev }: { relief: boolean; closure: boolean; dev?: SymProps['dev'] }) {
+/** Direction marks of a standalone wall device: front (body-facing) is -y, back is +y. Drawn in every view. */
+export function WallMark({ pass, line }: { pass: Pass | null; line?: boolean }) {
+  const col = line ? INK : TEAL;
+  const arrow = (dir: 1 | -1, x: number) => <path key={x} d={`M${x} ${dir > 0 ? -6 : 6}V${dir > 0 ? 6 : -6}M${x - 2.4} ${dir > 0 ? 3.4 : -3.4}L${x} ${dir > 0 ? 6 : -6}L${x + 2.4} ${dir > 0 ? 3.4 : -3.4}`} />;
+  return (
+    <g data-wallmark={pass ?? 'none'} transform="translate(0 4)">
+      {pass === null ? <text x={27} y={3} fontFamily="ui-monospace,monospace" fontSize={9} fontWeight={700} fill="#b4452f">?</text> : (
+        <g stroke={col} strokeWidth={1.3} fill="none" strokeLinecap="round" strokeLinejoin="round">
+          {pass === 'f2b' && arrow(1, 27)}{pass === 'b2f' && arrow(-1, 27)}{pass === 'both' && <>{arrow(1, 25)}{arrow(-1, 30)}</>}
+        </g>
+      )}
+      <circle cx={-27} cy={-9} r={1.8} fill={INK} stroke="none"><title>front</title></circle>
+    </g>
+  );
+}
+
+function DeviceBody({ relief, closure, dev, wall }: { relief: boolean; closure: boolean; dev?: SymProps['dev']; wall?: SymProps['wall'] }) {
   const phase = dev?.phase ?? 'open';
   const flapAng = closure ? (phase === 'open' ? -50 : phase === 'closing' ? -50 + 50 * (dev?.progress ?? 0) : 0) : -50;
   const ringCol = phase === 'closed' ? '#b4452f' : phase === 'closing' ? AMBER : phase === 'residual' ? AMBER : TEAL;
@@ -109,8 +126,10 @@ function DeviceBody({ relief, closure, dev }: { relief: boolean; closure: boolea
       <rect x={-19} y={-2} width={40} height={16} rx={2} {...shadow} />
       <rect {...ln} x={-20} y={-4} width={40} height={16} rx={2} fill={PAPER} />
       <rect {...thin} x={-18} y={-2} width={36} height={12} fill="url(#hatchSoft)" />
-      <path d="M-6 -4V-13H6V-4" {...ln} fill={STEEL} />
-      <Flange x={-8} y={-17} w={16} h={4} />
+      {!wall && <path d="M-6 -4V-13H6V-4" {...ln} fill={STEEL} />}
+      {!wall && <Flange x={-8} y={-17} w={16} h={4} />}
+      {wall && <path d="M-20 -4V-8M20 -4V-8" {...ln} strokeWidth={2.4} />}
+      {wall && <WallMark pass={wall.pass} />}
       {relief && (
         <g>
           <path d="M-14 8C-12 4 -10 12 -8 8S-4 4 -2 8" {...ln} strokeWidth={0.9} />
@@ -130,7 +149,24 @@ function DeviceBody({ relief, closure, dev }: { relief: boolean; closure: boolea
     </g>
   );
 }
-export const Relief = (p: SymProps) => <DeviceBody relief closure={false} dev={p.dev} />;
-export const Backflow = (p: SymProps) => <DeviceBody relief={false} closure dev={p.dev} />;
-export const ReliefClosure = (p: SymProps) => <DeviceBody relief closure dev={p.dev} />;
+export const Relief = (p: SymProps) => <DeviceBody relief closure={false} dev={p.dev} wall={p.wall} />;
+export const Backflow = (p: SymProps) => <DeviceBody relief={false} closure dev={p.dev} wall={p.wall} />;
+export const ReliefClosure = (p: SymProps) => <DeviceBody relief closure dev={p.dev} wall={p.wall} />;
+
+/** Plain controllable wall vent: a louvre in a frame, blades turn flat when closed. */
+export function WallVent({ si, wall }: SymProps) {
+  const open = si === 1;
+  return (
+    <g>
+      <rect x={-19} y={-2} width={40} height={16} rx={2} {...shadow} />
+      <rect {...ln} x={-20} y={-4} width={40} height={16} rx={2} fill={PAPER} />
+      <rect {...thin} x={-18} y={-2} width={36} height={12} fill="url(#hatchSoft)" />
+      {[-12, -6, 0, 6, 12].map((x) => <path key={x} d={open ? `M${x} -1L${x} 9` : `M${x - 3} 4H${x + 3}`} {...ln} strokeWidth={1.2} />)}
+      {!wall && <path d="M-20 -4V-8M20 -4V-8" {...ln} strokeWidth={2.4} />}
+      <path d="M-20 -4V-8M20 -4V-8" {...ln} strokeWidth={2.4} />
+      <WallMark pass={wall?.pass ?? 'both'} />
+      <circle cx={0} cy={-8} r={2.2} {...ln} fill={open ? TEAL : '#b4452f'} />
+    </g>
+  );
+}
 void rad;

@@ -23,7 +23,7 @@ export const newLayoutId = () => `u-${Date.now().toString(36)}${Math.floor(Math.
 
 export function blankLayout(): Layout {
   return {
-    schema: 5, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
+    schema: 6, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
     world: { w: 1200, h: 800 }, rooms: [], walls: [], openings: [],
     decor: [{ id: 'indikaattori', kind: 'indicator', x: 600, y: 50, rot: 0 }],
     groups: [], controls: [], modes: [], challenges: [],
@@ -57,6 +57,7 @@ export function addControl(l: Layout, kind: ControlKind, x: number, y: number, r
     id, kind, name: { fi: `${spec.name.fi} ${n}`, en: `${spec.name.en} ${n}` }, x, y, rot,
     ...(spec.extendable ? { len: spec.w } : {}), states: clone(spec.states), initial: spec.states[0].id,
     ...(spec.readonly ? { observe: { rules: [], fallback: spec.states[0].id } } : {}),
+    ...(spec.walldev ? { conn: 'wall' as const } : {}),
   };
   return { layout: { ...l, controls: [...l.controls, ctl] }, id };
 }

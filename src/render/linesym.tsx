@@ -4,6 +4,7 @@ import type { ReactElement } from 'react';
 import type { ControlKind, DecorKind } from '../engine/types';
 import { INK } from './palette';
 import type { SymProps } from './art';
+import { WallMark } from './netequip';
 
 const W = '#FFFEFA';
 const k = { stroke: INK, strokeWidth: 1.5, fill: 'none', strokeLinejoin: 'round', strokeLinecap: 'round' } as const;
@@ -177,22 +178,28 @@ const WMain = () => <Grille out={false} mark="V" />;
 const SOut = () => <Grille out mark="J" />;
 const Diffuser = () => <g><rect {...k} x={-20} y={-13} width={40} height={26} fill={W} /><circle {...f} r={9} /><circle {...f} r={4.5} /><path d="M-24 0H-20" {...k} /><path d="M-9 -20L0 -16L9 -20" {...f} /></g>;
 const ExhIn = () => <g><rect {...k} x={-20} y={-13} width={40} height={26} fill={W} /><circle {...f} r={9} /><circle {...f} r={4.5} /><path d="M20 0H24" {...k} /><path d="M-9 -16L0 -20L9 -16" {...f} /></g>;
-const Dev = ({ relief, closure, dev }: { relief: boolean; closure: boolean; dev?: SymProps['dev'] }) => (
-  <g><rect {...k} x={-20} y={-4} width={40} height={16} fill={W} /><path d="M0 -4V-16" {...k} />
+const Dev = ({ relief, closure, dev, wall }: { relief: boolean; closure: boolean; dev?: SymProps['dev']; wall?: SymProps['wall'] }) => (
+  <g><rect {...k} x={-20} y={-4} width={40} height={16} fill={W} />{wall ? <WallMark pass={wall.pass} line /> : <path d="M0 -4V-16" {...k} />}
     {relief && <path d="M-15 8C-13 3 -11 13 -9 8S-5 3 -3 8" {...f} />}
     {closure && <path d={`M10 8L${dev?.phase === 'closed' || dev?.phase === 'residual' ? '1 8' : '2 0'}`} {...k} />}
     <text x={0} y={-19} textAnchor="middle" fontFamily="ui-monospace,monospace" fontSize={6.5} fontWeight={700} fill={INK}>{relief && closure ? 'P+S' : relief ? 'P' : 'S'}</text></g>
 );
-const Relief = (p: SymProps) => <Dev relief closure={false} dev={p.dev} />;
-const Backflow = (p: SymProps) => <Dev relief={false} closure dev={p.dev} />;
-const ReliefClosure = (p: SymProps) => <Dev relief closure dev={p.dev} />;
+const Relief = (p: SymProps) => <Dev relief closure={false} dev={p.dev} wall={p.wall} />;
+const Backflow = (p: SymProps) => <Dev relief={false} closure dev={p.dev} wall={p.wall} />;
+const ReliefClosure = (p: SymProps) => <Dev relief closure dev={p.dev} wall={p.wall} />;
+const WallVent = ({ si, wall }: SymProps) => (
+  <g><rect {...k} x={-20} y={-4} width={40} height={16} fill={W} />
+    {[-12, -6, 0, 6, 12].map((x) => <path key={x} d={si ? `M${x} -1V9` : `M${x - 3} 4H${x + 3}`} {...f} />)}
+    <WallMark pass={wall?.pass ?? 'both'} line />
+    <text x={0} y={-8} textAnchor="middle" fontFamily="ui-monospace,monospace" fontSize={6.5} fontWeight={700} fill={INK}>SP</text></g>
+);
 
 const LINE: Record<ControlKind, (p: SymProps) => ReactElement> = {
   lamp: Lamp, desklamp: Small, reading: Small, switch: Switch, divider: Divider, sign: Sign, selector: Selector, cupboard: Cupboard, bin: Bin, chairs: Chairs,
   hatch: Hatch, door: Door, vent: Vent, boards: Boards,
   gdoor: GDoor, pesc: Esc, wvalve: WValve, svalve: SValve, linjakaappi: LinjaKaappi,
   pdoor: PDoor, phatch: PHatch, fanunit: FanUnit, filter: Filter, valve: Valve, damper: Damper, gauge: Gauge, panel: Panel, elcab: ElCab, generator: Generator, watertank: WaterTank, toilet: Toilet,
-  ivunit: IvUnit, diverter: Diverter, intake: Intake, diffuser: Diffuser, exhin: ExhIn, outlet: Outlet, relief: Relief, backflow: Backflow, reliefclosure: ReliefClosure, wmain: WMain, sout: SOut,
+  ivunit: IvUnit, diverter: Diverter, intake: Intake, diffuser: Diffuser, exhin: ExhIn, outlet: Outlet, relief: Relief, backflow: Backflow, reliefclosure: ReliefClosure, wmain: WMain, sout: SOut, wallvent: WallVent,
 };
 export function LineSymbol(p: SymProps & { kind: ControlKind }) { const C = LINE[p.kind]; return <C {...p} />; }
 

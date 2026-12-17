@@ -34,5 +34,8 @@ export const Flange = ({ x, y, w, h }: { x: number; y: number; w: number; h: num
 };
 
 /** `dev` carries the time-dependent state of a wall-mounted relief or closure device (phase and closure progress). */
-export type SymProps = { si: number; n: number; len?: number; lang: 'fi' | 'en'; stateLabel: string; names?: string[]; dev?: { phase: 'open' | 'closing' | 'closed' | 'residual'; progress: number } };
+export type SymProps = { si: number; n: number; len?: number; lang: 'fi' | 'en'; stateLabel: string; names?: string[]; dev?: { phase: 'open' | 'closing' | 'closed' | 'residual'; progress: number };
+  /** Standalone wall device (no duct): which way air may pass. f2b = from the front (body-facing, -y) to the back (+y). null = unresolved wall. */
+  wall?: { pass: 'f2b' | 'b2f' | 'both' | null } };
+export type Pass = 'f2b' | 'b2f' | 'both';
 export type Wrap = (p: { children: ReactNode }) => ReactNode;

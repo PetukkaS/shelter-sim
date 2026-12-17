@@ -1,6 +1,6 @@
 import { isReadonlyKind } from './kinds';
 import { envMoving, equilibrium, hasSim, powerAvailable, stepEnv } from './physics';
-import { eventPending, isDevice } from './devices';
+import { eventPending, hasEventResponse } from './devices';
 import { analyse } from './network';
 import type { Action, Challenge, Control, Failure, L10n, Layout, Mode, Pred, Run } from './types';
 
@@ -176,7 +176,7 @@ export function cycleState(l: Layout, run: Run, cid: string): Run {
 }
 
 /** Start (or restart) the synthetic reverse event. A fixture for the closure behaviour, not a real event model. */
-export const triggerEvent = (l: Layout, run: Run): Run => (l.controls.some((c) => isDevice(c.kind)) ? { ...run, reverseAt: run.simMs, lastChanged: { id: l.controls.find((c) => isDevice(c.kind))!.id, n: (run.lastChanged?.n ?? 0) + 1 } } : run);
+export const triggerEvent = (l: Layout, run: Run): Run => (l.controls.some((c) => hasEventResponse(c.kind)) ? { ...run, reverseAt: run.simMs, lastChanged: { id: l.controls.find((c) => hasEventResponse(c.kind))!.id, n: (run.lastChanged?.n ?? 0) + 1 } } : run);
 
 /** Choosing a target never touches objects. */
 export const requestMode = (run: Run, m: string | null): Run => ({ ...run, requestedMode: m, failures: null });

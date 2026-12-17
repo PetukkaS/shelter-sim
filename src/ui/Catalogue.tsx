@@ -15,7 +15,7 @@ export function KindPreview({ kind, si, lang, view = 'kuva', size = 1 }: { kind:
   const k = CONTROL_KINDS[kind]; const b = previewBox(kind);
   return (
     <svg viewBox={`${b.x} ${b.y} ${b.w} ${b.h}`} width={Math.round(b.w * 1.15 * size)} height={Math.round(b.h * 1.15 * size)} role="img" aria-label={`${k.name[lang]}: ${k.states[si]?.label[lang] ?? ''}`}>
-      <ControlSymbol kind={kind} view={view} si={si} n={k.states.length} len={Math.min(k.w, 100)} lang={lang} stateLabel={k.states[si]?.label[lang] ?? ''} names={k.states.map((s) => s.label[lang])} />
+      <ControlSymbol kind={kind} view={view} si={si} n={k.states.length} len={Math.min(k.w, 100)} lang={lang} stateLabel={k.states[si]?.label[lang] ?? ''} names={k.states.map((s) => s.label[lang])} wall={k.walldev ? { pass: 'f2b' } : undefined} />
     </svg>
   );
 }

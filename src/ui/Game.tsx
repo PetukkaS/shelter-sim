@@ -8,7 +8,7 @@ import { listUser, loadDark, loadSave, loadView, saveDark, saveView, writeSave }
 import { ViewToggle } from './ViewToggle';
 import { analyse } from '../engine/network';
 import { hasSim, powerAvailable } from '../engine/physics';
-import { isDevice, EVENT_S, eventTime } from '../engine/devices';
+import { hasEventResponse, EVENT_S, eventTime } from '../engine/devices';
 import { reasonText } from './status';
 import type { DarkPref, SaveBlob, ViewPref } from '../storage';
 import { Inspector } from './Inspector';
@@ -175,7 +175,7 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   const onSceneFocus = (id: string | null) => { setHover(id); if (id && power !== 'normal') { const c = layout.controls.find((x) => x.id === id); if (c) fl.aimAtWorld(c.x, c.y); } };
 
   const solvedBefore = !!run.challengeId && done.includes(run.challengeId);
-  const hasDevices = layout.controls.some((c) => isDevice(c.kind));
+  const hasDevices = layout.controls.some((c) => hasEventResponse(c.kind));
   const evT = eventTime(run.simMs, run.reverseAt);
   const simControls = (hasPower || hasSim(layout)) ? (
     <>

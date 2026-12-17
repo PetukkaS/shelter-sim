@@ -1,6 +1,6 @@
 // Editing operations on the functional network. Pure: layout in, layout out. Undo is the editor's snapshot stack, so
 // every operation here is one undoable gesture.
-import { CONTROL_KINDS } from './kinds';
+import { portsFor } from './kinds';
 import { edgeNodes } from './network';
 import {
   edgePoints, endpointPos, fixEdge, isFreeEnd, isJunctionEnd, isPortEnd, nearestOnEdges, portsWorld, rubberBand, simplify,
@@ -53,7 +53,7 @@ export function canJoin(l: Layout, end: Endpoint, medium: Medium, ignoreEdge?: s
   if (isFreeEnd(end)) return 'ok';
   if (isJunctionEnd(end)) { const j = netOf(l).junctions.find((x) => x.id === end.j); return !j ? 'missing' : j.medium !== medium ? 'medium' : 'ok'; }
   const c = l.controls.find((x) => x.id === end.c);
-  const pd = c ? CONTROL_KINDS[c.kind].ports?.find((q) => q.id === end.p) : undefined;
+  const pd = c ? portsFor(c).find((q) => q.id === end.p) : undefined;
   if (!c || !pd) return 'missing';
   if (pd.medium !== medium) return 'medium';
   const at = edgeAtPort(l, end.c, end.p);
@@ -248,7 +248,7 @@ export function insertInline(l: Layout, ctrlId: string, edgeId: string, seg: num
   const e = net.edges.find((x) => x.id === edgeId);
   const c = l.controls.find((x) => x.id === ctrlId);
   if (!e || !c) return null;
-  const ports = CONTROL_KINDS[c.kind].ports ?? [];
+  const ports = portsFor(c);
   if (ports.length !== 2 || ports.some((p) => p.medium !== e.medium)) return null;
   if (edgeAtPort(l, ctrlId, ports[0].id) || edgeAtPort(l, ctrlId, ports[1].id)) return null;
   const pts = edgePoints(l, e);

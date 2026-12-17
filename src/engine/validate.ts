@@ -6,7 +6,8 @@ import { isDoorLike } from './physics';
 import { edgeFault } from './network';
 import { isFreeEnd, isPortEnd } from './netgeo';
 import { edgeAtPort } from './netOps';
-import { CONTROL_KINDS } from './kinds';
+import { CONTROL_KINDS, connOf, isWallDevKind, portsFor } from './kinds';
+import { wallInfo } from './wallconn';
 import { isDevice, paramIssues, paramsOf } from './devices';
 import type { Challenge, Layout, L10n, Pred } from './types';
 
@@ -256,7 +257,17 @@ export function validateNet(l: Layout): Issue[] {
     const spec = CONTROL_KINDS[c.kind];
     if (isDevice(c.kind)) for (const p of paramIssues(paramsOf(c))) out.push(E(c.id, `${c.id}: ${p.fi}`, `${c.id}: ${p.en}`));
     if (c.unresolved) out.push(W(c.id, `${c.id}: seinäkiinnitys on ratkaisematta.`, `${c.id}: wall anchor is unresolved.`));
-    const ports = spec.ports ?? [];
+    const ports = portsFor(c);
+    if (isWallDevKind(c.kind) && connOf(c) === 'wall') {
+      // A standalone wall device needs a wall, not a duct. It never gets a dangling-port warning.
+      if (!c.anchor) out.push(E(c.id, `${c.id}: seinälaite tarvitsee seinän. Aseta se seinälle tai valitse kanavaliitäntä.`, `${c.id}: a wall device needs a wall. Place it on a wall or choose a duct connection.`));
+      else {
+        const w = wallInfo(l, c);
+        if (w.problem === 'ambiguous') out.push(W(c.id, `${c.id}: seinän kaksi puolta ovat epäselvät. Valitse puolet käsin.`, `${c.id}: the two sides of the wall are ambiguous. Choose the sides by hand.`));
+        else if (w.problem === 'same-space') out.push(W(c.id, `${c.id}: seinän molemmin puolin on sama tila. Laite ei yhdistä mitään.`, `${c.id}: the same space lies on both sides of the wall. The device connects nothing.`));
+        else if (w.problem === 'internal') out.push(W(c.id, `${c.id}: sisäinen seinäyhteys. Pelin yksi paineylue ei erota sisätilojen paineita, joten ulkoista virtausta ei synny.`, `${c.id}: internal wall connection. The game has one pressure zone, so no exterior flow is produced.`));
+      }
+    }
     if (ports.length && spec.equipment && !ports.some((p) => edgeAtPort(l, c.id, p.id))) out.push(W(c.id, `${c.id} ei ole liitetty mihinkään: se ei vaikuta simulaatioon.`, `${c.id} is not connected to anything: it does not affect the simulation.`));
   }
   // One cabinet opens one line.

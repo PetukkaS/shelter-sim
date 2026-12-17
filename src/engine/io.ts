@@ -5,7 +5,7 @@ import type { Anchor, BoundaryCut, DeviceParams, Endpoint, Junction, Medium, Net
 
 export const FORMAT = 'suojasim-layout';
 /** Version 5 adds the functional network (`net`), typed ports, wall anchors, boundary cuts, device parameters and optional groups. Version 4 adds the illustrative environment wiring (`sim`), line links and the `env` condition. Version 3 adds lines (linjakaappi cards), lights and the blackout timer; all optional. Version 2 adds read-only instruments, flip, mode terminology and the equipment kinds. Version 1 files still import (see docs/MIGRATION.md). */
-export const FORMAT_VERSION = 5;
+export const FORMAT_VERSION = 6;
 
 const MAX = LIMITS;
 const TERMS: string[] = ['valmiustila', 'ohituskaytto', 'sulkukaytto', 'suodatuskaytto'];
@@ -63,6 +63,10 @@ function anchor(o: Record<string, unknown>): Anchor {
   const e = o.edge;
   return { ref: id(o.ref, 'ankkuri'), ...(e === 'n' || e === 'e' || e === 's' || e === 'w' ? { edge: e } : {}), at: num(o.at, 'ankkuri'), side: o.side === -1 ? -1 : 1 };
 }
+function sidesOf(o: Record<string, unknown>): { front?: string; back?: string } {
+  const s = (x: unknown) => (x === 'out' ? 'out' : id(x, 'sivu'));
+  return { ...(o.front !== undefined ? { front: s(o.front) } : {}), ...(o.back !== undefined ? { back: s(o.back) } : {}) };
+}
 function devParams(o: Record<string, unknown>): DeviceParams {
   return { threshold: num(o.threshold, 'parametri', -1000, 1000), delay: num(o.delay, 'parametri', -1000, 1000), residual: num(o.residual, 'parametri', -1000, 1000), recovery: o.recovery === 'manual' ? 'manual' : 'auto', recoveryTime: num(o.recoveryTime, 'parametri', -1000, 1000) };
 }
@@ -87,7 +91,7 @@ function network(x: unknown): Network {
 export function parseLayout(raw: unknown): Layout {
   if (!isObj(raw)) return bad('Tiedosto ei ole suojamääritys');
   // Migration: schemas 1 to 4 are strict subsets of schema 5, so they are read as is and written back as 5. Nothing is converted: old links stay reference-only and a layout without `net` keeps its legacy simulation.
-  if (raw.schema !== undefined && raw.schema !== 1 && raw.schema !== 2 && raw.schema !== 3 && raw.schema !== 4 && raw.schema !== 5) bad(`Tuntematon skeema ${String(raw.schema)}`);
+  if (raw.schema !== undefined && raw.schema !== 1 && raw.schema !== 2 && raw.schema !== 3 && raw.schema !== 4 && raw.schema !== 5 && raw.schema !== 6) bad(`Tuntematon skeema ${String(raw.schema)}`);
   const world = isObj(raw.world) ? { w: num(raw.world.w, 'maailma', 200, 6000), h: num(raw.world.h, 'maailma', 200, 6000) } : bad('maailma puuttuu');
   const rooms: Room[] = arr(raw.rooms, 'huoneet', MAX.rooms).map((r) => {
     const o = isObj(r) ? r : bad('huone');
@@ -120,6 +124,7 @@ export function parseLayout(raw: unknown): Layout {
     return {
       id: id(o.id, 'ohjain'), kind, name: l10n(o.name, 'ohjain'), ...(typeof o.group === 'string' ? { group: id(o.group, 'ohjain') } : {}), x: num(o.x, 'ohjain'), y: num(o.y, 'ohjain'), rot: rot(o.rot),
       ...(isObj(o.anchor) ? { anchor: anchor(o.anchor) } : {}), ...(o.unresolved === true ? { unresolved: true } : {}), ...(isObj(o.params) ? { params: devParams(o.params) } : {}),
+      ...(o.conn === 'wall' || o.conn === 'duct' ? { conn: o.conn } : {}), ...(isObj(o.sides) ? { sides: sidesOf(o.sides) } : {}), ...(o.flow === 'out' || o.flow === 'in' || o.flow === 'both' ? { flow: o.flow } : {}),
       ...(o.flip === true ? { flip: true } : {}), ...(o.len !== undefined ? { len: num(o.len, 'ohjain', 20, 1200) } : {}),
       ...(isObj(o.note) ? { note: l10n(o.note, 'huomautus') } : {}), ...(observe ? { observe } : {}), states, initial: id(o.initial, 'ohjain'),
     };
@@ -169,10 +174,19 @@ export function parseLayout(raw: unknown): Layout {
   const power = isObj(raw.power) ? { generator: id(raw.power.generator, 'sähkö') } : undefined;
   const net = raw.net !== undefined ? network(raw.net) : undefined;
   const cuts: BoundaryCut[] = arr(raw.cuts ?? [], 'seinäpoistot', MAX.cuts).map((r) => { const q = isObj(r) ? r : bad('seinäpoisto'); const rr = arr(q.rooms, 'seinäpoisto', 2); if (rr.length !== 2) bad('seinäpoisto'); return { id: id(q.id, 'seinäpoisto'), rooms: [id(rr[0], 'seinäpoisto'), id(rr[1], 'seinäpoisto')], a: num(q.a, 'seinäpoisto'), b: num(q.b, 'seinäpoisto') }; });
+  // Schema 6 migration: the three wall devices used to be duct endpoints. A ducted one is kept as an explicitly ducted
+  // legacy variant. One that was anchored to a wall but never connected becomes a standalone wall opening (it did
+  // nothing before). One that is neither stays as it was. Nothing is deleted and no connection is rewritten.
+  const migrated = typeof raw.schema === 'number' && raw.schema < 6;
+  const withConn = migrated ? controls.map((c) => {
+    if (!CONTROL_KINDS[c.kind].walldev || c.conn) return c;
+    const ducted = !!net?.edges.some((e) => ('c' in e.a && e.a.c === c.id) || ('c' in e.b && e.b.c === c.id));
+    return { ...c, conn: (ducted || !c.anchor ? 'duct' : 'wall') as 'wall' | 'duct' };
+  }) : controls;
   return {
-    schema: 5, id: id(raw.id, 'suoja'), name: l10n(raw.name, 'suoja'), fictional: true,
+    schema: 6, id: id(raw.id, 'suoja'), name: l10n(raw.name, 'suoja'), fictional: true,
     ...(isObj(raw.blurb) ? { blurb: l10n(raw.blurb, 'kuvaus') } : {}), world, ...(raw.rock === true ? { rock: true } : {}), ...(raw.overview === true ? { overview: true } : {}),
-    rooms, walls, openings, decor, groups, controls, modes, challenges,
+    rooms, walls, openings, decor, groups, controls: withConn, modes, challenges,
     ...(lines.length ? { lines } : {}), ...(lights.length ? { lights } : {}), ...(power ? { power } : {}), ...(sim ? { sim } : {}), ...(net ? { net } : {}), ...(cuts.length ? { cuts } : {}),
   };
 }
@@ -180,7 +194,7 @@ export function parseLayout(raw: unknown): Layout {
 export function exportJson(layout: Layout): string {
   const { bundled: _b, ...rest } = layout;
   void _b;
-  return JSON.stringify({ format: FORMAT, version: FORMAT_VERSION, layout: { ...rest, schema: 5 } }, null, 2);
+  return JSON.stringify({ format: FORMAT, version: FORMAT_VERSION, layout: { ...rest, schema: 6 } }, null, 2);
 }
 
 export type ImportResult = { ok: true; layout: Layout } | { ok: false; error: string };

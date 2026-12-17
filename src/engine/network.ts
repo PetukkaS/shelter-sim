@@ -8,7 +8,7 @@
  * STATUS: a game-design model. Factors are relative game values, not calculated flow rates, and nothing here claims
  * to describe real equipment.
  */
-import { CONTROL_KINDS } from './kinds';
+import { portsFor } from './kinds';
 import { endpointPos, isFreeEnd, isJunctionEnd, isPortEnd } from './netgeo';
 import type { Control, Layout, Medium, NetEdge, Run } from './types';
 
@@ -32,7 +32,7 @@ export const isDriverKind = (k: Control['kind']) => k === 'fanunit' || k === 'iv
  * a path", used to tell a closed component from a missing connection.
  */
 export function passages(c: Control, sid: string | undefined, structural = false, running = false): Passage[] {
-  const ports = CONTROL_KINDS[c.kind].ports ?? [];
+  const ports = portsFor(c);
   if (ports.length < 2) return [];
   const has = (id: string) => ports.some((p) => p.id === id);
   switch (c.kind) {
@@ -68,7 +68,7 @@ export function edgeNodes(l: Layout, e: NetEdge): [string, string] | null {
     if (isFreeEnd(x)) return null;
     if (isPortEnd(x)) {
       const c = l.controls.find((q) => q.id === x.c);
-      const pd = c ? CONTROL_KINDS[c.kind].ports?.find((q) => q.id === x.p) : undefined;
+      const pd = c ? portsFor(c).find((q) => q.id === x.p) : undefined;
       return pd ? { n: nodeOfPort(x.c, x.p), m: pd.medium } : null;
     }
     const j = l.net?.junctions.find((q) => q.id === x.j);
@@ -194,7 +194,7 @@ const SUPPLY_SRC = ['intake'], SUPPLY_SNK = ['diffuser'], EXH_SRC = ['exhin'], E
 
 function nodesOfKind(l: Layout, kinds: string[]): { c: Control; node: string }[] {
   const out: { c: Control; node: string }[] = [];
-  for (const c of l.controls) if (kinds.includes(c.kind)) for (const p of CONTROL_KINDS[c.kind].ports ?? []) out.push({ c, node: nodeOfPort(c.id, p.id) });
+  for (const c of l.controls) if (kinds.includes(c.kind)) for (const p of portsFor(c)) out.push({ c, node: nodeOfPort(c.id, p.id) });
   return out;
 }
 
@@ -314,7 +314,7 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
   // Reasons for in-line equipment: has the object any effect right now?
   for (const c of l.controls) {
     if (out.reason[c.id]) continue;
-    const ports = CONTROL_KINDS[c.kind].ports ?? [];
+    const ports = portsFor(c);
     if (!ports.length) continue;
     const inline = ['valve', 'damper', 'filter', 'diverter', 'wvalve', 'svalve'].includes(c.kind);
     if (inline) {
