@@ -600,7 +600,7 @@ export function LinjaKaappi({ si }: SymProps) {
           {/* civil protection sign and nameplate */}
           <g transform="translate(-16 -9.5)"><VssSign s={15} /></g>
           <rect {...thin} x={5} y={-17} width={21} height={10.5} fill="#F7F1DD" />
-          <text x={15.5} y={-11.6} textAnchor="middle" fontFamily="ui-monospace,monospace" fontWeight={700} fontSize={4.6} fill={INK}>LINJAKAAPPI</text>
+          <text x={15.5} y={-11.6} textAnchor="middle" fontFamily="ui-monospace,monospace" fontWeight={700} fontSize={3.5} fill={INK}>LINJAKAAPPI</text>
           <text x={15.5} y={-8.2} textAnchor="middle" fontFamily="ui-monospace,monospace" fontSize={3.6} fill={INK} opacity={0.8}>VSS · LK</text>
           {[-27, 27].map((x) => [-17.5, 17.5].map((y) => <circle key={`${x}${y}`} cx={x} cy={y} r={0.7} fill={INK} opacity={0.6} />))}
         </g>

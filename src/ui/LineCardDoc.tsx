@@ -81,7 +81,7 @@ export function LineCardDoc({ layout, lang, refCol, setRefCol, onClose }: Props)
             </span>
           </div>
           <div className="doc-plan-scroll" ref={planScroll} data-scroll="1" onClick={() => setSel(null)}>
-            <div style={{ width: `${zoom * 100}%` }}>
+            <div className="doc-plan-inner" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}>
               <TechPlan layout={layout} lang={lang} selected={sel} hover={hover} onSelect={(id) => select(id, 'plan')} onHover={setHover} />
             </div>
           </div>

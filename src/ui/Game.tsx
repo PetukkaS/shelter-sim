@@ -20,7 +20,7 @@ interface Props {
   onStorageError?: (message: string | null) => void;
 }
 
-declare global { interface Window { __suojasim?: { advance: (ms: number) => void; run: () => Run; manual: boolean; flush: () => void; renders: () => number; lit: () => string[] | null } } }
+declare global { interface Window { __suojasim?: { advance: (ms: number) => void; run: () => Run; manual: boolean; flush: () => void; renders: () => number; lit: () => string[] | null; layout: () => Layout } } }
 
 /** Upper bound on how stale the stored copy may be while the game is running. */
 export const SAVE_INTERVAL_MS = 250;
@@ -141,7 +141,7 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   const fl = useFlashlight({ stage: stageEl, layout, power, dark, camRef, sizeRef });
   const lit = fl.lit;
   useEffect(() => {
-    window.__suojasim = { manual, run: () => runRef.current, advance, flush, renders: () => renders.current, lit: () => (fl.lit ? [...fl.lit] : null) };
+    window.__suojasim = { manual, run: () => runRef.current, advance, flush, renders: () => renders.current, lit: () => (fl.lit ? [...fl.lit] : null), layout: () => layout };
     return () => { delete window.__suojasim; };
   }, [manual, advance, flush, fl.lit]);
   // Nothing may stay hovered, selected or open once its object is no longer lit.
