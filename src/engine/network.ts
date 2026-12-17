@@ -9,6 +9,7 @@
  * to describe real equipment.
  */
 import { portsFor } from './kinds';
+import { damperFactor, driveMode, driverRuns, speedOf } from './drive';
 import { endpointPos, isFreeEnd, isJunctionEnd, isPortEnd } from './netgeo';
 import type { Control, Layout, Medium, NetEdge, Run } from './types';
 
@@ -21,10 +22,7 @@ export const isNetLayout = (l: Layout): boolean => !!l.net;
 /** One internal passage of an equipment object: ports `a` and `b` are joined with a relative factor. */
 export interface Passage { a: string; b: string; f: number; filter: boolean }
 
-/** Fan speed from its state id (relative flow). */
-export function speedOf(sid: string | undefined): number {
-  switch (sid) { case 'high': case 'run': return 1; case 'on': return 0.7; case 'low': return 0.4; default: return 0; }
-}
+export { speedOf };
 export const isDriverKind = (k: Control['kind']) => k === 'fanunit' || k === 'ivunit' || k === 'vent';
 
 /**
@@ -39,7 +37,7 @@ export function passages(c: Control, sid: string | undefined, structural = false
     case 'valve': case 'wvalve': case 'svalve':
       return structural || sid === 'open' ? [{ a: 'a', b: 'b', f: 1, filter: false }] : [];
     case 'damper': {
-      const f = sid === 'open' ? 1 : sid === 'half' ? 0.5 : 0;
+      const f = damperFactor(sid);
       return structural ? [{ a: 'a', b: 'b', f: 1, filter: false }] : f > 0 ? [{ a: 'a', b: 'b', f, filter: false }] : [];
     }
     case 'filter':
@@ -97,7 +95,7 @@ function build(l: Layout, states: States, structural: boolean, powered: boolean)
     if (n) addArc(adj, n[0], n[1], 1, false, e.id);
   }
   for (const c of l.controls) {
-    const run = isDriverKind(c.kind) && powered && speedOf(states[c.id]) > 0;
+    const run = isDriverKind(c.kind) && driverRuns(states[c.id], powered);
     for (const p of passages(c, states[c.id], structural, run)) addArc(adj, nodeOfPort(c.id, p.a), nodeOfPort(c.id, p.b), p.f, p.filter, undefined, c.id);
   }
   return adj;
@@ -158,15 +156,17 @@ export function traceTo(r: Reach, n: string): { edges: string[]; ctls: string[] 
 
 /* ---------------------------------------------------------------- reasons */
 export type Reason =
-  | 'unpowered' | 'off' | 'no-source' | 'no-sink' | 'blocked' | 'disconnected' | 'closed' | 'filter-off' | 'ok';
+  | 'unpowered' | 'not-cranking' | 'off' | 'no-source' | 'no-sink' | 'blocked' | 'disconnected' | 'closed' | 'filter-off' | 'ok';
 export interface DriverStatus {
   id: string;
   /** Electrical availability, independent of the switch. */
   power: boolean;
   /** The switch position asks for operation. */
   switchOn: boolean;
-  /** Effective, connected operation: power AND switch AND a connected path. */
+  /** Effective, connected operation: (power OR manual drive) AND a selected drive AND a connected path. */
   effective: boolean;
+  /** The selected drive (the user's setting) and whether a person is cranking. Distinct from observed output. */
+  drive: 'off' | 'electric' | 'manual'; cranking: boolean;
   role: 'supply' | 'extract' | 'none';
   flow: number;
   filtered: boolean | null;
@@ -231,7 +231,9 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
     const works = (u: string, d: string) => { const ru = reach(adj, u, c.id), rd = reach(adj, d, c.id); return (best0(ru, srcN) > 0 && best0(rd, snkN) > 0) || (best0(ru, exSrcN) > 0 && best0(rd, exSnkN) > 0); };
     const pa = nodeOfPort(c.id, 'a'), pb = nodeOfPort(c.id, 'b');
     const [aN, bN] = !works(pa, pb) && works(pb, pa) ? [pb, pa] : [pa, pb];
-    const st: DriverStatus = { id: c.id, power: powered, switchOn: sp > 0, effective: false, role: 'none', flow: 0, filtered: null, reason: 'ok' };
+    const dm = driveMode(sid);
+    const canRun = driverRuns(sid, powered);
+    const st: DriverStatus = { id: c.id, power: powered, switchOn: sp > 0, drive: dm.mode, cranking: dm.cranking, effective: false, role: 'none', flow: 0, filtered: null, reason: 'ok' };
     out.drivers[c.id] = st;
     // Structural checks first: is there any connection at all, regardless of valve positions?
     const upA = reach(adj, aN, c.id), dnA = reach(adj, bN, c.id);
@@ -242,8 +244,9 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
     const supStr = best(upS, srcN) > 0 && best(dnS, snkN) > 0, exStr = best(upS, exSrcN) > 0 && best(dnS, exSnkN) > 0;
     const anyStr = supStr || exStr || best(upS, [...srcN, ...exSrcN]) > 0 || best(dnS, [...snkN, ...exSnkN]) > 0;
     const supplyOk = supUp > 0 && supDn > 0, extractOk = exUp > 0 && exDn > 0;
-    if (sp === 0) st.reason = 'off';
-    else if (!powered) st.reason = 'unpowered';
+    if (sid === 'manual') st.reason = 'not-cranking';
+    else if (sp === 0) st.reason = 'off';
+    else if (!canRun) st.reason = 'unpowered';
     else if (supplyOk || extractOk) st.reason = 'ok';
     else if (!supStr && !exStr) {
       // Which side is missing?
@@ -251,7 +254,7 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
       st.reason = !anyStr ? 'disconnected' : !upAny ? 'no-source' : !dnAny ? 'no-sink' : 'disconnected';
     } else st.reason = 'blocked';
     out.reason[c.id] = st.reason;
-    if (sp > 0 && powered && supplyOk) {
+    if (sp > 0 && canRun && supplyOk) {
       // A source counts once, however many paths reconverge on the sink.
       const u = bestSplit(upA, srcN), d = bestSplit(dnA, snkN);
       const free = u.free * d.free;
@@ -262,7 +265,7 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
       for (const s of srcN) if (anyOf(upA, s.node) > 0) { const t = traceTo(upA, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); }
       for (const s of snkN) if (anyOf(dnA, s.node) > 0) { const t = traceTo(dnA, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); }
       out.flowCtls.add(c.id);
-    } else if (sp > 0 && powered && extractOk) {
+    } else if (sp > 0 && canRun && extractOk) {
       st.effective = true; st.role = 'extract'; st.flow = sp * Math.min(exUp, exDn) * 0.6; out.extractQ += st.flow;
       for (const s of [...exSrcN]) if (anyOf(upA, s.node) > 0) { const t = traceTo(upA, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); }
       for (const s of exSnkN) if (anyOf(dnA, s.node) > 0) { const t = traceTo(dnA, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); }

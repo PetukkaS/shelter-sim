@@ -125,6 +125,8 @@ export function parseLayout(raw: unknown): Layout {
       id: id(o.id, 'ohjain'), kind, name: l10n(o.name, 'ohjain'), ...(typeof o.group === 'string' ? { group: id(o.group, 'ohjain') } : {}), x: num(o.x, 'ohjain'), y: num(o.y, 'ohjain'), rot: rot(o.rot),
       ...(isObj(o.anchor) ? { anchor: anchor(o.anchor) } : {}), ...(o.unresolved === true ? { unresolved: true } : {}), ...(isObj(o.params) ? { params: devParams(o.params) } : {}),
       ...(o.conn === 'wall' || o.conn === 'duct' ? { conn: o.conn } : {}), ...(isObj(o.sides) ? { sides: sidesOf(o.sides) } : {}), ...(o.flow === 'out' || o.flow === 'in' || o.flow === 'both' ? { flow: o.flow } : {}),
+      ...(isObj(o.drive) ? { drive: { electric: o.drive.electric !== false, manual: o.drive.manual === true, speeds: o.drive.speeds === 1 || o.drive.speeds === 3 ? o.drive.speeds : 2 } } : {}),
+      ...(o.steps === 3 || o.steps === 5 ? { steps: o.steps } : {}),
       ...(o.flip === true ? { flip: true } : {}), ...(o.len !== undefined ? { len: num(o.len, 'ohjain', 20, 1200) } : {}),
       ...(isObj(o.note) ? { note: l10n(o.note, 'huomautus') } : {}), ...(observe ? { observe } : {}), states, initial: id(o.initial, 'ohjain'),
     };

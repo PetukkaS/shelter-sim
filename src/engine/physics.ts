@@ -18,6 +18,7 @@
 import { CONTROL_KINDS } from './kinds';
 import { EV_GAIN, G_DEV, deviceState, eventPending, eventTime, hasClosure, hasRelief, paramsOf } from './devices';
 import { analyse } from './network';
+import { damperFactor, speedOf } from './drive';
 import { airPathLeak } from './airpaths';
 import { exteriorWallDevices, wallInfo } from './wallconn';
 import type { Control, EnvState, Layout, Run } from './types';
@@ -50,19 +51,11 @@ export function openness(c: Control | undefined, sid: string | undefined): numbe
   if (!c || !sid) return 0;
   if (c.kind === 'filter') return sid === 'inline' ? 0.85 : 1;
   if (sid === 'open' || sid === 'run' || sid === 'on') return 1;
-  if (sid === 'half') return 0.5;
-  return 0;
+  return damperFactor(sid);
 }
 
-/** Fan speed from its state id (relative flow). */
-export function fanSpeed(sid: string | undefined): number {
-  switch (sid) {
-    case 'high': case 'run': return 1;
-    case 'on': return 0.7;
-    case 'low': return 0.4;
-    default: return 0;
-  }
-}
+/** Fan speed from its state id (relative flow). See drive.ts. */
+export const fanSpeed = speedOf;
 
 /** Is electrical power available to the shelter equipment? Mains, or the generator through the cabinet's backup selector. */
 export function powerAvailable(l: Layout, run: Pick<EqRun, 'states' | 'outage'>): boolean {

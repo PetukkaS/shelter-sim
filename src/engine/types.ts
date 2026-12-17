@@ -98,6 +98,10 @@ export interface Control {
   conn?: 'wall' | 'duct';
   /** Correction of the two spaces a wall device joins, when geometry is ambiguous. Values are room ids or 'out'. */
   sides?: { front?: string; back?: string };
+  /** Blower drive capabilities (schema 6). Missing = the original electric two-speed blower. */
+  drive?: { electric: boolean; manual: boolean; speeds: 1 | 2 | 3 };
+  /** Number of damper positions: 3 (closed, half, open) or 5 (graduated). Missing = 3. */
+  steps?: 3 | 5;
   /** Allowed direction of a wall device: 'out' = from the protected side towards the other side, 'in' = reverse, 'both'. */
   flow?: 'out' | 'in' | 'both';
   /** Mirror the symbol (door handing, valve side). A generic visual variant. */

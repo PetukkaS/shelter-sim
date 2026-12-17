@@ -3,7 +3,8 @@ import type { Reason } from '../engine/network';
 
 const TEXT: Record<Reason, [string, string]> = {
   ok: ['Toimii.', 'Working.'],
-  unpowered: ['Ei sähköä: laite ei käy, vaikka kytkin on päällä.', 'No power: the unit does not run even though the switch is on.'],
+  unpowered: ['Ei sähköä: sähköasetus ei tuota ilmaa. Veivaus ei käynnisty itsestään; valitse Käsikäyttö, jos laitteessa on veivi.', 'No power: the electric setting delivers no air. Cranking does not start by itself; choose Manual drive if the unit has a crank.'],
+  'not-cranking': ['Käsikäyttö on valittu, mutta veivausta ei ole aloitettu. Paina Aloita veivaus.', 'Manual drive is selected but nobody is cranking. Press Start cranking.'],
   off: ['Kytkin on pois päältä.', 'The switch is off.'],
   'no-source': ['Ei yhteyttä ilman lähteeseen: piirretty verkko ei yhdistä laitetta ulkoilmaan tai poistoon.', 'No connection to a source: the drawn network does not join this unit to outside air or extract.'],
   'no-sink': ['Ei yhteyttä päätelaitteeseen: kanava ei johda tilaan tai ulos.', 'No connection to a terminal: the duct does not lead into the room or outside.'],
