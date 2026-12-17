@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apartment } from '../data/apartment';
+import { apartment } from '../data/legacy/apartment';
 import { school } from '../data/legacy/school';
 import { exportJson, importJson } from './io';
 import type { Layout } from './types';

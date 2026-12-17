@@ -1,5 +1,5 @@
 import { startRun, evalPred, goalPred, solvedAtStart, withDerived } from './engine';
-import { isInertKind, isReadonlyKind } from './kinds';
+import { isFixedKind, isInertKind, isReadonlyKind } from './kinds';
 import { LIMITS, ID_RE, textOk } from './limits';
 import { bodyRect } from './geometry';
 import { isDoorLike } from './physics';
@@ -193,7 +193,7 @@ export function validateLayout(l: Layout): Issue[] {
   if (lines.length) {
     const inLine = new Set(lines.flatMap((ln) => ln.members.map((m) => m.c)));
     for (const c of l.controls) {
-      if (isInertKind(c.kind) || isReadonlyKind(c.kind) || inLine.has(c.id)) continue;
+      if (isInertKind(c.kind) || (!!l.net && (isFixedKind(c.kind) || c.states.length < 2)) || isReadonlyKind(c.kind) || inLine.has(c.id)) continue;
       out.push(W(c.id, 'Ohjattava kohde ei kuulu mihinkään linjaan: se puuttuu linjakortin matriisista.', 'Controllable object is on no line: it is missing from the line card matrix.'));
     }
     for (const m of l.modes) for (const cid of Object.keys(m.requires)) if (!inLine.has(cid) && l.controls.some((c) => c.id === cid)) out.push(W(`mode:${m.id}`, `Tilan ${m.name.fi} vaatima ${cid} ei ole millään linjalla.`, `${cid}, required by ${m.name.en}, is on no line.`));

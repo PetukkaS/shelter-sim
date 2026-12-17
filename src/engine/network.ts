@@ -226,7 +226,11 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
     if (!isDriverKind(c.kind)) continue;
     const sid = states[c.id];
     const sp = speedOf(sid);
-    const aN = nodeOfPort(c.id, 'a'), bN = nodeOfPort(c.id, 'b');
+    // A driver works in whichever direction its drawn connections allow: the side that reaches a source is upstream.
+    const best0 = (r: Reach, ns: { node: string }[]) => ns.reduce((m2, q) => Math.max(m2, anyOf(r, q.node)), 0);
+    const works = (u: string, d: string) => { const ru = reach(adj, u, c.id), rd = reach(adj, d, c.id); return (best0(ru, srcN) > 0 && best0(rd, snkN) > 0) || (best0(ru, exSrcN) > 0 && best0(rd, exSnkN) > 0); };
+    const pa = nodeOfPort(c.id, 'a'), pb = nodeOfPort(c.id, 'b');
+    const [aN, bN] = !works(pa, pb) && works(pb, pa) ? [pb, pa] : [pa, pb];
     const st: DriverStatus = { id: c.id, power: powered, switchOn: sp > 0, effective: false, role: 'none', flow: 0, filtered: null, reason: 'ok' };
     out.drivers[c.id] = st;
     // Structural checks first: is there any connection at all, regardless of valve positions?
@@ -271,7 +275,11 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
   const bySink = new Map<string, { c: Control; path: number }>();
   for (const s of exSrcN) {
     const r = reach(adj, s.node);
-    for (const k of exSnkN) { const v = anyOf(r, k.node); if (v > (bySink.get(k.c.id)?.path ?? 0)) bySink.set(k.c.id, { c: k.c, path: v }); }
+    for (const k of exSnkN) {
+      const v = anyOf(r, k.node);
+      if (v > (bySink.get(k.c.id)?.path ?? 0)) bySink.set(k.c.id, { c: k.c, path: v });
+      if (v > 0) { const t = traceTo(r, k.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); out.flowCtls.add(k.c.id); }
+    }
   }
   for (const [id, v] of bySink) out.sinks.push({ id, kind: v.c.kind, path: v.path });
 

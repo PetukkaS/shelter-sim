@@ -1,111 +1,99 @@
-import { base, ch, ctrl, dec, L, line, mode, room } from './build';
+import { air, base, ch, ctrl, dec, junction, L, line, mode, mountOn, room, sewer, water } from './build';
 import type { Control, Layout } from '../engine/types';
 
 /**
- * Fictional compact apartment-building basement shelter: one entrance with a blast door (PO1) and, behind a small
- * vestibule, a gas-tight door (KO1). Equipment, numbering and the four operating columns are invented for play.
- * They do not describe a real facility or any real procedure.
+ * Fictional compact apartment-building basement shelter, the simple example: one entrance with a blast door (PO1) and,
+ * behind a small vestibule, a gas-tight door (KO1), an optional escape hatch (PL1), storage partitions and one line
+ * cabinet that opens one line. Everything that matters to play is drawn: the duct from the outside-air intake through
+ * the valve and the ventilation unit splits into a bypass damper and a filter and joins again at the supply terminal.
+ * Equipment, numbering and the four operating columns are invented for play and describe no real facility or procedure.
  */
 const DOORS = { PO1: 'closed', KO1: 'closed', PL1: 'closed' };
 const READY = { ...DOORS, IK1: 'low', PE1: 'open', PE2: 'open', SU1: 'idle', VA1: 'open', VG1: 'off', VV1: 'open', VJ1: 'open' };
 const BYPASS = { ...DOORS, IK1: 'high', PE1: 'open', PE2: 'open', SU1: 'idle', VA1: 'open', VV1: 'open', VJ1: 'open' };
 const SEALED = { ...DOORS, IK1: 'off', PE1: 'closed', PE2: 'closed', VA1: 'closed', VV1: 'closed', VJ1: 'closed' };
-const FILTER = { ...DOORS, IK1: 'high', PE1: 'open', PE2: 'half', SU1: 'inline', VA1: 'open', VV1: 'closed', VJ1: 'closed' };
-
-/** Starting positions for every object not named by a mode column. */
+const FILTER = { ...DOORS, IK1: 'high', PE1: 'closed', PE2: 'half', SU1: 'inline', VA1: 'open', VV1: 'closed', VJ1: 'closed' };
 const REST = { SK1: 'mains', VG1: 'off', SU1: 'idle' };
 
 const gauge: Control = {
-  ...ctrl('GA1', 'gauge', 'mittarit', 'Virtausmittari', 'Flow gauge', 440, 125),
-  initial: 'low',
+  ...ctrl('GA1', 'gauge', '', 'Virtausmittari', 'Flow gauge', 330, 125),
+  initial: 'mid',
   observe: {
     rules: [
       { when: { IK1: 'high', PE1: 'open', VA1: 'open' }, show: 'high' },
-      { when: { IK1: 'high' }, show: 'mid' },
-      { when: { IK1: 'low' }, show: 'mid' },
+      { when: { IK1: 'high', VA1: 'open' }, show: 'mid' },
+      { when: { IK1: 'low', VA1: 'open' }, show: 'mid' },
     ],
     fallback: 'low',
   },
   note: L('Kuvitteellinen lukema: seuraa puhaltimen, pellin ja venttiilin asentoa.', 'Fictional reading: follows fan, damper and valve positions.'),
 };
 const panel: Control = {
-  ...ctrl('PA1', 'panel', 'mittarit', 'Voimapaneeli', 'Power panel', 335, 125),
-  initial: 'idle',
+  ...ctrl('PA1', 'panel', '', 'Voimapaneeli', 'Power panel', 545, 245),
+  initial: 'a',
   observe: { rules: [{ when: { SK1: 'mains' }, show: 'a' }, { when: { SK1: 'backup', VG1: 'run' }, show: 'b' }], fallback: 'idle' },
   note: L('Valo A: verkko. Valo B: vara käy. Kuvitteellinen.', 'Lamp A: mains. Lamp B: backup running. Fictional.'),
 };
 
 const START: Record<string, string> = { ...READY, SK1: 'mains' };
-const P_FILTER = { t: 'env', k: 'p', op: '>=', v: 0.35 } as const;
-const raw: Layout = base({
+const P_FILTER = { t: 'env', k: 'p', op: '>=', v: 0.3 } as const;
+
+let l: Layout = base({
   id: 'kerrostalo',
   name: L('Kerrostalon kellarisuoja', 'Apartment basement shelter'),
-  blurb: L('Yksi sisäänkäynti, kolme linjaa ja linjakaappi.', 'One entrance, three lines and a line cabinet.'),
-  world: { w: 660, h: 530 },
+  blurb: L('Yksi sisäänkäynti, yksi linja ja yksinkertainen piirretty ilmareitti.', 'One entrance, one line and a simple drawn air route.'),
+  world: { w: 750, h: 530 },
   rooms: [
     room('komerot', 'Varastokomerot', 'Storage cages', 60, 60, 190, 200, 'concrete'),
     room('sisaan', 'Eteinen', 'Vestibule', 60, 260, 190, 210, 'tile'),
     room('suoja', 'Suojatila', 'Shelter room', 250, 60, 260, 250, 'wood'),
     room('huolto', 'Huoltotila', 'Service area', 250, 310, 350, 160, 'concrete'),
-    room('sahko', 'Sähkö ja vesi', 'Power and water', 510, 60, 90, 250, 'concrete'),
+    room('sahko', 'Sähkö', 'Power', 510, 60, 90, 250, 'concrete'),
+    room('vesi', 'Vesi', 'Water', 600, 60, 90, 250, 'tile'),
   ],
   openings: [
     { id: 'a1', x: 100, y: 260, len: 60, dir: 'h' },
-    { id: 'a2', x: 250, y: 262, len: 48, dir: 'v' },
     { id: 'a3', x: 250, y: 350, len: 60, dir: 'v' },
-    { id: 'a4', x: 300, y: 310, len: 56, dir: 'h' },
+    { id: 'a4', x: 255, y: 310, len: 60, dir: 'h' },
     { id: 'a5', x: 510, y: 110, len: 56, dir: 'v' },
     { id: 'a6', x: 530, y: 310, len: 50, dir: 'h' },
-    { id: 'a7', x: 100, y: 470, len: 64, dir: 'h' },
+    { id: 'a8', x: 600, y: 110, len: 56, dir: 'v' },
   ],
   decor: [
-    dec('indikaattori', 'indicator', 380, 222, 0, 232, 34),
+    dec('indikaattori', 'indicator', 395, 215, 0, 232, 34),
     dec('kom1', 'lockers', 90, 130, 90, 120, 26),
     dec('kom2', 'lockers', 150, 130, 90, 120, 26),
     dec('kom3', 'lockers', 210, 130, 90, 120, 26),
     dec('laatikot1', 'crates', 120, 230),
     dec('hylly1', 'shelf', 190, 80, 0, 90, 16),
-    dec('portaat1', 'stairs', 210, 400),
-    dec('penkki1', 'bench', 340, 270, 0, 100, 18),
-    dec('penkki2', 'bench', 460, 270, 0, 80, 18),
-    dec('vuode1', 'bunk', 290, 190),
-    dec('vuode2', 'bunk', 290, 150),
-    dec('kanava1', 'duct', 410, 330, 0, 240, 14),
-    dec('putki1', 'pipe', 525, 160, 90, 130, 8),
-    dec('putki2', 'pipe', 542, 215, 90, 70, 8),
-    dec('kaapeli1', 'cabletray', 575, 190, 90, 120, 8),
-    dec('kanisteri1', 'fuelcan', 585, 160),
-    dec('pilari1', 'pillar', 250, 310),
-  ],
-  groups: [
-    { id: 'ovet', name: L('Ovet ja luukut', 'Doors and hatches') },
-    { id: 'ilma', name: L('Ilmanvaihto', 'Ventilation') },
-    { id: 'sahko', name: L('Sähkö', 'Power') },
-    { id: 'vesi', name: L('Vesi ja viemäri', 'Water and sewer') },
-    { id: 'mittarit', name: L('Mittarit', 'Instruments') },
-    { id: 'kaapit', name: L('Linjakaapit', 'Line cabinets') },
   ],
   controls: [
-    ctrl('PO1', 'pdoor', 'ovet', 'Paineovi', 'Blast door', 132, 470),
-    ctrl('KO1', 'gdoor', 'ovet', 'Kaasutiivis ovi', 'Gas-tight door', 250, 287, { rot: 90 }),
-    ctrl('PL1', 'pesc', 'ovet', 'Varapoistumisluukku', 'Escape hatch', 480, 95),
-    ctrl('IK1', 'fanunit', 'ilma', 'Ilmanvaihtokone', 'Ventilation unit', 315, 375),
-    ctrl('PE1', 'damper', 'ilma', 'Tuloilmapelti', 'Supply damper', 395, 380),
-    ctrl('SU1', 'filter', 'ilma', 'Suodatinyksikkö', 'Filter unit', 465, 385),
-    ctrl('PE2', 'damper', 'ilma', 'Poistoilmapelti', 'Exhaust damper', 545, 380),
-    ctrl('VA1', 'valve', 'ilma', 'Ulkoilmaventtiili', 'Outside-air valve', 300, 440),
-    ctrl('SK1', 'elcab', 'sahko', 'Sähkökaappi', 'Electrical cabinet', 555, 100),
-    ctrl('VG1', 'generator', 'sahko', 'Varavoimakone', 'Auxiliary generator', 555, 150),
-    ctrl('VV1', 'wvalve', 'vesi', 'Vesiventtiili', 'Supply-water valve', 555, 205),
-    ctrl('VJ1', 'svalve', 'vesi', 'Viemäriventtiili', 'Sewer valve', 555, 245),
-    ctrl('LK1', 'linjakaappi', 'kaapit', 'Linjakaappi', 'Line cabinet', 440, 448),
+    ctrl('PO1', 'pdoor', '', 'Paineovi', 'Blast door', 0, 0),
+    ctrl('KO1', 'gdoor', '', 'Kaasutiivis ovi', 'Gas-tight door', 0, 0),
+    ctrl('PL1', 'pesc', '', 'Varapoistumisluukku', 'Escape hatch', 0, 0),
+    ctrl('UO1', 'intake', '', 'Ulkoilman otto', 'Outside-air intake', 0, 0),
+    ctrl('VA1', 'valve', '', 'Ulkoilmaventtiili', 'Outside-air valve', 520, 420),
+    ctrl('IK1', 'fanunit', '', 'Ilmanvaihtokone', 'Ventilation unit', 430, 420),
+    ctrl('PE1', 'damper', '', 'Ohituspelti', 'Bypass damper', 320, 380),
+    ctrl('SU1', 'filter', '', 'Suodatinyksikkö', 'Filter unit', 316, 440),
+    ctrl('TP1', 'diffuser', '', 'Tuloilmapääte', 'Supply terminal', 308, 270),
+    ctrl('EX1', 'exhin', '', 'Poistoilman otto', 'Extract inlet', 360, 200),
+    ctrl('PE2', 'damper', '', 'Poistoilmapelti', 'Exhaust damper', 440, 200),
+    ctrl('UL1', 'outlet', '', 'Poistoilman ulospuhallus', 'Exhaust outlet', 0, 0),
+    ctrl('WM1', 'wmain', '', 'Vesiliitäntä', 'Water inlet', 0, 0),
+    ctrl('VV1', 'wvalve', '', 'Vesiventtiili', 'Supply-water valve', 645, 165, { rot: 90 }),
+    ctrl('WT1', 'watertank', '', 'Vesisäiliö', 'Water container', 645, 240),
+    ctrl('TO1', 'toilet', '', 'Kuivakäymälä', 'Dry toilet', 110, 330),
+    ctrl('VJ1', 'svalve', '', 'Viemäriventtiili', 'Sewer valve', 110, 400, { rot: 90 }),
+    ctrl('SO1', 'sout', '', 'Viemäriliitäntä', 'Sewer outlet', 0, 0),
+    ctrl('SK1', 'elcab', '', 'Sähkökaappi', 'Electrical cabinet', 545, 100),
+    ctrl('VG1', 'generator', '', 'Varavoimakone', 'Auxiliary generator', 545, 170),
+    ctrl('LK1', 'linjakaappi', '', 'Linjakaappi', 'Line cabinet', 205, 300),
     gauge,
     panel,
   ],
   lines: [
-    line('A', 'Sisäänkäynti ja pakoreitti', 'Entrance and escape', 'LK1', ['PO1', 'KO1', 'PL1'], [['PO1', 'KO1']]),
-    line('B', 'Ilmanvaihto', 'Ventilation', 'LK1', ['IK1', 'VA1', 'PE1', 'SU1', 'PE2'], [['VA1', 'IK1'], ['IK1', 'PE1'], ['PE1', 'SU1'], ['SU1', 'PE2']]),
-    line('C', 'Sähkö ja vesi', 'Power and water', 'LK1', ['SK1', 'VG1', 'VV1', 'VJ1'], [['SK1', 'VG1'], ['VV1', 'VJ1']]),
+    line('A', 'Suojan laitteet', 'Shelter equipment', 'LK1', ['PO1', 'KO1', 'PL1', 'VA1', 'IK1', 'PE1', 'SU1', 'PE2', 'SK1', 'VG1', 'VV1', 'VJ1']),
   ],
   lights: [
     { id: 'H1', x: 380, y: 160, r: 70 },
@@ -114,7 +102,8 @@ const raw: Layout = base({
     { id: 'T2', x: 430, y: 400, r: 100, backup: true },
   ],
   power: { generator: 'VG1' },
-  sim: { fans: ['IK1'], supply: ['PE1', 'VA1', 'SU1'], exhaust: ['PE2'], entrances: [['PO1', 'KO1']], seals: ['PL1', 'VV1', 'VJ1'], electrical: 'SK1' },
+  sim: { entrances: [['PO1', 'KO1']], seals: ['PL1'], electrical: 'SK1' },
+  net: { edges: [], junctions: [] },
   modes: [
     { ...mode('valmius', 'Valmiustila', 'Readiness', READY), term: 'valmiustila' },
     { ...mode('ohitus', 'Ohituskäyttö', 'Bypass operation', BYPASS), term: 'ohituskaytto' },
@@ -141,5 +130,20 @@ const raw: Layout = base({
   ],
 });
 
+// Wall-mounted objects sit on their wall; the doors own their openings.
+l = mountOn(l, 'PO1', 'sisaan', 's', 72, true);
+l = mountOn(l, 'KO1', 'sisaan', 'e', 25, true);
+l = mountOn(l, 'PL1', 'suoja', 'n', 170, true);
+l = mountOn(l, 'UO1', 'huolto', 's', 320, true);
+l = mountOn(l, 'UL1', 'suoja', 'n', 232, true);
+l = mountOn(l, 'WM1', 'vesi', 'e', 40, true);
+l = mountOn(l, 'SO1', 'sisaan', 's', 150, true);
+// The drawn network decides what each object does. Outside air -> valve -> unit -> (bypass | filter) -> terminal; extract -> damper -> outlet.
+l = junction(l, 'j1', 'air', 362, 420);
+l = junction(l, 'j2', 'air', 270, 405);
+l = air(l, ['UO1.out', 'VA1.b'], ['VA1.a', 'IK1.b'], ['IK1.a', 'j1'], ['j1', 'PE1.b'], ['j1', 'SU1.b'], ['PE1.a', 'j2'], ['SU1.a', 'j2'], ['j2', 'TP1.in'], ['EX1.out', 'PE2.a'], ['PE2.b', 'UL1.in']);
+l = water(l, ['WM1.out', 'VV1.a'], ['VV1.b', 'WT1.in']);
+l = sewer(l, ['TO1.out', 'VJ1.a'], ['VJ1.b', 'SO1.in']);
+
 /** Free play starts in readiness: every object begins in the Valmiustila position. */
-export const apartment: Layout = { ...raw, controls: raw.controls.map((c) => (START[c.id] ? { ...c, initial: START[c.id] } : c)) };
+export const apartment: Layout = { ...l, controls: l.controls.map((c) => (START[c.id] ? { ...c, initial: START[c.id] } : c)) };

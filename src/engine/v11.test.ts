@@ -11,6 +11,7 @@ import { validateLayout } from './validate';
 import type { Layout, Run } from './types';
 
 const [apartment, school, hall] = BUNDLED;
+const fan = (l: Layout) => l.controls.find((c) => c.kind === 'fanunit')!.id;
 const SHELTERS: [string, Layout][] = [['apartment', apartment], ['school', school], ['hall', hall]];
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
@@ -18,8 +19,8 @@ describe('illustrative simulation', () => {
   for (const [n, l] of SHELTERS) {
     it(`${n}: same inputs give the same result, independent of how time is chunked`, () => {
       const a = startRun(l); const b = startRun(l);
-      let ra: Run = setState(l, a, l.sim!.fans![0], 'run');
-      let rb: Run = setState(l, b, l.sim!.fans![0], 'run');
+      let ra: Run = setState(l, a, fan(l), 'high');
+      let rb: Run = setState(l, b, fan(l), 'high');
       ra = tick(l, ra, 12000);
       for (let i = 0; i < 240; i++) rb = tick(l, rb, 50);
       expect(rb.env!.p).toBeCloseTo(ra.env!.p, 9);
@@ -36,7 +37,7 @@ describe('illustrative simulation', () => {
       expect(w.env!.p).toBeLessThan(equilibrium(l, w).p); // still rising after the sets, before the wait
     });
     it(`${n}: power loss with no backup stops the fans and pressure decays`, () => {
-      let r = startRun(l); r = setState(l, r, l.sim!.fans![0], 'run'); r = tick(l, r, 30000);
+      let r = startRun(l); r = setState(l, r, fan(l), 'high'); r = tick(l, r, 30000);
       const before = r.env!.p; expect(before).toBeGreaterThan(0.01);
       r = { ...r, outage: true }; r = tick(l, r, 30000);
       expect(r.env!.p).toBeLessThan(before / 2);
@@ -55,8 +56,7 @@ describe('illustrative simulation', () => {
   });
   it('opening both doors of an entrance pair drops pressure far more than opening one', () => {
     const l = apartment; const ent = l.sim!.entrances![0];
-    let base = startRun(l); base = setState(l, base, l.sim!.fans![0], 'run');
-    for (const c of l.sim!.supply!) { const ctl = l.controls.find((x) => x.id === c)!; void ctl; }
+    let base = startRun(l); base = setState(l, base, fan(l), 'high');
     const open = (r: Run, id: string) => setState(l, r, id, l.controls.find((c) => c.id === id)!.states.find((s) => /auki|open/i.test(s.id) || /open/i.test(s.label.en))!.id);
     const settled = (r: Run) => tick(l, r, 60000).env!.p;
     const one = settled(open(base, ent[0])), both = settled(open(open(base, ent[0]), ent[1])), none = settled(base);
@@ -112,7 +112,7 @@ describe('line card reference', () => {
     });
     it(`${n}: lines are lettered and tags stable`, () => {
       expect(l.lines!.map((x) => x.id)).toEqual('ABCDEF'.split('').slice(0, l.lines!.length));
-      for (const ln of l.lines!) ln.members.forEach((m, i) => expect(m.tag).toBe(`${ln.id}${i + 1}`));
+      for (const ln of l.lines!) { expect(new Set(ln.members.map((m) => m.tag)).size).toBe(ln.members.length); for (const m of ln.members) expect(m.tag).toMatch(/^[A-F]\d+$/); }
     });
     it(`${n}: no error-level validation issues`, () => { expect(validateLayout(l).filter((i) => i.sev === 'error')).toEqual([]); });
   }

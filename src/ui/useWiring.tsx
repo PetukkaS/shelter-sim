@@ -57,8 +57,10 @@ export function useWiring(o: Opts) {
     for (const tg of targets) { const d = Math.hypot(tg.x - p.x, tg.y - p.y); if (d <= bd) { bd = d; best = tg; } }
     if (best) {
       const why = canJoin(draft, best.end, m);
-      const pos = endpointPos(draft, best.end);
-      return { kind: 'port', end: best.end, pos: pos ?? { x: best.x, y: best.y }, why, label: best.label };
+      const pos0 = endpointPos(draft, best.end);
+      // Junctions have no direction, so no exit stub is routed for them.
+      const pos = pos0 && !('j' in best.end) ? pos0 : { x: best.x, y: best.y };
+      return { kind: 'port', end: best.end, pos, why, label: best.label };
     }
     const on = nearestOnEdges(draft, p, m, 10 / z);
     if (on) return { kind: 'edge', edge: on.edge.id, seg: on.seg, q: on.q, why: 'ok' };
