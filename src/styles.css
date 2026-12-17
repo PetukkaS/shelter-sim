@@ -338,3 +338,8 @@ details summary { cursor: pointer; font-size: 13px; font-weight: 600; }
 @keyframes noeff { 0%, 85% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
 .insp-status { display: grid; gap: 2px; padding: 6px 2px; font-size: 13px; }
 .insp-status span { color: #6b665a; display: inline-block; min-width: 110px; }
+
+/* v1.3 hover details: the name shows at once, the description after a short delay */
+.tipdetail { animation: tipin 0.12s ease 0.4s backwards; }
+@keyframes tipin { from { opacity: 0 } to { opacity: 1 } }
+@media (prefers-reduced-motion: reduce) { .tipdetail { animation-duration: 0s; } }

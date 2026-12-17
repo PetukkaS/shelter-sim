@@ -1,4 +1,5 @@
 import { memo, useMemo } from 'react';
+import { tipFor, wrapText } from '../engine/equipment';
 import { actionLabel } from '../engine/drive';
 import type { MutableRefObject, ReactNode } from 'react';
 import type { Control, Lang, Layout, Run } from '../engine/types';
@@ -368,7 +369,7 @@ function SceneImpl(p: SceneProps) {
                       if (isInertKind(c.kind)) { p.onCabinet?.(c.id); return; }
                       if (ro) return;
                       if (c.states.length > 2) p.setOpen(p.open === c.id ? null : c.id); else p.onControl?.(c.id);
-                    } else if (e.key === 'Escape') p.setOpen(null);
+                    } else if (e.key === 'Escape') { p.setOpen(null); p.setHover(null); }
                   }}
                   style={{ cursor: 'pointer', outline: 'none' }}>
                   <rect x={-Math.max(b.lw + 10, 40 * s) / 2} y={-Math.max(b.lh + 10, 40 * s) / 2 + b.lcy} width={Math.max(b.lw + 10, 40 * s)} height={Math.max(b.lh + 10, 40 * s)} fill="transparent" />
@@ -384,6 +385,18 @@ function SceneImpl(p: SceneProps) {
                   <text x={0} y={-13} textAnchor="middle" fontFamily={SERIF} fontSize={12.5} fontWeight={700} fill={INK}>
                     <tspan fontFamily={MONO} fontSize={10.5} fill={TEAL}>{hov.id}</tspan> {hov.name[lang]}
                   </text>
+                  {(() => {
+                    const now = stateLabel(hov, run?.states[hov.id] ?? hov.initial);
+                    const tip = tipFor(hov, now);
+                    const rows = tip.lines.flatMap((l) => wrapText(l[lang], 44));
+                    const h = rows.length * 13 + 10;
+                    return (
+                      <g className="tipdetail" data-testid="tip-detail">
+                        <rect x={-130} y={-36 - h} width={260} height={h} rx={3} fill={PAPER} stroke={INK} strokeWidth={1} />
+                        {rows.map((r, i) => <text key={i} x={-123} y={-36 - h + 16 + i * 13} fontFamily={SERIF} fontSize={11} fill={INK}>{r}</text>)}
+                      </g>
+                    );
+                  })()}
                 </g>
               );
             })()}
