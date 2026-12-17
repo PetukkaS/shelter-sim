@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Lang, Layout, Run } from '../engine/types';
-import { activate, cycleState, requestMode, restartRun, setState, shuffleChallenges, startRun, tick } from '../engine/engine';
+import { STEP_MS, activate, cycleState, meterMoving, requestMode, restartRun, setState, shuffleChallenges, startRun, tick } from '../engine/engine';
 import { Scene } from '../render/Scene';
 import { useCamera } from '../render/useCamera';
-import { loadSave, writeSave } from '../storage';
+import { contentBounds } from '../render/bounds';
+import { listUser, loadSave, writeSave } from '../storage';
+import type { SaveBlob } from '../storage';
 import { LineCard, LocatorMap } from './LineCard';
 import { Hud } from './Hud';
 import { tr } from '../i18n';
@@ -11,48 +13,67 @@ import { tr } from '../i18n';
 interface Props {
   layout: Layout; lang: Lang; persist: boolean; paused: boolean; mode: 'free' | 'challenge';
   onModeChange: (m: 'free' | 'challenge') => void; banner?: React.ReactNode;
+  /** Called with a message when a save fails, and with null when a later save succeeds. */
+  onStorageError?: (message: string | null) => void;
 }
 
-declare global { interface Window { __suojasim?: { advance: (ms: number) => void; run: () => Run; manual: boolean } } }
+declare global { interface Window { __suojasim?: { advance: (ms: number) => void; run: () => Run; manual: boolean; flush: () => void; renders: () => number } } }
 
-export function Game({ layout, lang, persist, paused, mode, onModeChange, banner }: Props) {
+/** Upper bound on how stale the stored copy may be while the game is running. */
+export const SAVE_INTERVAL_MS = 250;
+
+export function Game({ layout, lang, persist, paused, mode, onModeChange, banner, onStorageError }: Props) {
   const saved = useMemo(() => (persist ? loadSave(layout) : null), [layout, persist]);
-  const [free, setFree] = useState<Run>(() => saved?.free ?? startRun(layout));
+  const hasCh = layout.challenges.length > 0;
+  const effMode: 'free' | 'challenge' = hasCh ? mode : 'free';
+  const [free, setFree] = useState<Run>(() => saved?.blob.free ?? startRun(layout));
   const baseOrder = useMemo(() => layout.challenges.map((c) => c.id), [layout]);
-  const [order, setOrder] = useState<string[]>(saved?.order.length ? saved.order : baseOrder);
-  const [idx, setIdx] = useState(saved?.idx ?? 0);
+  const [order, setOrder] = useState<string[]>(saved?.blob.order.length ? saved.blob.order : baseOrder);
+  const [idx, setIdx] = useState(saved?.blob.idx ?? 0);
   const [seed, setSeed] = useState(1);
-  const [ch, setCh] = useState<Run | null>(() => saved?.ch ?? null);
-  const [refCol, setRefCol] = useState<string | null>(saved?.refCol ?? null);
+  const [ch, setCh] = useState<Run | null>(() => saved?.blob.ch ?? null);
+  const [refCol, setRefCol] = useState<string | null>(saved?.blob.refCol ?? null);
   const [cardOpen, setCardOpen] = useState(() => typeof window === 'undefined' || window.innerWidth > 820);
   const [overview, setOverview] = useState(!!layout.overview);
   const [hover, setHover] = useState<string | null>(null);
   const [openSel, setOpenSel] = useState<string | null>(null);
   const reduced = useMemo(() => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches, []);
   const manual = useMemo(() => new URLSearchParams(location.search).has('manualClock'), []);
+  const renders = useRef(0); renders.current++;
 
-  const cam = useCamera({ world: layout.world, edgePan: !paused && !openSel, paused, reduced });
+  const view = useMemo(() => contentBounds(layout), [layout]);
+  const cam = useCamera({ world: layout.world, view, edgePan: !paused && !openSel, paused, reduced });
 
-  useEffect(() => { if (saved?.mode && saved.mode !== mode) onModeChange(saved.mode); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Restore the saved tab, but never a challenge tab for a layout without challenges.
+  useEffect(() => { if (saved?.blob.mode && saved.blob.mode !== mode) onModeChange(saved.blob.mode); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!hasCh && mode === 'challenge') onModeChange('free'); }, [hasCh, mode, onModeChange]);
 
   // Challenge run exists whenever challenge mode is open.
   useEffect(() => {
-    if (mode === 'challenge' && !ch && order.length) setCh(startRun(layout, order[Math.min(idx, order.length - 1)]));
-  }, [mode, ch, order, idx, layout]);
+    if (effMode === 'challenge' && !ch && order.length) setCh(startRun(layout, order[Math.min(idx, order.length - 1)]));
+  }, [effMode, ch, order, idx, layout]);
 
-  const run: Run = mode === 'challenge' && ch ? ch : free;
+  const run: Run = effMode === 'challenge' && ch ? ch : free;
   const update = useCallback((fn: (r: Run) => Run) => {
-    if (mode === 'challenge') setCh((r) => (r ? fn(r) : r)); else setFree((r) => fn(r));
-  }, [mode]);
+    if (effMode === 'challenge') setCh((r) => (r ? fn(r) : r)); else setFree((r) => fn(r));
+  }, [effMode]);
 
-  // Fixed-step clock; paused when the tab is hidden. Tests can inject time with ?manualClock.
-  const hasMeter = mode === 'challenge' && !!ch && !!layout.challenges.find((c) => c.id === ch.challengeId)?.meter;
+  // Fixed-step clock. Idle frames cost nothing: no state update unless the meter would actually move.
+  const chRef = useRef(ch); chRef.current = ch;
+  const hasMeter = effMode === 'challenge' && !!ch && !!layout.challenges.find((c) => c.id === ch.challengeId)?.meter;
   useEffect(() => {
     if (!hasMeter || manual) return;
-    let raf = 0; let last = performance.now();
+    let raf = 0; let last = performance.now(); let pend = 0;
     const loop = (t: number) => {
       const dt = Math.min(250, t - last); last = t;
-      if (!document.hidden) setCh((r) => (r ? tick(layout, r, dt) : r));
+      if (!document.hidden) {
+        pend += dt;
+        if (pend >= STEP_MS) {
+          const n = pend - (pend % STEP_MS); pend -= n;
+          const cur = chRef.current;
+          if (cur && meterMoving(layout, cur)) setCh((r) => (r ? tick(layout, r, n) : r));
+        }
+      }
       raf = requestAnimationFrame(loop);
     };
     const vis = () => { last = performance.now(); };
@@ -61,18 +82,44 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
     return () => { cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', vis); };
   }, [hasMeter, layout, manual]);
 
+  /* ---------------------------------------------------------------- persistence
+   * Writes are scheduled once and never cancelled by later updates (the old debounce was starved by the
+   * animation clock). The latest state is read at write time, and flushed on pagehide, hiding and unmount. */
+  const latest = useRef<SaveBlob>({ mode: effMode, free, ch, order, idx, refCol });
+  latest.current = { mode: effMode, free, ch, order, idx, refCol };
+  const layoutRef = useRef(layout); layoutRef.current = layout;
+  const persistRef = useRef(persist); persistRef.current = persist;
+  const errRef = useRef(onStorageError); errRef.current = onStorageError;
+  const dirty = useRef(false);
+  const timer = useRef(0);
+  const flush = useCallback(() => {
+    window.clearTimeout(timer.current); timer.current = 0;
+    if (!persistRef.current || !dirty.current) return;
+    const l = layoutRef.current;
+    if (!l.bundled && !listUser().some((u) => u.id === l.id)) { dirty.current = false; return; } // deleted layouts must not be resurrected
+    const r = writeSave(layoutRef.current, latest.current);
+    if (r.ok) { dirty.current = false; errRef.current?.(null); } else errRef.current?.(r.error);
+  }, []);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    if (!persist) return;
+    dirty.current = true;
+    if (!timer.current) timer.current = window.setTimeout(flush, SAVE_INTERVAL_MS);
+  }, [persist, effMode, free, ch, order, idx, refCol, flush]);
+  useEffect(() => {
+    const hide = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    document.addEventListener('visibilitychange', hide);
+    return () => { window.removeEventListener('pagehide', flush); window.removeEventListener('beforeunload', flush); document.removeEventListener('visibilitychange', hide); flush(); };
+  }, [flush]);
+
   const runRef = useRef(run); runRef.current = run;
   useEffect(() => {
-    window.__suojasim = { manual, run: () => runRef.current, advance: (ms: number) => setCh((r) => (r ? tick(layout, r, ms) : r)) };
+    window.__suojasim = { manual, run: () => runRef.current, advance: (ms: number) => setCh((r) => (r ? tick(layout, r, ms) : r)), flush, renders: () => renders.current };
     return () => { delete window.__suojasim; };
-  }, [layout, manual]);
-
-  // Local save, independent per layout.
-  useEffect(() => {
-    if (!persist) return;
-    const t = window.setTimeout(() => writeSave(layout.id, { mode, free, ch, order, idx, refCol }), 250);
-    return () => window.clearTimeout(t);
-  }, [persist, layout.id, mode, free, ch, order, idx, refCol]);
+  }, [layout, manual, flush]);
 
   const startAt = (i: number, ord = order) => { setIdx(i); setCh(startRun(layout, ord[i])); setOpenSel(null); };
   const onToggle = (cid: string) => update((r) => cycleState(layout, r, cid));
@@ -103,12 +150,12 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
           </div>
         )}
       </div>
-        <Hud layout={layout} lang={lang} run={run} mode={mode} refCol={refCol}
+        <Hud layout={layout} lang={lang} run={run} mode={effMode} refCol={refCol}
           onRequest={(m) => update((r) => requestMode(r, m))}
           onActivate={() => update((r) => activate(layout, r).run)}
           onRetry={() => { setCh(restartRun(layout, run)); setOpenSel(null); }}
           onNext={() => startAt((idx + 1) % Math.max(1, total))}
-          onShuffle={() => { const s = seed + 1; setSeed(s); const o = shuffleChallenges(layout, s * 7919); setOrder(o); startAt(0, o); }}
+          onShuffle={() => { const s = seed + 1; setSeed(s); const o = shuffleChallenges(layout, s * 7919); if (!o.length) return; setOrder(o); startAt(0, o); }}
           onReset={() => { setFree(startRun(layout)); setOpenSel(null); }}
           index={idx} total={total} seed={seed} />
       </div>
@@ -117,4 +164,3 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
     </div>
   );
 }
-

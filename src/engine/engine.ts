@@ -75,6 +75,13 @@ export function goalPred(ch: Challenge): Pred {
 }
 export const goalHolds = (l: Layout, run: Run, ch: Challenge | undefined): boolean => !!ch && evalPred(l, run, goalPred(ch));
 
+/** Does the run's active mode still hold under the current rules? */
+export function activeModeHolds(l: Layout, run: Run): boolean {
+  if (!run.activeMode) return true;
+  const ch = challengeOf(l, run);
+  return ch && run.activeMode === ch.target ? goalHolds(l, run, ch) : modeMatches(l, run, run.activeMode);
+}
+
 /** Update latches and invalidate an active configuration that no longer holds. */
 function refresh(l: Layout, run: Run): Run {
   const ch = challengeOf(l, run);
@@ -110,6 +117,14 @@ export function cycleState(l: Layout, run: Run, cid: string): Run {
 
 /** Choosing a target never touches objects. */
 export const requestMode = (run: Run, m: string | null): Run => ({ ...run, requestedMode: m, failures: null });
+
+/** True when advancing time would change the meter. Lets callers skip idle frames entirely. */
+export function meterMoving(l: Layout, run: Run): boolean {
+  const ch = challengeOf(l, run);
+  if (!ch?.meter) return false;
+  const cur = run.meters[ch.meter.id] ?? 0;
+  return goalHolds(l, run, ch) ? cur < ch.meter.max : cur > 0;
+}
 
 export function tick(l: Layout, run: Run, dtMs: number): Run {
   const ch = challengeOf(l, run);

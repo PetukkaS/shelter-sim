@@ -1,24 +1,31 @@
-// Focused browser checks. Run `npm run dev` (or `vite preview`) first and set BASE if needed.
-import { createRequire } from 'node:module';
-const require = createRequire('/opt/node-tools/');
-const { chromium } = require('playwright');
+// Browser checks against the production build.
+// `npm run build` first. With BASE unset this starts `vite preview` itself (dist/ under /shelter-sim/).
+// Chromium: `npm run e2e:install` (or CHROMIUM_PATH=/path/to/chrome to use an existing binary).
+import { chromium } from 'playwright';
+import { preview } from 'vite';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const base = process.env.BASE ?? 'http://127.0.0.1:5173/shelter-sim/';
+let server = null;
+let base = process.env.BASE;
+if (!base) {
+  if (!fs.existsSync('dist/index.html')) { console.error('dist/ is missing: run `npm run build` first.'); process.exit(2); }
+  server = await preview({ preview: { port: 0, host: '127.0.0.1', open: false } });
+  base = server.resolvedUrls.local[0];
+}
 const out = process.env.OUT ?? 'e2e/out';
 fs.mkdirSync(out, { recursive: true });
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 let passed = 0;
 const results = [];
-async function check(name, fn) {
+async function check(name, fn, { real = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   try {
-    await page.goto(base + '?manualClock');
+    await page.goto(base + (real ? '' : '?manualClock'));
     await page.waitForSelector('[data-testid=stage] svg');
     await fn(page, ctx);
     assert.deepEqual(errs, [], 'console errors: ' + errs.join(' | '));
@@ -130,11 +137,19 @@ await check('edge pan after dwell when zoomed, stops when leaving', async (p) =>
   const t2 = await p.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform'));
   assert.notEqual(t2, t1, 'panned after dwell');
   await p.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
-  await p.waitForTimeout(700);
+  await p.waitForTimeout(120);
   const t3 = await p.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform'));
   await p.waitForTimeout(300);
   const t4 = await p.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform'));
   assert.equal(t3, t4, 'stopped');
+  // leaving the canvas and blurring the window also stop an active pan
+  await p.mouse.move(s.x + s.width - 10, s.y + s.height / 2, { steps: 3 });
+  await p.waitForTimeout(900);
+  await p.mouse.move(s.x + s.width + 40, s.y + s.height / 2);
+  await p.waitForTimeout(120);
+  const u1 = await p.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform'));
+  await p.waitForTimeout(300);
+  assert.equal(await p.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform')), u1, 'stopped after leaving the canvas');
 });
 
 await check('editor: draw two rooms, three switches, two modes, play, export, reload, import and play again', async (p, ctx) => {
@@ -205,6 +220,140 @@ await check('invalid imports are rejected safely', async (p) => {
   }
 });
 
+
+const KEY = 'shelter-sim:v1:';
+const saveOf = (p, id = 'kerrostalo') => p.evaluate(([k]) => { const t = localStorage.getItem(k); return t ? JSON.parse(t) : null; }, [KEY + 'save:' + id]);
+const FREE_ONLY = { format: 'suojasim-layout', version: 1, layout: { schema: 1, id: 'vapaa1', name: { fi: 'Vain vapaa peli', en: 'Free only' }, fictional: true, world: { w: 600, h: 400 }, rooms: [{ id: 'r1', name: { fi: 'Huone', en: 'Room' }, x: 60, y: 60, w: 400, h: 240, floor: 'concrete' }], walls: [], openings: [], decor: [], groups: [{ id: 'g', name: { fi: 'R', en: 'G' } }], controls: [{ id: 'K1', kind: 'switch', name: { fi: 'Kytkin', en: 'Switch' }, group: 'g', x: 200, y: 160, rot: 0, states: [{ id: 'off', label: { fi: 'Pois', en: 'Off' } }, { id: 'on', label: { fi: 'On', en: 'On' } }], initial: 'off' }], modes: [{ id: 'm', name: { fi: 'M', en: 'M' }, requires: { K1: 'on' } }], challenges: [] } };
+const seedUser = (p, doc) => p.evaluate(([k, d]) => { localStorage.setItem(k + 'user:' + d.layout.id, JSON.stringify(d)); localStorage.setItem(k + 'user-index', JSON.stringify([{ id: d.layout.id, name: d.layout.name.fi, savedAt: Date.now() }])); }, [KEY, doc]);
+
+await check('real clock: a move in a timed challenge survives a reload after 1.3 s', async (p) => {
+  await p.locator('nav >> text=Haaste').click();
+  await p.locator('.chip', { hasText: 'Yö' }).first().click();
+  await ctl(p, 'PV1').click();
+  await p.waitForTimeout(1300);
+  const sv = await saveOf(p);
+  assert.equal(sv?.ch?.states.PV1, 'off', 'save holds the move (PV1 starts on in this challenge)');
+  await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
+  assert.equal(await p.locator('.seg.on').first().innerText(), 'Haaste');
+  assert.equal(await stateOf(p, 'PV1'), 'off');
+  assert.match(await p.locator('.hud').innerText(), /pyydetty tila\s*Päivä\s*Ilta\s*Yö/i);
+  assert.equal(await p.locator('.chip.sel').innerText(), 'Yö');
+}, { real: true });
+
+await check('real clock: running meter keeps saving, and navigation flushes immediately', async (p) => {
+  await p.locator('nav >> text=Haaste').click();
+  // build a configuration so the meter rises, then switch layout at once
+  for (const id of ['JS1', 'PV2', 'PV1']) await ctl(p, id).click();
+  await p.click('text=Suojat'); await p.click('text=Koulun yhteisösuoja');
+  await p.waitForSelector('g.ctl[data-cid=LA]');
+  const sv = await saveOf(p);
+  assert.ok(sv, 'switching layouts flushed a save');
+  assert.equal(sv.ch.states.JS1, 'extended');
+  assert.equal(sv.ch.states.PV1, 'off');
+  await p.click('text=Suojat'); await p.click('text=Kerrostalon pieni suoja');
+  await p.waitForSelector('g.ctl[data-cid=PV1]');
+  assert.equal(await stateOf(p, 'JS1'), 'extended', 'returns to the same challenge state');
+}, { real: true });
+
+await check('real clock: pagehide flushes pending changes at once', async (p) => {
+  await ctl(p, 'PV1').click();
+  await p.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  assert.equal((await saveOf(p)).free.states.PV1, 'on');
+}, { real: true });
+
+await check('idle frames do not re-render the game', async (p) => {
+  await p.locator('nav >> text=Haaste').click();
+  await p.waitForTimeout(300);
+  const a = await p.evaluate(() => window.__suojasim.renders());
+  await p.waitForTimeout(1500);
+  const b = await p.evaluate(() => window.__suojasim.renders());
+  assert.ok(b - a <= 1, `renders during an idle 1.5 s: ${b - a}`);
+}, { real: true });
+
+await check('meter timing is still correct with the real clock', async (p) => {
+  await p.locator('nav >> text=Haaste').click();
+  for (const id of ['JS1', 'PV2', 'PV1']) await ctl(p, id).click();
+  for (const [id, st] of [['KY1', 'night'], ['VA1', 'rest']]) { await ctl(p, id).click(); await p.locator(`g.chip[data-sid=${st}]`).click(); }
+  await p.waitForTimeout(1500);
+  const m = await p.evaluate(() => window.__suojasim.run().meters.calm);
+  assert.ok(m >= 20 && m <= 40, `calm after 1.5 s at +20/s should be about 30, got ${m}`);
+}, { real: true });
+
+await check('saved progress does not outlive changed rules', async (p) => {
+  await p.locator('nav >> text=Haaste').click();
+  await p.locator('.chip', { hasText: 'Yö' }).first().click();
+  for (const id of ['JS1', 'PV2', 'PV1']) await ctl(p, id).click();
+  for (const [id, st] of [['KY1', 'night'], ['VA1', 'break']]) { await ctl(p, id).click(); await p.locator(`g.chip[data-sid=${st}]`).click(); }
+  await ctl(p, 'VA1').click(); await p.locator('g.chip[data-sid=rest]').click();
+  await p.evaluate(() => window.__suojasim.advance(6000));
+  await p.locator('button', { hasText: 'Aktivoi' }).click();
+  await p.waitForSelector('.win');
+  await p.evaluate(() => window.__suojasim.flush());
+  // simulate a rules edit: same IDs, different requirement
+  await p.evaluate(([k]) => { const t = JSON.parse(localStorage.getItem(k)); t.fp = 'stale'; t.chFp = 'stale'; localStorage.setItem(k, JSON.stringify(t)); }, [KEY + 'save:kerrostalo']);
+  await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
+  assert.equal(await p.locator('.win').count(), 0, 'no stale victory');
+  assert.match(await p.locator('.hud').innerText(), /aktiivinen tila\s*Päivä/i, 'restarted from start mode');
+  assert.equal(await p.evaluate(() => window.__suojasim.run().meters.calm), 0);
+});
+
+await check('v0.5 save format loads', async (p) => {
+  await p.evaluate(([k]) => {
+    const states = { PV1: 'on', PV2: 'off', LV1: 'off', JS1: 'retracted', KY1: 'day', VA1: 'work', IV1: 'off', KA1: 'closed' };
+    const run = { states, activeMode: null, requestedMode: null, challengeId: null, visited: {}, latched: {}, meters: {}, acc: 0, simMs: 0, moves: 3, status: 'playing', broken: false, lastChanged: null, failures: null, attempts: 0 };
+    localStorage.setItem(k, JSON.stringify({ mode: 'free', free: run, ch: null, order: ['yo', 'ilta', 'paiva'], idx: 0, refCol: 'ilta' }));
+  }, [KEY + 'save:kerrostalo']);
+  await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
+  assert.equal(await stateOf(p, 'PV1'), 'on');
+  assert.equal(await p.locator('.colbtn[aria-pressed=true]').innerText(), 'Ilta');
+});
+
+await check('layouts without challenges are free-only at every entry point', async (p) => {
+  await seedUser(p, FREE_ONLY);
+  // a stale challenge selection stored for it must not matter
+  await p.evaluate(([k]) => localStorage.setItem(k, JSON.stringify({ mode: 'challenge', free: { states: { K1: 'on' }, activeMode: null, requestedMode: null, challengeId: null, visited: {}, latched: {}, meters: {}, acc: 0, simMs: 0, moves: 0, status: 'playing', broken: false, lastChanged: null, failures: null, attempts: 0 }, ch: null, order: ['yo'], idx: 2, refCol: null })), [KEY + 'save:vapaa1']);
+  await p.locator('nav >> text=Haaste').click();                       // challenge tab first, then switch layout
+  await p.click('text=Suojat'); await p.locator('.menu .mmain', { hasText: 'Vain vapaa peli' }).click();
+  await p.waitForSelector('g.ctl[data-cid=K1]');
+  assert.ok(await p.locator('nav button.seg', { hasText: 'Haaste' }).isDisabled(), 'challenge tab disabled');
+  assert.equal(await p.locator('.seg.on').first().innerText(), 'Vapaa peli');
+  assert.equal(await stateOf(p, 'K1'), 'on', 'free state restored');
+  await ctl(p, 'K1').click();
+  assert.equal(await stateOf(p, 'K1'), 'off', 'free controls respond');
+  await p.locator('.chip', { hasText: 'M' }).first().click();
+  await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
+  await p.click('text=Suojat'); await p.locator('.menu .mmain', { hasText: 'Kerrostalon' }).click();
+  await p.waitForSelector('g.ctl[data-cid=PV1]');
+  assert.ok(await p.locator('nav button.seg', { hasText: 'Haaste' }).isEnabled(), 'challenge tab back for a layout with challenges');
+});
+
+await check('Save As: 80 characters reload, 81 cannot be typed, failed save keeps earlier data', async (p) => {
+  await p.locator('nav >> text=Piirrä').click();
+  await p.waitForSelector('[data-testid=editor]');
+  await p.locator('.tool', { hasText: 'Tallenna nimellä' }).click();
+  const name = p.locator('[data-testid=saveas-name]');
+  await name.fill('Å'.repeat(81));
+  assert.equal((await name.inputValue()).length, 80, 'input enforces the shared limit');
+  await p.locator('[data-testid=saveas-ok]').click();
+  await p.waitForSelector('[data-testid=status].ok');
+  await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
+  await p.click('text=Suojat');
+  await p.locator('.menu .mmain', { hasText: 'ÅÅÅÅÅ' }).waitFor({ timeout: 3000 });
+  assert.equal(await p.locator('.menu .mmain', { hasText: 'ÅÅÅÅÅ' }).count(), 1, 'saved shelter is listed');
+  await p.locator('.menu .mmain', { hasText: 'ÅÅÅÅÅ' }).click();
+  await p.waitForSelector('[data-testid=stage] svg');
+  // quota failure: previous save must survive and the error must be shown
+  await p.locator('nav >> text=Piirrä').click();
+  await p.evaluate(() => { const o = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new Error('QuotaExceededError'); }; window.__restore = () => { Storage.prototype.setItem = o; }; });
+  await p.locator('.tool', { hasText: 'Tallenna nimellä' }).click();
+  await p.locator('[data-testid=saveas-name]').fill('Toinen');
+  await p.locator('[data-testid=saveas-ok]').click();
+  await p.waitForSelector('[data-testid=status].err');
+  assert.match(await p.locator('[data-testid=status]').innerText(), /epäonnistui/);
+  await p.evaluate(() => window.__restore());
+  assert.equal(await p.evaluate(([k]) => JSON.parse(localStorage.getItem(k + 'user-index')).length, [KEY]), 1, 'no half-written entry');
+});
+
 {
   const ctx = await browser.newContext({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
@@ -239,4 +388,5 @@ await check('invalid imports are rejected safely', async (p) => {
 await browser.close();
 for (const r of results) console.log(r.join('  '));
 console.log(`${passed}/${results.length} browser checks passed`);
+await server?.close();
 process.exit(passed === results.length ? 0 : 1);

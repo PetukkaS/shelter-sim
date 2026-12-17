@@ -1,21 +1,22 @@
 import { CONTROL_KINDS, DECOR_KINDS } from './kinds';
+import { ID_RE, LIMITS } from './limits';
+import { canon } from './fingerprint';
 import type { Challenge, Control, Decor, Group, L10n, Layout, MeterDef, Milestone, Mode, Opening, Pred, Room, StateDef, Wall } from './types';
 
 export const FORMAT = 'suojasim-layout';
 export const FORMAT_VERSION = 1;
 
-const ID_RE = /^[A-Za-z0-9ÅÄÖåäö_-]{1,24}$/;
-const MAX = { rooms: 60, walls: 200, openings: 200, decor: 300, groups: 20, controls: 200, modes: 12, challenges: 40, states: 8, pred: 60 };
+const MAX = LIMITS;
 
 class Bad extends Error {}
 const bad = (m: string): never => { throw new Bad(m); };
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const arr = (x: unknown, what: string, max: number): unknown[] => { if (!Array.isArray(x)) bad(`${what}: lista puuttuu`); if ((x as unknown[]).length > max) bad(`${what}: liian monta`); return x as unknown[]; };
-const str = (x: unknown, what: string, max = 80): string => { if (typeof x !== 'string' || x.length > max) bad(`${what}: virheellinen teksti`); return x as string; };
-const id = (x: unknown, what: string): string => { const s = str(x, what, 24); if (!ID_RE.test(s)) bad(`${what}: virheellinen tunniste "${s}"`); return s; };
+const str = (x: unknown, what: string, max: number = LIMITS.text): string => { if (typeof x !== 'string' || x.length > max) bad(`${what}: virheellinen teksti`); return x as string; };
+const id = (x: unknown, what: string): string => { const s = str(x, what, LIMITS.id); if (!ID_RE.test(s)) bad(`${what}: virheellinen tunniste "${s}"`); return s; };
 const num = (x: unknown, what: string, lo = -5000, hi = 20000): number => { if (typeof x !== 'number' || !Number.isFinite(x) || x < lo || x > hi) bad(`${what}: virheellinen luku`); return x as number; };
-const l10n = (x: unknown, what: string): L10n => { if (!isObj(x)) bad(`${what}: nimi puuttuu`); const o = x as Record<string, unknown>; const fi = str(o.fi, what); return { fi, en: typeof o.en === 'string' && o.en.length <= 80 ? o.en : fi }; };
+const l10n = (x: unknown, what: string): L10n => { if (!isObj(x)) bad(`${what}: nimi puuttuu`); const o = x as Record<string, unknown>; const fi = str(o.fi, what); return { fi, en: typeof o.en === 'string' && o.en.length <= LIMITS.text ? o.en : fi }; };
 const rot = (x: unknown): 0 | 90 | 180 | 270 => (x === 90 || x === 180 || x === 270 ? x : 0);
 
 function pred(x: unknown, budget: { n: number }, depth = 0): Pred {
@@ -76,7 +77,7 @@ export function parseLayout(raw: unknown): Layout {
   const challenges: Challenge[] = arr(raw.challenges ?? [], 'haasteet', MAX.challenges).map((r) => {
     const o = isObj(r) ? r : bad('haaste');
     const budget = { n: 0 };
-    const milestones: Milestone[] = arr(o.milestones ?? [], 'välitavoitteet', 8).map((m) => { const mo = isObj(m) ? m : bad('välitavoite'); return { id: id(mo.id, 'välitavoite'), label: l10n(mo.label, 'välitavoite'), when: pred(mo.when, budget) }; });
+    const milestones: Milestone[] = arr(o.milestones ?? [], 'välitavoitteet', MAX.milestones).map((m) => { const mo = isObj(m) ? m : bad('välitavoite'); return { id: id(mo.id, 'välitavoite'), label: l10n(mo.label, 'välitavoite'), when: pred(mo.when, budget) }; });
     let meter: MeterDef | undefined;
     if (o.meter !== undefined) {
       const m = isObj(o.meter) ? o.meter : bad('mittari');
@@ -104,10 +105,18 @@ export function exportJson(layout: Layout): string {
 export type ImportResult = { ok: true; layout: Layout } | { ok: false; error: string };
 
 export function importJson(text: string): ImportResult {
-  if (text.length > 2_000_000) return { ok: false, error: 'Tiedosto on liian suuri.' };
+  if (text.length > LIMITS.fileBytes) return { ok: false, error: 'Tiedosto on liian suuri.' };
   let data: unknown;
   try { data = JSON.parse(text); } catch { return { ok: false, error: 'Tiedosto ei ole kelvollista JSONia.' }; }
-  if (!isObj(data) || data.format !== FORMAT) return { ok: false, error: 'Tiedosto ei ole Suojasim-suojamääritys.' };
+  if (!isObj(data) || data.format !== FORMAT) return { ok: false, error: 'Tiedosto ei ole Suoja-suojamääritys.' };
   if (typeof data.version !== 'number' || data.version > FORMAT_VERSION || data.version < 1) return { ok: false, error: `Tuntematon versio ${String(data.version)}.` };
   try { return { ok: true, layout: parseLayout(data.layout) }; } catch (e) { return { ok: false, error: e instanceof Bad ? e.message : 'Tiedoston rakenne on virheellinen.' }; }
+}
+
+/** True when the layout survives export, parse and re-export unchanged. Used before replacing stored data. */
+export function roundTrips(layout: Layout): { ok: true } | { ok: false; error: string } {
+  const text = exportJson(layout);
+  const r = importJson(text);
+  if (!r.ok) return { ok: false, error: r.error };
+  return canon(JSON.parse(exportJson(r.layout))) === canon(JSON.parse(text)) ? { ok: true } : { ok: false, error: 'Tallennettu muoto poikkeaa alkuperäisestä.' };
 }

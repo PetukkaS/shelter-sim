@@ -1,3 +1,4 @@
+import { ID_RE, LIMITS } from '../engine/limits';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Challenge, Control, Lang, Layout, Pred } from '../engine/types';
@@ -14,7 +15,7 @@ export type Tab = 'props' | 'groups' | 'modes' | 'challenges' | 'check';
 export interface PanelProps {
   lang: Lang; draft: Layout; commit: (next: Layout) => void; sel: Sel | null; setSel: (s: Sel | null) => void; issues: Issue[];
 }
-const ID_RE = /^[A-Za-z0-9ÅÄÖåäö_-]{1,24}$/;
+
 
 export const tt = (lang: Lang) => (fi: string, en: string) => (lang === 'fi' ? fi : en);
 
@@ -23,7 +24,7 @@ function Field({ label, children, err }: { label: string; children: ReactNode; e
     <label className="fld"><span>{label}</span>{children}{err && <em className="ferr">{err}</em>}</label>
   );
 }
-function NumIn({ v, on, min = -5000, max = 20000, step = 10 }: { v: number; on: (n: number) => void; min?: number; max?: number; step?: number }) {
+function NumIn({ v, on, min = -5000, max = LIMITS.world, step = 10 }: { v: number; on: (n: number) => void; min?: number; max?: number; step?: number }) {
   return <input type="number" value={Math.round(v)} min={min} max={max} step={step} onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) on(Math.min(max, Math.max(min, n))); }} />;
 }
 /** Text input that commits on blur/enter so undo steps stay meaningful. */
@@ -32,7 +33,7 @@ function TextIn({ v, on, pattern, ...rest }: { v: string; on: (s: string) => voi
   const val = local ?? v;
   const bad = local !== null && pattern && !pattern.test(local);
   const done = () => { if (local !== null && !bad && local !== v) on(local); setLocal(null); };
-  return <input {...rest} type="text" value={val} aria-invalid={!!bad} className={bad ? 'bad' : undefined}
+  return <input maxLength={LIMITS.text} {...rest} type="text" value={val} aria-invalid={!!bad} className={bad ? 'bad' : undefined}
     onChange={(e) => setLocal(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setLocal(null); }} />;
 }
 
@@ -52,7 +53,7 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
     const used = new Set([...draft.rooms, ...draft.walls, ...draft.openings, ...draft.decor, ...draft.controls].map((x) => x.id));
     return (
       <Field label={t('Tunniste (vakaa)', 'ID (stable)')}>
-        <TextIn v={sel.id} pattern={ID_RE} aria-label="id" data-testid="id-input" on={(to) => {
+        <TextIn v={sel.id} pattern={ID_RE} aria-label="id" data-testid="id-input" maxLength={LIMITS.id} on={(to) => {
           if (used.has(to)) return; commit(rename(to)); setSel({ type: sel.type, id: to });
         }} />
       </Field>
@@ -73,7 +74,7 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
         </Field>
         <div className="grid4">
           <Field label="x"><NumIn v={r.x} on={(n) => up({ x: n })} /></Field><Field label="y"><NumIn v={r.y} on={(n) => up({ y: n })} /></Field>
-          <Field label={t('leveys', 'width')}><NumIn v={r.w} min={40} on={(n) => up({ w: n })} /></Field><Field label={t('korkeus', 'height')}><NumIn v={r.h} min={40} on={(n) => up({ h: n })} /></Field>
+          <Field label={t('leveys', 'width')}><NumIn v={r.w} min={40} max={LIMITS.world} on={(n) => up({ w: n })} /></Field><Field label={t('korkeus', 'height')}><NumIn v={r.h} min={40} max={LIMITS.world} on={(n) => up({ h: n })} /></Field>
         </div>
         <div className="btnrow">{dupBtn('room')}<button className="t danger" onClick={() => { commit({ ...draft, rooms: draft.rooms.filter((x) => x.id !== r.id) }); setSel(null); }}>{t('Poista', 'Delete')}</button></div>
         <IssueList issues={mine} lang={lang} />
@@ -397,7 +398,7 @@ export function CheckPanel({ lang, issues, setSel, draft, goMode }: PanelProps &
               else if (draft.controls.some((c) => c.id === i.target)) { setSel({ type: 'control', id: i.target }); goMode('props'); }
               else if (draft.rooms.some((c) => c.id === i.target)) { setSel({ type: 'room', id: i.target }); goMode('props'); }
               else if (draft.decor.some((c) => c.id === i.target)) { setSel({ type: 'decor', id: i.target }); goMode('props'); }
-            }}>{i.target ? <b>{i.target.replace(/^(mode|challenge):/, '')}: </b> : null}{i.msg[lang]}</button>
+            }}>{i.target ? <b>{i.target.replace(/^(mode|challenge):/, '')}: </b> : null}{i.sev === 'unverified' && <i>{t('Varmistamatta: ', 'Unverified: ')}</i>}{i.msg[lang]}</button>
           </li>
         ))}
       </ul>

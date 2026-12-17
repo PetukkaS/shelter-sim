@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DWELL_MS as DWELL, EDGE_SPEED, edgeFactor, edgeMoving, idleEdge, stepEdge } from './edgePan';
+import type { EdgeState } from './edgePan';
 
 export interface Cam { cx: number; cy: number; z: number }
 export interface CamOpts {
   world: { w: number; h: number };
+  /** Region to frame when fitting and to confine panning to. Defaults to the whole world. */
+  view?: { x: number; y: number; w: number; h: number };
   edgePan: boolean;
   /** Paused while dialogs are open or the pointer is over UI. */
   paused: boolean;
@@ -12,8 +16,6 @@ export interface CamOpts {
 }
 
 const MAX_ZOOM = 8;
-const EDGE = 56;
-const DWELL = 380;
 
 export function useCamera(o: CamOpts) {
   const [el, setEl] = useState<HTMLDivElement | null>(null);
@@ -26,16 +28,19 @@ export function useCamera(o: CamOpts) {
   const wasFit = useRef(true);
   const dragged = useRef(false);
 
-  const fitZ = useMemo(() => Math.min(size.w / o.world.w, size.h / o.world.h) * 0.97, [size, o.world.w, o.world.h]);
+  const viewOf = () => optRef.current.view ?? { x: 0, y: 0, w: optRef.current.world.w, h: optRef.current.world.h };
+  const fitOf = () => { const v = viewOf(); const s = sizeRef.current; return Math.min(s.w / v.w, s.h / v.h) * 0.97; };
+  const vk = o.view ? `${o.view.x},${o.view.y},${o.view.w},${o.view.h}` : '';
+  const fitZ = useMemo(() => { const v = o.view ?? { w: o.world.w, h: o.world.h }; return Math.min(size.w / v.w, size.h / v.h) * 0.97; }, [size, o.world.w, o.world.h, vk]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const clampCam = useCallback((c: Cam): Cam => {
-    const { world } = optRef.current;
+    const v = optRef.current.view ?? { x: 0, y: 0, w: optRef.current.world.w, h: optRef.current.world.h };
     const s = sizeRef.current;
-    const fz = Math.min(s.w / world.w, s.h / world.h) * 0.97;
+    const fz = Math.min(s.w / v.w, s.h / v.h) * 0.97;
     const z = Math.min(Math.max(c.z, fz), fz * MAX_ZOOM);
     const vw = s.w / z, vh = s.h / z;
-    const cx = vw >= world.w ? world.w / 2 : Math.min(Math.max(c.cx, vw / 2), world.w - vw / 2);
-    const cy = vh >= world.h ? world.h / 2 : Math.min(Math.max(c.cy, vh / 2), world.h - vh / 2);
+    const cx = vw >= v.w ? v.x + v.w / 2 : Math.min(Math.max(c.cx, v.x + vw / 2), v.x + v.w - vw / 2);
+    const cy = vh >= v.h ? v.y + v.h / 2 : Math.min(Math.max(c.cy, v.y + vh / 2), v.y + v.h - vh / 2);
     return { cx, cy, z };
   }, []);
 
@@ -46,10 +51,10 @@ export function useCamera(o: CamOpts) {
   }, [clampCam]);
 
   const fit = useCallback(() => {
-    const { world } = optRef.current;
+    const v = optRef.current.view ?? { x: 0, y: 0, w: optRef.current.world.w, h: optRef.current.world.h };
     const s = sizeRef.current;
     wasFit.current = true;
-    setCam({ cx: world.w / 2, cy: world.h / 2, z: Math.min(s.w / world.w, s.h / world.h) * 0.97 });
+    setCam({ cx: v.x + v.w / 2, cy: v.y + v.h / 2, z: Math.min(s.w / v.w, s.h / v.h) * 0.97 });
   }, [setCam]);
 
   // Resize tracking; keep fitted view fitted.
@@ -67,14 +72,14 @@ export function useCamera(o: CamOpts) {
   }, [el, fit, setCam]);
 
   // New world => refit.
-  useEffect(() => { fit(); }, [o.world.w, o.world.h, fit]);
+  useEffect(() => { fit(); }, [o.world.w, o.world.h, vk, fit]);
 
   const zoomAt = useCallback((px: number, py: number, factor: number) => {
     setCam((c) => {
       const s = sizeRef.current;
       const wx = c.cx + (px - s.w / 2) / c.z, wy = c.cy + (py - s.h / 2) / c.z;
       const z = c.z * factor;
-      const fz = Math.min(s.w / optRef.current.world.w, s.h / optRef.current.world.h) * 0.97;
+      const fz = fitOf();
       const zc = Math.min(Math.max(z, fz), fz * MAX_ZOOM);
       wasFit.current = zc <= fz * 1.001;
       return { z: zc, cx: wx - (px - s.w / 2) / zc, cy: wy - (py - s.h / 2) / zc };
@@ -88,8 +93,7 @@ export function useCamera(o: CamOpts) {
 
   const centerOn = useCallback((x: number, y: number, zoomTo?: number) => {
     wasFit.current = false;
-    const s = sizeRef.current;
-    const fz = Math.min(s.w / optRef.current.world.w, s.h / optRef.current.world.h) * 0.97;
+    const fz = fitOf();
     setCam((c) => ({ cx: x, cy: y, z: Math.max(c.z, zoomTo ? fz * zoomTo : c.z) }));
   }, [setCam]);
 
@@ -107,18 +111,18 @@ export function useCamera(o: CamOpts) {
     let drag: { x: number; y: number; moved: boolean; id: number } | null = null;
     let pinch: { d: number } | null = null;
     // edge pan state
-    let dwellT = 0; let pend = { x: 0, y: 0 }; let vx = 0, vy = 0; let target = { x: 0, y: 0 }; let raf = 0; let last = 0; let active = false;
+    let dwellT = 0; let pend = { x: 0, y: 0 }; let st: EdgeState = idleEdge(); let raf = 0; let last = 0;
 
-    const stopEdge = (hard = false) => { window.clearTimeout(dwellT); dwellT = 0; target = { x: 0, y: 0 }; active = false; if (hard) { vx = 0; vy = 0; } };
+    /** Always a hard stop: no glide, no pending dwell, no queued frame. */
+    const stopEdge = () => { window.clearTimeout(dwellT); dwellT = 0; st = idleEdge(); if (raf) { cancelAnimationFrame(raf); raf = 0; } };
     const loop = (t: number) => {
       raf = 0;
       const dt = Math.min(0.05, (t - last) / 1000 || 0.016);
       last = t;
-      const k = optRef.current.reduced ? 1 : 1 - Math.exp(-dt * 9);
-      vx += (target.x - vx) * k; vy += (target.y - vy) * k;
-      if (Math.abs(vx) > 0.5 || Math.abs(vy) > 0.5) panBy(vx * dt, vy * dt);
-      if (active || Math.abs(vx) > 1 || Math.abs(vy) > 1) raf = requestAnimationFrame(loop);
-      else { vx = 0; vy = 0; }
+      st = stepEdge(st, dt, optRef.current.reduced);
+      // Only touch React state when the camera really moves.
+      if (edgeMoving(st)) panBy(st.vx * dt, st.vy * dt);
+      if (st.tx !== 0 || st.ty !== 0) raf = requestAnimationFrame(loop);
     };
     const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(loop); } };
 
@@ -147,23 +151,20 @@ export function useCamera(o: CamOpts) {
       // Edge pan: only mouse, only when zoomed, only with the pointer over drawing (not UI).
       const r = el.getBoundingClientRect();
       const overUi = (e.target as HTMLElement | null)?.closest?.('[data-ui]');
-      const s = sizeRef.current;
-      const fz = Math.min(s.w / o2.world.w, s.h / o2.world.h) * 0.97;
+      const fz = fitOf();
       const zoomed = camRef.current.z > fz * 1.02;
-      if (!o2.edgePan || o2.paused || overUi || !zoomed) { stopEdge(!!overUi || o2.paused); return; }
+      if (!o2.edgePan || o2.paused || overUi || !zoomed) { stopEdge(); return; }
       const px = e.clientX - r.left, py = e.clientY - r.top;
-      const ex = px < EDGE ? -(1 - px / EDGE) : px > r.width - EDGE ? 1 - (r.width - px) / EDGE : 0;
-      const ey = py < EDGE ? -(1 - py / EDGE) : py > r.height - EDGE ? 1 - (r.height - py) / EDGE : 0;
-      if (!ex && !ey) { stopEdge(); return; }
-      const speed = 520;
-      const tgt = { x: ex * speed, y: ey * speed };
+      const f = edgeFactor(px, py, r.width, r.height);
+      if (!f.x && !f.y) { stopEdge(); return; }
+      const tgt = { x: f.x * EDGE_SPEED, y: f.y * EDGE_SPEED };
       pend = tgt;
-      if (active) { target = tgt; return; }
-      if (!dwellT) dwellT = window.setTimeout(() => { dwellT = 0; active = true; target = pend; kick(); }, DWELL);
+      if (st.tx !== 0 || st.ty !== 0) { st = { ...st, tx: tgt.x, ty: tgt.y }; return; }
+      if (!dwellT) dwellT = window.setTimeout(() => { dwellT = 0; st = { ...st, tx: pend.x, ty: pend.y }; kick(); }, DWELL);
     };
     const onDown = (e: PointerEvent) => {
-      if ((e.target as HTMLElement | null)?.closest?.('[data-ui]')) { stopEdge(true); return; }
-      stopEdge(true);
+      if ((e.target as HTMLElement | null)?.closest?.('[data-ui]')) { stopEdge(); return; }
+      stopEdge();
       dragged.current = false;
       const o2 = optRef.current;
       const btns = o2.dragButtons ?? [0, 1];
@@ -178,7 +179,8 @@ export function useCamera(o: CamOpts) {
       if (drag && drag.id === e.pointerId) drag = null;
       try { el.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     };
-    const onLeave = () => stopEdge(true);
+    const onLeave = () => stopEdge();
+    const onHide = () => { if (document.hidden) stopEdge(); };
     const onWheel = (e: WheelEvent) => {
       if ((e.target as HTMLElement | null)?.closest?.('[data-scroll]')) return;
       e.preventDefault();
@@ -208,8 +210,11 @@ export function useCamera(o: CamOpts) {
     el.addEventListener('pointerleave', onLeave);
     el.addEventListener('wheel', onWheel, { passive: false });
     el.addEventListener('keydown', onKey);
+    window.addEventListener('blur', onLeave);
+    document.addEventListener('visibilitychange', onHide);
     return () => {
-      stopEdge(); if (raf) cancelAnimationFrame(raf);
+      stopEdge();
+      window.removeEventListener('blur', onLeave); document.removeEventListener('visibilitychange', onHide); if (raf) cancelAnimationFrame(raf);
       el.removeEventListener('pointerdown', onDown); el.removeEventListener('pointermove', onMove);
       el.removeEventListener('pointerup', onUp); el.removeEventListener('pointercancel', onUp);
       el.removeEventListener('pointerleave', onLeave); el.removeEventListener('wheel', onWheel);

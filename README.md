@@ -1,6 +1,8 @@
-# Suojasim
+# Suoja
 
-A Finnish-first browser puzzle game about bringing a **fictional** shelter into a requested configuration, plus a graphical editor for drawing your own shelter and playing it with exactly the same engine.
+*Väestönsuojasimulaattori · Civil Protection Shelter Simulator*
+
+A Finnish-first browser game about bringing a **fictional** shelter into a requested configuration, plus a graphical editor for drawing your own shelter and playing it with exactly the same engine.
 
 All content is invented game material. Nothing here depicts a real facility or protective system, gives operating instructions, or claims real-world readiness. A game state of "Yö" only means the puzzle is solved.
 
@@ -22,12 +24,16 @@ npm run build        # typecheck + production build into dist/
 npm run preview      # serve dist/ at http://localhost:4173/shelter-sim/
 ```
 
-Browser checks (Playwright must already be installed, a dev or preview server must be running):
+Browser checks use the project-local Playwright. Install Chromium once, build, then run (the runner starts its own `vite preview` of `dist/`):
 
 ```bash
-BASE=http://127.0.0.1:5173/shelter-sim/ npm run e2e     # functional checks
-BASE=http://127.0.0.1:5173/shelter-sim/ npm run shots   # screenshots into e2e/out/
+npm run e2e:install   # once: downloads Chromium for the project-local Playwright
+npm run build
+npm run e2e           # browser checks against the production build
+BASE=http://127.0.0.1:5173/shelter-sim/ npm run shots   # screenshots into e2e/out/ (dev or preview server running)
 ```
+
+Set `CHROMIUM_PATH` to use an existing Chromium binary instead of the downloaded one. `BASE` points the checks at another server. CI runs typecheck, unit tests, build and the browser checks before anything is deployed.
 
 Append `?manualClock` to the URL to stop the real-time clock and drive simulated time with `window.__suojasim.advance(ms)` (used by the browser checks).
 

@@ -93,7 +93,8 @@ describe('editor operations and validation', () => {
     expect(validateChallenge(l, solved).some((i) => /already solved/.test(i.msg.en))).toBe(true);
     const fine = { id: 'z', title: { fi: 'z', en: 'z' }, start: { KT1: 'on', KT2: 'on' }, startMode: 'b', target: 'a' };
     expect(validateChallenge(l, fine)).toEqual([]);
-    expect(satisfiable(l, { t: 'mode', m: 'a' })).toBe(true);
+    expect(satisfiable(l, { t: 'mode', m: 'a' })).toBe('yes');
+    expect(satisfiable(l, { t: 'mode', m: 'a' }, 1)).toBe('unknown');
   });
   it('rename and delete keep mechanical references consistent', () => {
     let l = build();

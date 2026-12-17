@@ -7,6 +7,7 @@ import { Defs } from './Defs';
 import { ControlSymbol, DecorSymbol } from './symbols';
 import { AMBER, FLOOR, INK, MONO, PAPER, SERIF, TEAL, WALL_FILL } from './palette';
 import type { Cam } from './useCamera';
+import { contentBounds } from './bounds';
 
 const T = 8; // wall thickness
 
@@ -77,9 +78,10 @@ function labelSpots(layout: Layout, lang: Lang) {
   });
 }
 
-const WorldArt = memo(function WorldArt({ layout, lang }: { layout: Layout; lang: Lang }) {
+const WorldArt = memo(function WorldArt({ layout, lang, labelK }: { layout: Layout; lang: Lang; labelK: number }) {
   const rock = useMemo(() => (layout.rock && layout.rooms.length ? rockGeom(layout) : null), [layout]);
   const w = layout.world.w, h = layout.world.h;
+  const tb = useMemo(() => contentBounds(layout), [layout]);
   return (
     <g>
       <rect x={0} y={0} width={w} height={h} fill={PAPER} />
@@ -134,14 +136,14 @@ const WorldArt = memo(function WorldArt({ layout, lang }: { layout: Layout; lang
           );
         })}
       </g>
-      <g transform={`translate(${w - 196} ${h - 38})`} style={{ pointerEvents: 'none' }} opacity={0.85}>
+      <g transform={`translate(${tb.x + tb.w - 190} ${tb.y + tb.h - 34})`} style={{ pointerEvents: 'none' }} opacity={0.85}>
         <rect width={172} height={26} fill="none" stroke={INK} strokeWidth={1.2} />
         <rect x={2.5} y={2.5} width={167} height={21} fill="none" stroke={INK} strokeWidth={0.5} />
         <text x={8} y={12} fontFamily={SERIF} fontSize={8.6} fill={INK} fontWeight={700} letterSpacing={0.5}>{(layout.name[lang] || layout.name.fi).slice(0, 34).toUpperCase()}</text>
         <text x={8} y={21} fontFamily={SERIF} fontStyle="italic" fontSize={7.6} fill={INK}>{lang === 'fi' ? 'Piirros 1 · kuvitteellinen · ei mittakaavassa' : 'Drawing 1 · fictional · not to scale'}</text>
       </g>
       {labelSpots(layout, lang).map((r) => (
-        <text key={'t' + r.id} x={r.x} y={r.y} textAnchor={r.anchor} fontFamily={SERIF} fontStyle="italic" fontSize={13} fill={INK} opacity={0.72} letterSpacing={0.6} stroke={FLOOR.concrete} strokeWidth={3} paintOrder="stroke" style={{ pointerEvents: 'none' }}>{r.text}</text>
+        <text key={'t' + r.id} x={r.x} y={r.y} textAnchor={r.anchor} fontFamily={SERIF} fontStyle="italic" fontSize={13 * labelK} fill={INK} opacity={0.88} letterSpacing={0.6} stroke={FLOOR.concrete} strokeWidth={3 * labelK} paintOrder="stroke" style={{ pointerEvents: 'none' }}>{r.text}</text>
       ))}
     </g>
   );
@@ -171,13 +173,15 @@ export function Scene(p: SceneProps) {
   const indicator = layout.decor.find((d) => d.kind === 'indicator');
   const hov = p.hover ? layout.controls.find((c) => c.id === p.hover) : undefined;
   const s = 1 / z;
+  // Room names keep a readable on-screen size (about 11 px) when the whole plan is fitted onto a phone.
+  const labelK = Math.min(2.2, Math.max(1, 11 / (13 * z)));
 
   return (
     <svg width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`} role="group" aria-label={layout.name[lang]} style={{ display: 'block', touchAction: 'none', userSelect: 'none' }}>
       <Defs />
       <rect width={size.w} height={size.h} fill={PAPER} onClick={() => p.setOpen(null)} />
       <g transform={`translate(${tx} ${ty}) scale(${z})`}>
-        <WorldArt layout={layout} lang={lang} />
+        <WorldArt layout={layout} lang={lang} labelK={labelK} />
         {indicator && (
           <g transform={`translate(${indicator.x} ${indicator.y}) rotate(${indicator.rot})`}>
             <DecorSymbol kind="indicator" w={indicator.w ?? 150} h={indicator.h ?? 34} modes={layout.modes} activeMode={run?.activeMode ?? null} settling={settling} lang={lang} />
@@ -215,7 +219,7 @@ export function Scene(p: SceneProps) {
               }}
               style={{ cursor: interactive ? 'pointer' : undefined, outline: 'none' }}>
               <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} />
-              <rect x={-b.lw / 2 - 5} y={-b.lh / 2 - 5 + b.lcy} width={b.lw + 10} height={b.lh + 10} fill="transparent" />
+              <rect x={-Math.max(b.lw + 10, 40 * s) / 2} y={-Math.max(b.lh + 10, 40 * s) / 2 + b.lcy} width={Math.max(b.lw + 10, 40 * s)} height={Math.max(b.lh + 10, 40 * s)} fill="transparent" />
               {pulse > 0 && <circle key={pulse} className="pulse" r={Math.max(b.lw, b.lh) / 2 + 4} fill="none" stroke={AMBER} strokeWidth={2} />}
               {active && <rect x={-b.lw / 2 - 4} y={-b.lh / 2 - 4 + b.lcy} width={b.lw + 8} height={b.lh + 8} rx={5} fill="none" stroke={TEAL} strokeWidth={1.5} vectorEffect="non-scaling-stroke" style={{ pointerEvents: 'none' }} />}
             </g>

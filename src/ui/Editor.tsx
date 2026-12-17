@@ -11,7 +11,8 @@ import { Scene, controlBox } from '../render/Scene';
 import { ControlSymbol, DecorSymbol } from '../render/symbols';
 import { useCamera } from '../render/useCamera';
 import { BUNDLED } from '../data';
-import { getUser, listUser, loadDraft, putUser, saveDraft } from '../storage';
+import { getUnreadableDraft, getUser, listUser, loadDraft, putUser, saveDraft } from '../storage';
+import { LIMITS, clampText, textOk } from '../engine/limits';
 import { AMBER, INK, TEAL } from '../render/palette';
 import { ChallengesPanel, CheckPanel, GroupsPanel, ModesPanel, PropsPanel, tt } from './EditorPanels';
 import type { Sel, Tab } from './EditorPanels';
@@ -30,7 +31,9 @@ interface Props {
 
 export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const t = tt(lang);
-  const [draft, setDraft] = useState<Layout>(() => loadDraft() ?? blankLayout());
+  const initial = useRef<ReturnType<typeof loadDraft> | null>(null);
+  if (!initial.current) initial.current = loadDraft();
+  const [draft, setDraft] = useState<Layout>(() => initial.current!.layout ?? blankLayout());
   const [past, setPast] = useState<Layout[]>([]);
   const [future, setFuture] = useState<Layout[]>([]);
   const [live, setLive] = useState<Layout | null>(null);
@@ -40,7 +43,8 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const [grid, setGrid] = useState(true);
   const [tab, setTab] = useState<Tab>('props');
   const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);
-  const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string; action?: { label: string; run: () => void } } | null>(() => initial.current?.recovered
+    ? { kind: 'err', text: tt(lang)('Tallennettua luonnosta ei voitu lukea. Alkuperäinen teksti on säilytetty.', 'The stored draft could not be read. The original text has been kept.'), action: { label: tt(lang)('Lataa tiedostona', 'Download'), run: () => downloadText(getUnreadableDraft() ?? '', 'luonnos-palautus.json') } } : null);
   const [dialog, setDialog] = useState<null | 'saveas' | 'new'>(null);
   const [saveName, setSaveName] = useState('');
   const [newMenu, setNewMenu] = useState(false);
@@ -62,7 +66,17 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const redo = useCallback(() => { setFuture((f) => { if (!f.length) return f; setPast((p) => [...p, draft]); setDraft(f[0]); return f.slice(1); }); setLive(null); }, [draft]);
 
   // Autosave
-  useEffect(() => { const h = window.setTimeout(() => saveDraft(draft), 400); return () => window.clearTimeout(h); }, [draft]);
+  // Draft autosave: pending text is flushed on page hide and unmount, and failures are shown.
+  const draftRef = useRef(draft); draftRef.current = draft;
+  const draftDirty = useRef(false);
+  const flushDraft = useCallback(() => {
+    if (!draftDirty.current) return;
+    const r = saveDraft(draftRef.current);
+    if (r.ok) draftDirty.current = false; else setMsg({ kind: 'err', text: `${t('Luonnoksen automaattinen tallennus epäonnistui', 'Draft autosave failed')}: ${r.error}` });
+  }, [t]);
+  const firstDraft = useRef(true);
+  useEffect(() => { if (firstDraft.current) { firstDraft.current = false; return; } draftDirty.current = true; const h = window.setTimeout(flushDraft, 400); return () => window.clearTimeout(h); }, [draft, flushDraft]);
+  useEffect(() => { window.addEventListener('pagehide', flushDraft); return () => { window.removeEventListener('pagehide', flushDraft); flushDraft(); }; }, [flushDraft]);
   // Duplicate seed from the Shelters menu
   const lastSeed = useRef(seed.n);
   useEffect(() => {
@@ -325,12 +339,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
 
   /* ------------------------------------- file ops ------------------------------------- */
   const doExport = () => {
-    const blob = new Blob([exportJson(draft)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${(draft.name.fi || 'suoja').replace(/[^\wÅÄÖåäö-]+/g, '-')}.suojasim.json`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    downloadText(exportJson(draft), `${(draft.name.fi || 'suoja').replace(/[^\wÅÄÖåäö-]+/g, '-')}.suoja.json`);
     setMsg({ kind: 'ok', text: t('Vietiin JSON-tiedostoon.', 'Exported to a JSON file.') });
   };
   const doImportText = (text: string) => {
@@ -342,17 +351,26 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
     setSel(null);
     setMsg({ kind: 'ok', text: t('Tuotu. Voit kumota tuonnin.', 'Imported. You can undo the import.') });
   };
+  const storeFail = (err: string) => setMsg({ kind: 'err', text: `${t('Tallennus epäonnistui, aiempi tallennus säilyi ennallaan', 'Save failed, the previous save is unchanged')}: ${err}` });
+  /** Save only if the stored copy provably loads again; never claim success otherwise. */
+  const persistLayout = (l: Layout): boolean => {
+    const r = putUser(l);
+    if (!r.ok) { storeFail(r.error); return false; }
+    if (!getUser(l.id)) { storeFail(t('tallennettu suoja ei latautunut uudelleen', 'the saved shelter did not load back')); return false; }
+    return true;
+  };
   const doSaveAs = () => {
-    const name = saveName.trim() || draft.name.fi;
+    const name = clampText(saveName) || clampText(draft.name.fi);
+    if (!textOk(name)) { setMsg({ kind: 'err', text: t(`Nimen pituus on 1 - ${LIMITS.text} merkkiä.`, `The name must be 1 to ${LIMITS.text} characters.`) }); return; }
     const copy = { ...clone(draft), id: newLayoutId(), name: { fi: name, en: name } };
-    if (!putUser(copy)) { setMsg({ kind: 'err', text: t('Tallennus epäonnistui (selaimen tila täynnä?).', 'Save failed (browser storage full?).') }); return; }
+    if (!persistLayout(copy)) return;
     setDraft(copy); setDialog(null); onSaved();
     setMsg({ kind: 'ok', text: t(`Tallennettu nimellä "${name}".`, `Saved as "${name}".`) });
   };
   const doSave = () => {
     const exists = listUser().some((u) => u.id === draft.id) && getUser(draft.id);
-    if (!exists) { setSaveName(draft.name.fi); setDialog('saveas'); return; }
-    if (putUser(draft)) { onSaved(); setMsg({ kind: 'ok', text: t('Tallennettu.', 'Saved.') }); } else setMsg({ kind: 'err', text: t('Tallennus epäonnistui.', 'Save failed.') });
+    if (!exists) { setSaveName(clampText(draft.name.fi)); setDialog('saveas'); return; }
+    if (persistLayout(draft)) { onSaved(); setMsg({ kind: 'ok', text: t('Tallennettu.', 'Saved.') }); }
   };
   const errors = issues.filter((i) => i.sev === 'error').length;
   const tryPlay = () => {
@@ -392,7 +410,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
             )}
           </div>
           <button className="tool" onClick={doSave}>{t('Tallenna', 'Save')}</button>
-          <button className="tool" onClick={() => { setSaveName(draft.name.fi); setDialog('saveas'); }}>{t('Tallenna nimellä', 'Save as')}</button>
+          <button className="tool" onClick={() => { setSaveName(clampText(draft.name.fi)); setDialog('saveas'); }}>{t('Tallenna nimellä', 'Save as')}</button>
           <button className="tool" onClick={doExport}>{t('Vie', 'Export')}</button>
           <button className="tool" onClick={() => fileRef.current?.click()}>{t('Tuo', 'Import')}</button>
           <input ref={fileRef} type="file" accept=".json,application/json" hidden data-testid="import-file" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) doImportText(await f.text()); }} />
@@ -432,7 +450,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
             <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1 / 1.3)} aria-label="−">−</button>
             <button onClick={cam.fit} aria-label={t('Sovita', 'Fit')}>⌂</button>
           </div>
-          {msg && <div className={`status ${msg.kind}`} role="status" data-ui="1" data-testid="status">{msg.text}<button className="link" onClick={() => setMsg(null)} aria-label="x">✕</button></div>}
+          {msg && <div className={`status ${msg.kind}`} role="status" data-ui="1" data-testid="status">{msg.text}{msg.action && <button className="link" onClick={msg.action.run}>{msg.action.label}</button>}<button className="link" onClick={() => setMsg(null)} aria-label="x">✕</button></div>}
           <div className="hintbar" data-ui="1">{tool === 'room' ? t('Vedä suorakulmio huoneeksi. Reunat tarttuvat viereisiin huoneisiin.', 'Drag a rectangle to draw a room. Edges snap to neighbouring rooms.')
             : tool === 'wall' ? t('Vedä seinäsegmentti.', 'Drag a wall segment.') : tool === 'opening' ? t('Napsauta seinää lisätäksesi aukon.', 'Click a wall to add an opening.')
             : tool === 'place' ? t('Napsauta piirrosta asettaaksesi. Esc lopettaa.', 'Click the drawing to place. Esc to stop.') : t('Valitse, siirrä tai muuta kokoa. Pyörä lähentää.', 'Select, move or resize. Wheel zooms.')}</div>
@@ -445,7 +463,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
           </div>
           <div className="pbody">
             <label className="fld namefld"><span>{t('Suojan nimi', 'Shelter name')}</span>
-              <input type="text" aria-label="shelter-name" value={draft.name.fi} onChange={(e) => setDraft({ ...draft, name: { fi: e.target.value, en: e.target.value } })} onBlur={() => { /* name edits are autosaved, not undoable */ }} />
+              <input type="text" aria-label="shelter-name" maxLength={LIMITS.text} value={draft.name.fi} onChange={(e) => setDraft({ ...draft, name: { fi: e.target.value, en: e.target.value } })} onBlur={() => { /* name edits are autosaved, not undoable */ }} />
             </label>
             {tab === 'props' && <PropsPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
             {tab === 'groups' && <GroupsPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
@@ -460,13 +478,20 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
           <form className="dlg" onSubmit={(e) => { e.preventDefault(); doSaveAs(); }}>
             <h3>{t('Tallenna nimellä', 'Save as')}</h3>
             <p className="muted">{t('Tallennus luo uuden oman suojan. Mukana tulevat esimerkit eivät muutu.', 'Saving creates a new shelter of your own. Bundled examples never change.')}</p>
-            <input autoFocus type="text" value={saveName} onChange={(e) => setSaveName(e.target.value)} aria-label={t('Nimi', 'Name')} data-testid="saveas-name" />
+            <input autoFocus type="text" maxLength={LIMITS.text} value={saveName} onChange={(e) => setSaveName(e.target.value)} aria-label={t('Nimi', 'Name')} data-testid="saveas-name" />
             <div className="btnrow"><button type="submit" className="t primary" data-testid="saveas-ok">{t('Tallenna', 'Save')}</button><button type="button" className="t" onClick={() => setDialog(null)}>{t('Peruuta', 'Cancel')}</button></div>
           </form>
         </div>
       )}
     </div>
   );
+}
+
+function downloadText(text: string, name: string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 function SelectionMarks({ sel, layout, z, hr }: { sel: Sel; layout: Layout; z: number; hr: number }) {

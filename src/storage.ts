@@ -1,66 +1,160 @@
-import { parseLayout } from './engine/io';
+import { importJson, exportJson, roundTrips } from './engine/io';
+import { challengeFingerprint, layoutFingerprint } from './engine/fingerprint';
+import { activeModeHolds, startRun } from './engine/engine';
 import type { Layout, Run } from './engine/types';
 
+/** Storage keys keep the original namespace so existing browsers keep their data. */
 const NS = 'shelter-sim:v1:';
 
+export type StoreResult = { ok: true } | { ok: false; error: string };
+
 function get(k: string): string | null { try { return localStorage.getItem(NS + k); } catch { return null; } }
-function set(k: string, v: string): boolean { try { localStorage.setItem(NS + k, v); return true; } catch { return false; } }
+function set(k: string, v: string): StoreResult {
+  try { localStorage.setItem(NS + k, v); return { ok: true }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : 'storage unavailable' }; }
+}
 function del(k: string) { try { localStorage.removeItem(NS + k); } catch { /* ignore */ } }
+
+/* ----------------------------------------------------------------------------- run saves */
+
+export const SAVE_VERSION = 2;
 
 export interface SaveBlob {
   mode: 'free' | 'challenge';
   free: Run; ch: Run | null; order: string[]; idx: number; refCol: string | null;
 }
+/** On-disk shape. v1 (shipped up to v0.5) had no `v`, `layoutId` or fingerprints. */
+interface StoredSave extends SaveBlob { v?: number; layoutId?: string; fp?: string; chFp?: string | null; savedAt?: number }
 
-export function loadSave(layout: Layout): SaveBlob | null {
+export interface LoadedSave { blob: SaveBlob; migrated: boolean; dropped: string[] }
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+
+/**
+ * Reconcile a stored run with the current definitions.
+ * Valid parts are kept, anything the rules no longer support is reset or recomputed.
+ */
+export function reconcileRun(layout: Layout, r0: unknown, trustedFp: boolean): Run | null {
+  if (!isObj(r0) || !isObj(r0.states)) return null;
+  const r = r0 as unknown as Run;
+  const ch = r.challengeId ? layout.challenges.find((c) => c.id === r.challengeId) : undefined;
+  if (r.challengeId && !ch) return null;
+  const states: Record<string, string> = {};
+  const stored = r.states as Record<string, unknown>;
+  for (const c of layout.controls) { const s = stored[c.id]; states[c.id] = typeof s === 'string' && c.states.some((x) => x.id === s) ? s : c.initial; }
+  const modeOk = (m: unknown): m is string => typeof m === 'string' && layout.modes.some((x) => x.id === m);
+  const base = startRun(layout, ch?.id ?? null);
+  let run: Run = {
+    ...base,
+    states,
+    requestedMode: modeOk(r.requestedMode) ? r.requestedMode : null,
+    moves: Number.isFinite(r.moves) ? r.moves : 0,
+    simMs: Number.isFinite(r.simMs) ? r.simMs : 0,
+    visited: trustedFp && isObj(r.visited) ? (r.visited as Run['visited']) : {},
+    latched: trustedFp && isObj(r.latched) ? (r.latched as Run['latched']) : {},
+    meters: trustedFp && isObj(r.meters) ? (r.meters as Run['meters']) : base.meters,
+    activeMode: trustedFp && modeOk(r.activeMode) ? r.activeMode : null,
+    status: trustedFp && r.status === 'won' ? 'won' : 'playing',
+    broken: trustedFp ? !!r.broken : false,
+  };
+  // Even with a matching fingerprint an active mode must still hold; recompute rather than trust.
+  if (run.activeMode && !activeModeHolds(layout, run)) run = { ...run, activeMode: null };
+  if (run.status === 'won' && !(ch && run.activeMode === ch.target)) run = { ...run, status: 'playing' };
+  return run;
+}
+
+export function loadSave(layout: Layout): LoadedSave | null {
   const t = get('save:' + layout.id);
   if (!t) return null;
-  try {
-    const b = JSON.parse(t) as SaveBlob;
-    const fix = (r0: Run | null): Run | null => {
-      if (!r0 || typeof r0 !== 'object' || typeof r0.states !== 'object') return null;
-      let r: Run = r0;
-      const states: Record<string, string> = {};
-      for (const c of layout.controls) { const s = r.states[c.id]; states[c.id] = c.states.some((x) => x.id === s) ? s : c.initial; }
-      if (r.challengeId && !layout.challenges.some((c) => c.id === r.challengeId)) return null;
-      if (r.activeMode && !layout.modes.some((m) => m.id === r.activeMode)) r = { ...r, activeMode: null };
-      return { ...r, states, requestedMode: r.requestedMode && layout.modes.some((m) => m.id === r.requestedMode) ? r.requestedMode : null };
-    };
-    const free = fix(b.free);
-    if (!free) return null;
-    return { mode: b.mode === 'challenge' ? 'challenge' : 'free', free, ch: fix(b.ch), order: (b.order ?? []).filter((id) => layout.challenges.some((c) => c.id === id)), idx: Math.max(0, b.idx | 0), refCol: b.refCol && layout.modes.some((m) => m.id === b.refCol) ? b.refCol : null };
-  } catch { return null; }
+  let b: StoredSave;
+  try { b = JSON.parse(t) as StoredSave; } catch { return null; }
+  if (!isObj(b)) return null;
+  const dropped: string[] = [];
+  const sameRules = b.v === SAVE_VERSION && b.fp === layoutFingerprint(layout);
+  if (!sameRules) dropped.push('rules');
+  const free = reconcileRun(layout, b.free, sameRules);
+  if (!free) return null;
+  // A challenge run survives only if the very same challenge definition produced it.
+  const stored = isObj(b.ch) ? (b.ch as unknown as Run) : null;
+  const chDef = stored?.challengeId ? layout.challenges.find((c) => c.id === stored.challengeId) : undefined;
+  const chTrusted = !!chDef && b.v === SAVE_VERSION && b.chFp === challengeFingerprint(layout, chDef);
+  let ch = reconcileRun(layout, b.ch, chTrusted);
+  if (stored && !chTrusted) dropped.push('challenge');
+  if (ch && !chTrusted) ch = startRun(layout, ch.challengeId); // restart: partial progress under old rules means nothing
+  const ids = new Set(layout.challenges.map((c) => c.id));
+  const order = (Array.isArray(b.order) ? b.order : []).filter((id): id is string => typeof id === 'string' && ids.has(id));
+  const hasCh = layout.challenges.length > 0;
+  return {
+    migrated: b.v !== SAVE_VERSION, dropped,
+    blob: {
+      mode: hasCh && b.mode === 'challenge' ? 'challenge' : 'free', free, ch: hasCh ? ch : null, order,
+      idx: Math.min(Math.max(0, Number.isFinite(b.idx) ? b.idx | 0 : 0), Math.max(0, order.length - 1)),
+      refCol: typeof b.refCol === 'string' && layout.modes.some((m) => m.id === b.refCol) ? b.refCol : null,
+    },
+  };
 }
-export const writeSave = (layoutId: string, b: SaveBlob) => set('save:' + layoutId, JSON.stringify(b));
+
+export function writeSave(layout: Layout, b: SaveBlob): StoreResult {
+  const chDef = b.ch?.challengeId ? layout.challenges.find((c) => c.id === b.ch!.challengeId) : undefined;
+  const stored: StoredSave = { ...b, v: SAVE_VERSION, layoutId: layout.id, fp: layoutFingerprint(layout), chFp: chDef ? challengeFingerprint(layout, chDef) : null, savedAt: Date.now() };
+  return set('save:' + layout.id, JSON.stringify(stored));
+}
 export const clearSave = (layoutId: string) => del('save:' + layoutId);
 
+/* -------------------------------------------------------------------------- user layouts */
+
 export interface UserEntry { id: string; name: string; savedAt: number }
-function index(): UserEntry[] { try { return JSON.parse(get('user-index') ?? '[]') as UserEntry[]; } catch { return []; } }
+function index(): UserEntry[] { try { const v = JSON.parse(get('user-index') ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
 export const listUser = (): UserEntry[] => index().filter((e) => e && typeof e.id === 'string');
 export function getUser(id: string): Layout | null {
   const t = get('user:' + id);
   if (!t) return null;
-  try { return parseLayout(JSON.parse(t)); } catch { return null; }
+  const r = importJson(t);
+  return r.ok ? r.layout : null;
 }
-export function putUser(layout: Layout): boolean {
-  const ok = set('user:' + layout.id, JSON.stringify(layout));
-  if (!ok) return false;
+
+/**
+ * Replace a stored layout only after proving the new text parses back to the same layout.
+ * On any failure the previous data stays untouched and the reason is returned.
+ */
+export function putUser(layout: Layout): StoreResult {
+  const rt = roundTrips(layout);
+  if (!rt.ok) return rt;
+  const prevText = get('user:' + layout.id);
+  const prevIndex = get('user-index');
+  const w = set('user:' + layout.id, exportJson(layout));
+  if (!w.ok) return w;
   const idx = index().filter((e) => e.id !== layout.id);
   idx.unshift({ id: layout.id, name: layout.name.fi, savedAt: Date.now() });
-  return set('user-index', JSON.stringify(idx));
+  const wi = set('user-index', JSON.stringify(idx));
+  if (!wi.ok) {
+    // roll back so layout and index never disagree
+    if (prevText === null) del('user:' + layout.id); else set('user:' + layout.id, prevText);
+    if (prevIndex !== null) set('user-index', prevIndex);
+    return wi;
+  }
+  return { ok: true };
 }
 export function delUser(id: string) {
   del('user:' + id); del('save:' + id);
   set('user-index', JSON.stringify(index().filter((e) => e.id !== id)));
 }
 
-export function loadDraft(): Layout | null {
+/* ----------------------------------------------------------------------------------- draft */
+
+export interface DraftLoad { layout: Layout | null; recovered: string | null }
+/** The draft is stored in the export envelope; the pre-v0.6 bare layout is still read. Unreadable text is kept, never deleted. */
+export function loadDraft(): DraftLoad {
   const t = get('draft');
-  if (!t) return null;
-  try { return parseLayout(JSON.parse(t)); } catch { return null; }
+  if (!t) return { layout: null, recovered: null };
+  let r = importJson(t);
+  if (!r.ok) { try { r = importJson(JSON.stringify({ format: 'suojasim-layout', version: 1, layout: JSON.parse(t) })); } catch { /* fall through */ } }
+  if (r.ok) return { layout: r.layout, recovered: null };
+  set('draft-unreadable', t); del('draft');
+  return { layout: null, recovered: t };
 }
-export const saveDraft = (l: Layout) => set('draft', JSON.stringify(l));
+export function saveDraft(l: Layout): StoreResult { return set('draft', exportJson(l)); }
 export const clearDraft = () => del('draft');
+export const getUnreadableDraft = (): string | null => get('draft-unreadable');
 
 export const getLang = (): 'fi' | 'en' => (get('lang') === 'en' ? 'en' : 'fi');
-export const setLangStore = (l: 'fi' | 'en') => set('lang', l);
+export const setLangStore = (l: 'fi' | 'en') => { set('lang', l); };

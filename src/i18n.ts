@@ -1,6 +1,9 @@
 import type { L10n, Lang } from './engine/types';
 
 export const UI = {
+  subtitle: { fi: 'Väestönsuojasimulaattori', en: 'Civil Protection Shelter Simulator' },
+  storageFail: { fi: 'Tallennus epäonnistui. Edistymistä ei ehkä säilytetä.', en: 'Saving failed. Progress may not be kept.' },
+  noChallenges: { fi: 'Tällä suojalla ei ole haasteita', en: 'This shelter has no challenges' },
   free: { fi: 'Vapaa peli', en: 'Free play' },
   challenge: { fi: 'Haaste', en: 'Challenge' },
   shelters: { fi: 'Suojat', en: 'Shelters' },

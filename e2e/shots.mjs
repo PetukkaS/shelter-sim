@@ -1,11 +1,9 @@
-import { createRequire } from 'node:module';
-const require = createRequire('/opt/node-tools/');
-const { chromium } = require('playwright');
+import { chromium } from 'playwright';
 const base = process.env.BASE ?? 'http://127.0.0.1:5173/shelter-sim/';
 const out = process.env.OUT ?? 'e2e/out';
 import fs from 'node:fs';
 fs.mkdirSync(out, { recursive: true });
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 async function shot(name, w, h, fn, opts = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: opts.dpr ?? 1, hasTouch: !!opts.touch, isMobile: !!opts.touch });
   const page = await ctx.newPage();

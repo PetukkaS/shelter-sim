@@ -10,7 +10,7 @@ interface Props {
   lang: Lang; setLang: (l: Lang) => void; tab: Tab; layout: Layout | null;
   onTab: (t: Tab) => void; onOpenBundled: (id: string) => void; onOpenUser: (id: string) => void;
   onDuplicate: (id: string, bundled: boolean) => void; onDeleteUser: (id: string) => void;
-  onMenu?: (open: boolean) => void; disabledPlay?: boolean;
+  onMenu?: (open: boolean) => void; canChallenge?: boolean;
 }
 
 export function Header(p: Props) {
@@ -27,11 +27,12 @@ export function Header(p: Props) {
     return () => { document.removeEventListener('pointerdown', h); document.removeEventListener('keydown', k); };
   }, [menu]);
   const seg = (t: Tab, key: 'free' | 'challenge' | 'draw') => (
-    <button className={`seg ${p.tab === t ? 'on' : ''}`} aria-pressed={p.tab === t} onClick={() => p.onTab(t)}>{tr(lang, key)}</button>
+    <button className={`seg ${p.tab === t ? 'on' : ''}`} aria-pressed={p.tab === t} onClick={() => p.onTab(t)}
+      disabled={t === 'challenge' && p.canChallenge === false} title={t === 'challenge' && p.canChallenge === false ? tr(lang, 'noChallenges') : undefined}>{tr(lang, key)}</button>
   );
   return (
     <header className="top" data-ui="1">
-      <div className="brand"><svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="26" height="26" fill="none" stroke="#F5EBD6" strokeWidth="2.4" /><rect x="8" y="8" width="16" height="16" fill="none" stroke="#F5EBD6" strokeWidth="1.2" /><circle cx="16" cy="16" r="4" fill="#D99A36" /></svg><strong>Suojasim</strong></div>
+      <div className="brand"><svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="26" height="26" fill="none" stroke="#F5EBD6" strokeWidth="2.4" /><rect x="8" y="8" width="16" height="16" fill="none" stroke="#F5EBD6" strokeWidth="1.2" /><circle cx="16" cy="16" r="4" fill="#D99A36" /></svg><strong>Suoja</strong><span className="sub">{tr(lang, 'subtitle')}</span></div>
       <nav className="tabs" aria-label="Pelitilat">
         {seg('free', 'free')}{seg('challenge', 'challenge')}
         <div className="menuwrap" ref={ref}>

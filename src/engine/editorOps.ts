@@ -1,4 +1,5 @@
 import { CONTROL_KINDS, DECOR_KINDS } from './kinds';
+import { LIMITS } from './limits';
 import type { Challenge, Control, ControlKind, DecorKind, Layout, Pred } from './types';
 
 export const GRID = 10;
@@ -42,6 +43,7 @@ export function growWorld(l: Layout): Layout {
   for (const r of l.rooms) { w = Math.max(w, r.x + r.w + 60); h = Math.max(h, r.y + r.h + 60); }
   for (const c of l.controls) { w = Math.max(w, c.x + 60); h = Math.max(h, c.y + 60); }
   for (const d of l.decor) { w = Math.max(w, d.x + 60); h = Math.max(h, d.y + 60); }
+  w = Math.min(w, LIMITS.world); h = Math.min(h, LIMITS.world);
   return w === l.world.w && h === l.world.h ? l : { ...l, world: { w, h } };
 }
 

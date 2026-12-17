@@ -1,8 +1,11 @@
 import { startRun, evalPred, goalPred, solvedAtStart } from './engine';
+import { LIMITS, ID_RE, textOk } from './limits';
 import type { Challenge, Layout, L10n, Pred } from './types';
 
-export interface Issue { sev: 'error' | 'warn'; target: string; msg: L10n }
+/** 'unverified' means the checker gave up (search budget) and could not decide. It never blocks playing. */
+export interface Issue { sev: 'error' | 'warn' | 'unverified'; target: string; msg: L10n }
 const E = (target: string, fi: string, en: string): Issue => ({ sev: 'error', target, msg: { fi, en } });
+const U = (target: string, fi: string, en: string): Issue => ({ sev: 'unverified', target, msg: { fi, en } });
 const W = (target: string, fi: string, en: string): Issue => ({ sev: 'warn', target, msg: { fi, en } });
 
 function predRefs(p: Pred, out: { controls: Set<string>; modes: Set<string>; states: [string, string][] }) {
@@ -19,23 +22,26 @@ function predRefs(p: Pred, out: { controls: Set<string>; modes: Set<string>; sta
   }
 }
 
-/** Is there some assignment satisfying the final-state predicate? Bounded search; unknown counts as satisfiable. */
-export function satisfiable(l: Layout, p: Pred): boolean {
+export type Sat = 'yes' | 'no' | 'unknown';
+export const SEARCH_BUDGET = 300_000;
+
+/** Is there some assignment satisfying the final-state predicate? Exhaustive within the budget; beyond it the answer is 'unknown', never 'yes'. */
+export function satisfiable(l: Layout, p: Pred, budget: number = SEARCH_BUDGET): Sat {
   const refs = { controls: new Set<string>(), modes: new Set<string>(), states: [] as [string, string][] };
   predRefs(p, refs);
   for (const m of refs.modes) { const md = l.modes.find((x) => x.id === m); if (md) for (const c of Object.keys(md.requires)) refs.controls.add(c); }
   const cs = [...refs.controls].map((id) => l.controls.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c);
   let total = 1;
-  for (const c of cs) { total *= c.states.length; if (total > 300_000) return true; }
+  for (const c of cs) { total *= c.states.length; if (total > budget) return 'unknown'; }
   const base = startRun(l);
   const idx = cs.map(() => 0);
   for (let n = 0; n < total; n++) {
     const states = { ...base.states };
     cs.forEach((c, i) => { states[c.id] = c.states[idx[i]].id; });
-    if (evalPred(l, { ...base, states }, p, true)) return true;
+    if (evalPred(l, { ...base, states }, p, true)) return 'yes';
     for (let i = 0; i < idx.length; i++) { if (++idx[i] < cs[i].states.length) break; idx[i] = 0; }
   }
-  return false;
+  return 'no';
 }
 
 export function validateChallenge(l: Layout, c: Challenge): Issue[] {
@@ -60,12 +66,20 @@ export function validateChallenge(l: Layout, c: Challenge): Issue[] {
   if (out.some((i) => i.sev === 'error')) return out;
   const mode = l.modes.find((m) => m.id === c.target)!;
   if (!Object.keys(mode.requires).length) out.push(E(t, `Tavoitetilalla ${mode.name.fi} ei ole vaatimuksia.`, `Target mode ${mode.name.en} has no requirements.`));
-  else if (!satisfiable(l, goalPred(c))) out.push(E(t, 'Lopulliset ehdot ovat ristiriitaiset, haastetta ei voi ratkaista.', 'Final conditions contradict each other; the challenge cannot be solved.'));
-  for (const m of c.milestones ?? []) if (!satisfiable(l, m.when)) out.push(E(t, `Välitavoite "${m.label.fi}" on mahdoton.`, `Milestone "${m.label.en}" is impossible.`));
+  else {
+    const g = satisfiable(l, goalPred(c));
+    if (g === 'no') out.push(E(t, 'Lopulliset ehdot ovat ristiriitaiset, haastetta ei voi ratkaista.', 'Final conditions contradict each other; the challenge cannot be solved.'));
+    else if (g === 'unknown') out.push(U(t, 'Ratkaistavuutta ei voitu varmistaa: ehtoja on liikaa täydelliseen tarkistukseen.', 'Solvability could not be verified: too many conditions for an exhaustive check.'));
+  }
+  for (const m of c.milestones ?? []) {
+    const r = satisfiable(l, m.when);
+    if (r === 'no') out.push(E(t, `Välitavoite "${m.label.fi}" on mahdoton.`, `Milestone "${m.label.en}" is impossible.`));
+    else if (r === 'unknown') out.push(U(t, `Välitavoitetta "${m.label.fi}" ei voitu varmistaa.`, `Milestone "${m.label.en}" could not be verified.`));
+  }
   if (c.meter && c.meter.threshold > c.meter.max) out.push(E(t, 'Mittarin raja on suurempi kuin sen enimmäisarvo.', 'Meter threshold exceeds its maximum.'));
   if (c.meter && c.meter.up <= 0) out.push(E(t, 'Mittari ei nouse.', 'Meter never rises.'));
-  if (!out.length && solvedAtStart(l, c)) out.push(E(t, 'Haaste on jo ratkaistu alussa. Muuta alkutilaa.', 'The challenge is already solved at the start. Change the start state.'));
-  if (c.startMode && c.startMode === c.target && !out.length) out.push(W(t, 'Alkutila ja tavoite ovat sama tila.', 'Start mode and target are the same mode.'));
+  if (!out.some((i) => i.sev === 'error') && solvedAtStart(l, c)) out.push(E(t, 'Haaste on jo ratkaistu alussa. Muuta alkutilaa.', 'The challenge is already solved at the start. Change the start state.'));
+  if (c.startMode && c.startMode === c.target && !out.some((i) => i.sev === 'error')) out.push(W(t, 'Alkutila ja tavoite ovat sama tila.', 'Start mode and target are the same mode.'));
   return out;
 }
 
@@ -84,6 +98,13 @@ export function validateLayout(l: Layout): Issue[] {
   const modeIds = new Set<string>(); const groupIds = new Set<string>();
   for (const g of l.groups) { if (groupIds.has(g.id)) out.push(E(`group:${g.id}`, `Ryhmän tunniste "${g.id}" on kahdesti.`, `Group ID "${g.id}" is duplicated.`)); groupIds.add(g.id); }
   for (const m of l.modes) { if (modeIds.has(m.id)) out.push(E(`mode:${m.id}`, `Tilan tunniste "${m.id}" on kahdesti.`, `Mode ID "${m.id}" is duplicated.`)); modeIds.add(m.id); }
+  const cap = (n: number, max: number, fi: string, en: string) => { if (n > max) out.push(E('', `${fi}: enintään ${max} (nyt ${n}).`, `${en}: at most ${max} (now ${n}).`)); };
+  cap(l.rooms.length, LIMITS.rooms, 'Huoneita', 'Rooms'); cap(l.walls.length, LIMITS.walls, 'Seiniä', 'Walls'); cap(l.openings.length, LIMITS.openings, 'Aukkoja', 'Openings');
+  cap(l.decor.length, LIMITS.decor, 'Kalusteita', 'Furniture'); cap(l.controls.length, LIMITS.controls, 'Ohjattavia', 'Operable objects'); cap(l.groups.length, LIMITS.groups, 'Ryhmiä', 'Groups');
+  cap(l.modes.length, LIMITS.modes, 'Tiloja', 'Modes'); cap(l.challenges.length, LIMITS.challenges, 'Haasteita', 'Challenges');
+  if (!textOk(l.name.fi)) out.push(E('', `Suojan nimi: 1 - ${LIMITS.text} merkkiä.`, `Shelter name: 1 to ${LIMITS.text} characters.`));
+  const allIds: [string, string][] = [...l.rooms, ...l.controls, ...l.decor, ...l.walls, ...l.openings].map((x) => [x.id, x.id]);
+  for (const [i] of allIds) if (!ID_RE.test(i)) out.push(E(i, `Tunniste "${i}" ei kelpaa (1 - ${LIMITS.id} merkkiä: kirjaimet, numerot, - ja _).`, `ID "${i}" is not valid (1 to ${LIMITS.id} characters: letters, digits, - and _).`));
   if (!l.rooms.length) out.push(E('', 'Piirrä vähintään yksi huone.', 'Draw at least one room.'));
   if (!l.controls.length) out.push(W('', 'Lisää esineitä, joita pelaaja voi ohjata.', 'Add objects the player can operate.'));
   for (const c of l.controls) {
