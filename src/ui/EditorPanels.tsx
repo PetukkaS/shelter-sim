@@ -1,4 +1,6 @@
 import { ID_RE, LIMITS } from '../engine/limits';
+import { damperSteps, driveOf, withDrive, withSteps } from '../engine/drive';
+import type { DriveCfg } from '../engine/drive';
 import { useMemo, useState } from 'react';
 import type { Observation, TermId } from '../engine/types';
 import type { ReactNode } from 'react';
@@ -208,6 +210,8 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
         )}
         {isInertKind(c.kind) && <CabinetLine c={c} draft={draft} commit={commit} lang={lang} />}
         {draft.net && (isDoorLike(c) || c.kind === 'elcab') && <EnvelopeRole c={c} draft={draft} commit={commit} lang={lang} />}
+        {c.kind === 'fanunit' && <DrivePanel c={c} draft={draft} commit={commit} lang={lang} />}
+        {c.kind === 'damper' && <StepsPanel c={c} draft={draft} commit={commit} lang={lang} />}
         {draft.net && isWallDevKind(c.kind) && <WallPanel c={c} draft={draft} commit={commit} lang={lang} />}
         {draft.net && isDevice(c.kind) && <DeviceParamsEditor c={c} lang={lang} up={up} />}
         {isReadonlyKind(c.kind) && <ObserveEditor c={c} draft={draft} lang={lang} up={up} />}
@@ -781,5 +785,38 @@ function WallPanel({ c, draft, commit, lang }: { c: Control; draft: Layout; comm
         </>
       )}
     </details>
+  );
+}
+
+function DrivePanel({ c, draft, commit, lang }: { c: Control; draft: Layout; commit: (l: Layout) => void; lang: Lang }) {
+  const t = tt(lang);
+  const d = driveOf(c);
+  const set = (nd: DriveCfg) => commit({ ...draft, controls: draft.controls.map((x) => (x.id === c.id ? withDrive(x, nd) : x)) });
+  return (
+    <fieldset className="field" data-testid="drive-panel">
+      <legend>{t('Käyttö', 'Drive')}</legend>
+      <label><input type="checkbox" checked={d.electric} disabled={!d.manual} onChange={(e) => set({ ...d, electric: e.target.checked })} /> {t('Sähkökäyttö', 'Electric drive')}</label>
+      <label><input type="checkbox" checked={d.manual} disabled={!d.electric} onChange={(e) => set({ ...d, manual: e.target.checked })} /> {t('Käsikäyttö (veivi)', 'Manual drive (crank)')}</label>
+      {d.electric && (
+        <label>{t('Sähkönopeudet', 'Electric speeds')}{' '}
+          <select value={d.speeds} onChange={(e) => set({ ...d, speeds: Number(e.target.value) as 1 | 2 | 3 })}>
+            <option value={1}>1</option><option value={2}>2 ({t('hidas, nopea', 'low, high')})</option><option value={3}>3 (I, II, III)</option>
+          </select>
+        </label>
+      )}
+      <p className="muted">{t('Tilat vaihtuvat; vanhat tilavaatimukset, jotka viittaavat poistuneeseen tilaan, tarkistetaan tallennettaessa.', 'The state list changes; modes that require a removed state are flagged on save.')}</p>
+    </fieldset>
+  );
+}
+function StepsPanel({ c, draft, commit, lang }: { c: Control; draft: Layout; commit: (l: Layout) => void; lang: Lang }) {
+  const t = tt(lang);
+  return (
+    <fieldset className="field" data-testid="steps-panel">
+      <legend>{t('Säätöportaat', 'Adjustment steps')}</legend>
+      <select value={damperSteps(c)} onChange={(e) => commit({ ...draft, controls: draft.controls.map((x) => (x.id === c.id ? withSteps(x, Number(e.target.value) as 3 | 5) : x)) })}>
+        <option value={3}>{t('3: kiinni, puoliksi, auki', '3: closed, half, open')}</option>
+        <option value={5}>{t('5: terän kulma 0 / 22 / 45 / 67 / 90 °', '5: blade angle 0 / 22 / 45 / 67 / 90 deg')}</option>
+      </select>
+    </fieldset>
   );
 }

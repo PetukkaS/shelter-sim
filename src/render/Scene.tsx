@@ -1,4 +1,5 @@
 import { memo, useMemo } from 'react';
+import { actionLabel } from '../engine/drive';
 import type { MutableRefObject, ReactNode } from 'react';
 import type { Control, Lang, Layout, Run } from '../engine/types';
 import { Darkness } from './Darkness';
@@ -275,7 +276,7 @@ function SceneImpl(p: SceneProps) {
             return (
               <g key={c.id} transform={`translate(${c.x} ${c.y}) rotate(${c.rot})`} data-vis={c.id}>
                 <g transform={c.flip ? 'scale(-1 1)' : undefined}>
-                  <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} names={c.states.map((x) => x.label[lang])} view={view === 'piirustus' ? 'piirustus' : 'kuva'} wall={wallOf(c)} />
+                  <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} names={c.states.map((x) => x.label[lang])} view={view === 'piirustus' ? 'piirustus' : 'kuva'} wall={wallOf(c)} sid={run?.states[c.id]} drive={c.drive} steps={c.steps} />
                 </g>
                 {view === 'tunnukset' && (
                   <g transform={`translate(${-b.lw / 2 + 2} ${-b.lh / 2 + b.lcy + 2}) scale(${Math.max(0.42, 0.55 * s * 1.6)})`}>
@@ -396,12 +397,12 @@ function SceneImpl(p: SceneProps) {
                     const cur = run.states[c.id] === st.id;
                     const pick = () => { p.onPick?.(c.id, st.id); p.setOpen(null); };
                     return (
-                      <g key={st.id} transform={`translate(-62 ${i * 30})`} role="button" tabIndex={0} aria-label={st.label[lang]} className="chip" data-sid={st.id}
+                      <g key={st.id} transform={`translate(-62 ${i * 30})`} role="button" tabIndex={0} aria-label={(actionLabel(c, st.id, run.states[c.id]) ?? st.label)[lang]} className="chip" data-sid={st.id}
                         onClick={(e) => { e.stopPropagation(); pick(); }}
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pick(); } else if (e.key === 'Escape') p.setOpen(null); }}>
                         <rect width={124} height={26} rx={3} fill={cur ? AMBER : PAPER} stroke={INK} strokeWidth={1.2} />
                         <rect x={2.5} y={2.5} width={119} height={21} rx={2} fill="none" stroke={INK} strokeWidth={0.5} />
-                        <text x={62} y={17.5} textAnchor="middle" fontFamily={SERIF} fontSize={13} fontWeight={cur ? 700 : 500} fill={INK}>{st.label[lang]}</text>
+                        <text x={62} y={17.5} textAnchor="middle" fontFamily={SERIF} fontSize={13} fontWeight={cur ? 700 : 500} fill={INK}>{(actionLabel(c, st.id, run.states[c.id]) ?? st.label)[lang]}</text>
                       </g>
                     );
                   })}

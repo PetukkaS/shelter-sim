@@ -5,6 +5,7 @@ import type { ControlKind, DecorKind } from '../engine/types';
 import { INK } from './palette';
 import type { SymProps } from './art';
 import { WallMark } from './netequip';
+import { bladeAngle } from '../engine/drive';
 
 const W = '#FFFEFA';
 const k = { stroke: INK, strokeWidth: 1.5, fill: 'none', strokeLinejoin: 'round', strokeLinecap: 'round' } as const;
@@ -46,12 +47,13 @@ const PHatch = ({ si }: SymProps) => (
     <circle r={4} {...k} fill={si ? W : INK} />
   </g>
 );
-const FanUnit = ({ si }: SymProps) => (
+const FanUnit = ({ si, sid, drive }: SymProps) => (
   <g>
     <rect {...k} x={-34} y={-20} width={68} height={40} rx={4} fill={W} />
     <circle {...k} cx={-12} r={14} fill={W} />
     <g transform="translate(-12 0)">{[0, 1, 2, 3].map((i) => <path key={i} transform={`rotate(${i * 90 + si * 18})`} d="M0 0C1 -5 7 -10 11 -6C8 -3 4 -1 0 0Z" {...f} fill={si ? INK : W} />)}</g>
     <rect {...k} x={8} y={-10} width={22} height={20} fill={W} /><path d="M8 0H3" {...k} />
+    {drive?.manual && <g><circle cx={-1} cy={27} r={3} {...k} fill={sid === 'crank' ? INK : W} /><path d="M-1 27H9" {...k} /></g>}
     {si > 0 && <path d="M-34 -6q-5 -3 -9 0M-34 6q-5 3 -9 0" {...f} />}{si > 1 && <path d="M-34 0q-6 0 -10 0" {...f} />}
   </g>
 );
@@ -71,8 +73,8 @@ const Valve = ({ si }: SymProps) => (
     {si ? <path d="M-19 -4L-16 0L-19 4M16 -4L19 0L16 4" {...f} /> : null}
   </g>
 );
-const Damper = ({ si }: SymProps) => {
-  const a = [90, 45, 0][Math.min(si, 2)] ?? 0;
+const Damper = ({ si, sid, steps }: SymProps) => {
+  const a = steps === 5 || (sid && ['quarter', 'threeq'].includes(sid)) ? 90 - bladeAngle(sid) : [90, 45, 0][Math.min(si, 2)] ?? 0;
   return (
     <g>
       <rect {...k} x={-25} y={-12} width={50} height={24} fill={W} />

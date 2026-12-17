@@ -1,7 +1,8 @@
 // Original illustrated equipment. Every model here is fictional.
-import { AMBER, INK, PAPER, TEAL } from './palette';
+import { AMBER, INK, PAPER, SERIF, TEAL } from './palette';
 import { Bolt, Box, Flange, hair, ln, shadow, thin } from './art';
 import type { SymProps } from './art';
+import { bladeAngle, speedLevel } from '../engine/drive';
 
 const rad = (deg: number) => (deg * Math.PI) / 180;
 const FACE = '#FFFBEF';
@@ -93,9 +94,11 @@ export function PHatch({ si }: SymProps) {
 }
 
 /* ----------------------------------------------------------- ventilation unit */
-export function FanUnit({ si }: SymProps) {
+export function FanUnit({ si, sid, drive }: SymProps) {
   const on = si > 0;
-  const hi = si > 1;
+  const lvl = drive ? speedLevel(sid, drive) : si;
+  const hi = drive ? (drive.speeds === 3 ? lvl > 1 : lvl > 1 || sid === 'crank') : si > 1;
+  const crank = sid === 'crank', hasCrank = !!drive?.manual;
   return (
     <g>
       <rect x={-33} y={-19} width={70} height={40} rx={6} {...shadow} />
@@ -121,7 +124,10 @@ export function FanUnit({ si }: SymProps) {
       {/* run lamp and hand crank */}
       <circle cx={26} cy={-17} r={2.6} {...ln} fill={on ? AMBER : PAPER} />
       {on && <circle cx={26} cy={-17} r={6} fill="url(#glow)" />}
-      <path d="M-6 21v5l5 0" {...ln} strokeWidth={1.3} /><circle cx={-1} cy={26} r={1.8} {...ln} fill={PAPER} />
+      {hasCrank
+        ? <g transform={`translate(-1 30) rotate(${crank ? 50 : 0})`}><circle r={4.2} {...ln} fill={crank ? AMBER : PAPER} /><path d="M0 0H10" {...ln} strokeWidth={1.8} /><circle cx={10.5} r={2} {...ln} fill={PAPER} /></g>
+        : <g><path d="M-6 21v5l5 0" {...ln} strokeWidth={1.3} /><circle cx={-1} cy={26} r={1.8} {...ln} fill={PAPER} /></g>}
+      {drive && drive.electric && drive.speeds === 3 && [1, 2, 3].map((i) => <circle key={i} cx={12 + i * 5} cy={17} r={1.5} {...ln} strokeWidth={0.7} fill={lvl >= i ? AMBER : PAPER} />)}
       {[[-31, -17], [31, -17], [-31, 17], [31, 17]].map(([x, y], i) => <Bolt key={i} x={x} y={y} r={1} />)}
     </g>
   );
@@ -183,10 +189,13 @@ export function Valve({ si }: SymProps) {
 }
 
 /* ------------------------------------------------------------------- damper */
-export function Damper({ si, n }: SymProps) {
+const BLADE: Record<string, true> = { closed: true, quarter: true, half: true, threeq: true, open: true };
+export function Damper({ si, n, sid, steps }: SymProps) {
   // Butterfly damper: a round bore with a disc on a shaft. Closed = disc across the bore, half = turned, open = edge-on.
-  const k = [1, 0.5, 0.06][Math.min(si, 2)] ?? 1;
-  const lev = [-52, 0, 52][Math.min(si, 2)] ?? 0;
+  const grad = steps === 5 || (sid && sid in BLADE);
+  const ang = bladeAngle(sid);
+  const k = grad ? Math.max(0.06, Math.cos(rad(ang))) : [1, 0.5, 0.06][Math.min(si, 2)] ?? 1;
+  const lev = grad ? ang - 45 : [-52, 0, 52][Math.min(si, 2)] ?? 0;
   void n;
   return (
     <g>
@@ -204,6 +213,7 @@ export function Damper({ si, n }: SymProps) {
       {/* lever on a three-notch quadrant */}
       <path d="M-14 12L-14 16A14 14 0 0 0 14 16V12" {...thin} />
       {[-52, 0, 52].map((d) => <path key={d} d={`M${Math.sin(rad(d)) * 12} ${12 + (1 - Math.cos(rad(d))) * 4 + 2}l${Math.sin(rad(d)) * 3} 3`} {...ln} strokeWidth={0.8} />)}
+      {grad && <text y={-14} textAnchor="middle" fontSize={6.5} fontFamily={SERIF} fill={INK}>{ang}°</text>}
       <g transform={`translate(0 11) rotate(${lev})`}><path d="M0 0V14" {...ln} strokeWidth={1.7} /><circle cy={14.5} r={2} {...ln} fill={PAPER} /></g>
       <circle cy={11} r={1.7} {...ln} fill={INK} />
     </g>

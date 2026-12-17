@@ -1,4 +1,5 @@
 import type { Control, Lang, Layout, Run } from '../engine/types';
+import { actionLabel } from '../engine/drive';
 import { CONTROL_KINDS, FAMILIES, connOf, isInertKind, isReadonlyKind, isWallDevKind } from '../engine/kinds';
 import { OUT, observeWall, passOf } from '../engine/wallconn';
 import type { WallFlow } from '../engine/wallconn';
@@ -30,7 +31,7 @@ export function Inspector({ layout, lang, run, id, onClose, onSet, onCabinet }: 
       <div className="insp-head">
         <svg viewBox={`${pb.x} ${pb.y} ${pb.w} ${pb.h}`} className="insp-art" aria-hidden="true">
           <g transform={c.flip ? 'scale(-1 1)' : undefined}>
-            <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? k.w} lang={lang} stateLabel={stateLabel(c, cur)[lang]} names={c.states.map((s) => s.label[lang])} wall={isWallDevKind(c.kind) && connOf(c) === 'wall' ? { pass: passOf(layout, c) } : undefined} />
+            <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? k.w} lang={lang} stateLabel={stateLabel(c, cur)[lang]} names={c.states.map((s) => s.label[lang])} wall={isWallDevKind(c.kind) && connOf(c) === 'wall' ? { pass: passOf(layout, c) } : undefined} sid={cur} drive={c.drive} steps={c.steps} />
           </g>
         </svg>
         <div className="insp-title">
@@ -46,7 +47,7 @@ export function Inspector({ layout, lang, run, id, onClose, onSet, onCabinet }: 
       {!ro && !inert && (
         <div className="insp-states" role="group" aria-label={tr(lang, 'setState')}>
           {c.states.map((s) => (
-            <button key={s.id} data-sid={s.id} className={s.id === cur ? 'on' : ''} aria-pressed={s.id === cur} onClick={() => onSet(c.id, s.id)}>{s.label[lang]}</button>
+            <button key={s.id} data-sid={s.id} className={s.id === cur ? 'on' : ''} aria-pressed={s.id === cur} onClick={() => onSet(c.id, s.id)}>{(actionLabel(c, s.id, cur) ?? s.label)[lang]}</button>
           ))}
         </div>
       )}
