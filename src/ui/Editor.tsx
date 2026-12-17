@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ControlKind, DecorKind, Lang, Layout } from '../engine/types';
+import type { ControlKind, DecorKind, Lang, Layout, Medium } from '../engine/types';
 import { CONTROL_KINDS, DECOR_KINDS, FAMILIES } from '../engine/kinds';
 import { Catalogue, KindPreview } from './Catalogue';
 import {
@@ -15,10 +15,17 @@ import { BUNDLED } from '../data';
 import { getUnreadableDraft, getUser, listUser, loadDraft, putUser, saveDraft } from '../storage';
 import { LIMITS, clampText, textOk } from '../engine/limits';
 import { AMBER, INK, TEAL } from '../render/palette';
+import { canJoin, followNet, insertBend, insertInline, moveBend, moveJunction, moveSegment, reattach, removeBend, removeEdge, removeJunction, runAt, targetsOf } from '../engine/netOps';
+import { edgePoints, endpointPos } from '../engine/netgeo';
+import { SNAP_PX, useWiring } from './useWiring';
+import { ViewToggle } from './ViewToggle';
+import { loadView, saveView } from '../storage';
+import type { ViewPref } from '../storage';
 import { ChallengesPanel, CheckPanel, GroupsPanel, LinesPanel, ModesPanel, PropsPanel, tt } from './EditorPanels';
 import type { Sel, Tab } from './EditorPanels';
 
-type Tool = 'select' | 'room' | 'wall' | 'opening' | 'place';
+type Tool = 'select' | 'room' | 'wall' | 'opening' | 'place' | 'duct' | 'water' | 'sewer';
+const WIRE_MEDIUM: Partial<Record<Tool, Medium>> = { duct: 'air', water: 'water', sewer: 'sewer' };
 type Place = { type: 'control'; kind: ControlKind } | { type: 'decor'; kind: DecorKind };
 interface Drag {
   mode: 'move' | 'resize' | 'room' | 'wall' | 'handle'; start: { x: number; y: number }; base: Layout; sel: Sel | null; handle?: string;
@@ -62,10 +69,18 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const commit = useCallback((next: Layout) => {
     setPast((p) => [...p.slice(-79), draft]);
     setFuture([]);
-    setDraft(growWorld(next));
+    setDraft(growWorld(followNet(draft, next)));
   }, [draft]);
   const undo = useCallback(() => { setPast((p) => { if (!p.length) return p; setFuture((f) => [draft, ...f]); setDraft(p[p.length - 1]); return p.slice(0, -1); }); setLive(null); }, [draft]);
   const redo = useCallback(() => { setFuture((f) => { if (!f.length) return f; setPast((p) => [...p, draft]); setDraft(f[0]); return f.slice(1); }); setLive(null); }, [draft]);
+
+  const [view, setView] = useState<ViewPref>(() => loadView());
+  const wireMedium = WIRE_MEDIUM[tool] ?? null;
+  const wiring = useWiring({
+    medium: wireMedium, draft, commit, z: cam.cam.z, grid, lang,
+    say: (kind, text) => setMsg({ kind, text }),
+    onDone: (id) => setSel({ type: 'edge', id }),
+  });
 
   // Autosave
   // Draft autosave: pending text is flushed on page hide and unmount, and failures are shown.
@@ -93,9 +108,10 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
       const el = e.target as HTMLElement;
       if (el.closest('input,select,textarea')) return;
       const mod = e.ctrlKey || e.metaKey;
+      if (wiring.key(e)) { e.preventDefault(); return; }
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
       else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
-      else if (e.key === 'Escape') { setTool('select'); setPlace(null); setGhost(null); drag.current = null; setLive(null); }
+      else if (e.key === 'Escape') { setTool('select'); setPlace(null); setGhost(null); drag.current = null; setLive(null); wiring.cancel(); }
       else if (sel && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); remove(); }
       else if (sel && e.key.toLowerCase() === 'r' && !mod) { rot(); }
       else if (sel && mod && e.key.toLowerCase() === 'd') { e.preventDefault(); dup(); }
@@ -119,6 +135,8 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
     else if (sel.type === 'room') commit({ ...draft, rooms: draft.rooms.filter((r) => r.id !== sel.id) });
     else if (sel.type === 'decor') commit({ ...draft, decor: draft.decor.filter((d) => d.id !== sel.id) });
     else if (sel.type === 'wall') commit({ ...draft, walls: draft.walls.filter((d) => d.id !== sel.id) });
+    else if (sel.type === 'edge') commit(removeEdge(draft, sel.id));
+    else if (sel.type === 'junction') commit(removeJunction(draft, sel.id));
     else commit({ ...draft, openings: draft.openings.filter((d) => d.id !== sel.id) });
     setSel(null);
   };
@@ -144,6 +162,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
     if ((e.target as HTMLElement).closest('[data-ui]')) return;
     if (!e.isPrimary) return;
     const p = world(e);
+    if (wireMedium) { try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* not capturable */ } wiring.down(p, e.pointerId, { x: e.clientX, y: e.clientY }); return; }
     if (tool === 'select') {
       const h = hitOf(e.target);
       if (h?.handle && sel) {
@@ -170,7 +189,14 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
           if (best) { const o = best.o; x = o.dir === 'h' ? o.x + o.len / 2 : o.x; y = o.dir === 'h' ? o.y : o.y + o.len / 2; rotation = o.dir === 'h' ? 0 : 90; }
         }
         const r = addControl(draft, place.kind, x, y, rotation);
-        commit(r.layout); setSel({ type: 'control', id: r.id });
+        let next = r.layout;
+        // A two-port component dropped on a run of its medium joins that run.
+        const ports = CONTROL_KINDS[place.kind].ports ?? [];
+        if (ports.length === 2 && draft.net) {
+          const on = runAt(draft, { x, y }, ports[0].medium, 12 / cam.cam.z);
+          if (on) { const ins = insertInline(next, r.id, on.edge.id, on.seg, on.q); if (ins) { next = ins; setMsg({ kind: 'ok', text: t(`Asennettu linjaan ${on.edge.id}.`, `Inserted into run ${on.edge.id}.`) }); } }
+        }
+        commit(next); setSel({ type: 'control', id: r.id });
       } else {
         const r = addDecor(draft, place.kind, s.x, s.y);
         commit(r.layout); setSel({ type: 'decor', id: r.id });
@@ -180,6 +206,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
 
   const onMove = (e: React.PointerEvent) => {
     const p = world(e);
+    if (wireMedium) { wiring.move(p, { x: e.clientX, y: e.clientY }); return; }
     const d = drag.current;
     if (!d) { if (tool !== 'select') setGhost(tool === 'place' ? snapPt(p, undefined, GRID / 2) : snapPt(p)); return; }
     if (e.pointerId !== d.pid) return;
@@ -199,7 +226,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
     } else if (d.mode === 'move' && d.sel) {
       const dx = p.x - d.start.x, dy = p.y - d.start.y;
       if (!d.cur && Math.hypot(dx, dy) * cam.cam.z < 4) return;
-      d.cur = moveSel(b, d.sel, dx, dy); setLive(d.cur);
+      d.cur = followNet(b, moveSel(b, d.sel, dx, dy)); setLive(d.cur);
     } else if (d.mode === 'handle' && d.sel && d.handle) {
       d.cur = dragHandle(b, d.sel, d.handle, p); setLive(d.cur);
     }
@@ -226,6 +253,8 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
       };
     }
     const q = (v: number) => (grid ? Math.round(v / (GRID / 2)) * (GRID / 2) : Math.round(v));
+    if (s.type === 'junction') { const j = b.net?.junctions.find((x) => x.id === s.id); return j ? moveJunction(b, s.id, { x: q(j.x + dx), y: q(j.y + dy) }) : b; }
+    if (s.type === 'edge') return b;
     if (s.type === 'control') return { ...b, controls: b.controls.map((c) => (c.id === s.id ? { ...c, x: q(c.x + dx), y: q(c.y + dy) } : c)) };
     if (s.type === 'decor') return { ...b, decor: b.decor.map((c) => (c.id === s.id ? { ...c, x: q(c.x + dx), y: q(c.y + dy) } : c)) };
     if (s.type === 'wall') return { ...b, walls: b.walls.map((w) => (w.id === s.id ? { ...w, x1: q(w.x1 + dx), x2: q(w.x2 + dx), y1: q(w.y1 + dy), y2: q(w.y2 + dy) } : w)) };
@@ -233,6 +262,20 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   }
 
   function dragHandle(b: Layout, s: Sel, h: string, p: { x: number; y: number }): Layout {
+    if (s.type === 'edge') {
+      const g = grid ? GRID : 0;
+      if (h.startsWith('b')) return moveBend(b, s.id, Number(h.slice(1)), p, g);
+      if (h.startsWith('s')) return moveSegment(b, s.id, Number(h.slice(1)), p, g);
+      if (h === 'ea' || h === 'eb') {
+        const e = b.net?.edges.find((x) => x.id === s.id); if (!e) return b;
+        const end = h === 'ea' ? 'a' : 'b';
+        let to: import('../engine/types').Endpoint = { x: Math.round(p.x / 10) * 10, y: Math.round(p.y / 10) * 10 };
+        let bd = SNAP_PX / cam.cam.z;
+        for (const tg of targetsOf(b)) { const d = Math.hypot(tg.x - p.x, tg.y - p.y); if (d <= bd && tg.medium === e.medium && canJoin(b, tg.end, e.medium, e.id) === 'ok') { bd = d; to = tg.end; } }
+        const r = reattach(b, s.id, end, to);
+        return 'layout' in r ? r.layout : b;
+      }
+    }
     if (s.type === 'room') {
       const r = b.rooms.find((x) => x.id === s.id)!;
       let x1 = r.x, y1 = r.y, x2 = r.x + r.w, y2 = r.y + r.h;
@@ -268,7 +311,18 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
     return b;
   }
 
+  const onDbl = (e: React.MouseEvent) => {
+    if (wireMedium) { if (wiring.drawing) wiring.finishOpen(); return; }
+    if (tool !== 'select') return;
+    const h = hitOf(e.target); const p = world(e);
+    if (h?.handle?.startsWith('b') && sel?.type === 'edge') { commit(removeBend(draft, sel.id, Number(h.handle.slice(1)))); return; }
+    if (h?.type === 'edge') {
+      const on = runAt(draft, p, null, 14 / cam.cam.z);
+      if (on && on.edge.id === h.id) { commit(insertBend(draft, on.edge.id, on.seg, { x: Math.round(on.q.x / 10) * 10, y: Math.round(on.q.y / 10) * 10 })); setSel({ type: 'edge', id: on.edge.id }); }
+    }
+  };
   const onUp = (e: React.PointerEvent) => {
+    if (wireMedium) { wiring.up(world(e), e.pointerId); return; }
     const d = drag.current;
     if (!d || e.pointerId !== d.pid) return;
     drag.current = null;
@@ -327,6 +381,23 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
         );
       })}
       {shown.rooms.filter((r) => issueTargets.has(r.id)).map((r) => <g key={'i' + r.id} transform={`translate(${r.x + r.w - 12 / z} ${r.y + 14 / z}) scale(${1 / z})`} style={{ pointerEvents: 'none' }}><circle r={8} fill="#b4452f" stroke="#fff6e3" strokeWidth={1.4} /><text y={4} textAnchor="middle" fontSize={11} fontWeight={700} fill="#fff6e3" fontFamily="Georgia,serif">!</text></g>)}
+      {shown.net && tool === 'select' && shown.net.edges.map((e) => (
+        <path key={e.id} data-hit="edge" data-id={e.id} d={edgePoints(shown, e).map((q, i) => `${i ? 'L' : 'M'}${q.x} ${q.y}`).join('')} fill="none" stroke="transparent" strokeWidth={Math.max(14, 12 / z)} strokeLinejoin="round" pointerEvents="stroke" style={{ cursor: 'pointer' }} />
+      ))}
+      {shown.net && tool === 'select' && shown.net.junctions.map((j) => <circle key={j.id} data-hit="junction" data-id={j.id} cx={j.x} cy={j.y} r={Math.max(9, 9 / z)} fill="transparent" pointerEvents="all" style={{ cursor: 'move' }} />)}
+      {sel?.type === 'edge' && tool === 'select' && (() => {
+        const e = shown.net?.edges.find((x) => x.id === sel.id); if (!e) return null;
+        const pts = edgePoints(shown, e);
+        const hs = 5 / z;
+        return (
+          <g>
+            {pts.slice(0, -1).map((a, i) => { const b = pts[i + 1]; const len = Math.hypot(b.x - a.x, b.y - a.y); if (len < 24 / z) return null; return <rect key={'s' + i} data-hit="handle" data-id={e.id} data-handle={`s${i}`} x={(a.x + b.x) / 2 - hs} y={(a.y + b.y) / 2 - hs} width={hs * 2} height={hs * 2} rx={hs} fill="#fff" stroke={TEAL} strokeWidth={1.4 / z} style={{ cursor: a.y === b.y ? 'ns-resize' : 'ew-resize' }} />; })}
+            {e.bends.map((q, i) => <rect key={'b' + i} data-hit="handle" data-id={e.id} data-handle={`b${i}`} data-bend={i} x={q.x - hs} y={q.y - hs} width={hs * 2} height={hs * 2} fill={AMBER} stroke={INK} strokeWidth={1.2 / z} style={{ cursor: 'move' }} />)}
+            {(['a', 'b'] as const).map((end) => { const ep = endpointPos(shown, e[end]); if (!ep) return null; return <circle key={end} data-hit="handle" data-id={e.id} data-handle={`e${end}`} cx={ep.x} cy={ep.y} r={hs * 1.3} fill={'x' in e[end] ? '#fff' : AMBER} stroke={INK} strokeWidth={1.4 / z} style={{ cursor: 'grab' }} />; })}
+          </g>
+        );
+      })()}
+      {wiring.overlay}
       {sel && tool === 'select' && <SelectionMarks sel={sel} layout={shown} z={z} hr={handleR} />}
       {ghost && tool === 'place' && place && (
         <g transform={`translate(${ghost.x} ${ghost.y})`} opacity={0.55} style={{ pointerEvents: 'none' }}>
@@ -392,6 +463,9 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
         <div className="grp">
           {toolBtn('select', 'Valitse', 'Select', '⌖')}{toolBtn('room', 'Huone', 'Room', '▭')}{toolBtn('wall', 'Seinä', 'Wall', '▬')}{toolBtn('opening', 'Aukko', 'Opening', '⊓')}
         </div>
+        <div className="grp" role="group" aria-label={t('Yhteydet', 'Connections')}>
+          {toolBtn('duct', 'Kanava', 'Duct', '≋')}{toolBtn('water', 'Vesiputki', 'Water pipe', '≈')}{toolBtn('sewer', 'Viemäri', 'Sewer', '⌇')}
+        </div>
         <div className="grp">
           <button className={`tool ${grid ? 'on' : ''}`} aria-pressed={grid} onClick={() => setGrid(!grid)}>▦ {t('Ruudukko', 'Grid')}</button>
           <button className="tool" onClick={undo} disabled={!past.length} title="Ctrl+Z">↶ {t('Kumoa', 'Undo')}</button>
@@ -424,7 +498,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
       </div>
       <div className="palette" data-ui="1" data-scroll="1" aria-label={t('Esinepaletti', 'Prop palette')}>
         {Object.entries(FAMILIES).sort((a, b) => a[1].order - b[1].order).map(([fid, fam]) => {
-          const kinds = (Object.keys(CONTROL_KINDS) as ControlKind[]).filter((k) => CONTROL_KINDS[k].family === fid);
+          const kinds = (Object.keys(CONTROL_KINDS) as ControlKind[]).filter((k) => CONTROL_KINDS[k].family === fid && !CONTROL_KINDS[k].legacy);
           if (!kinds.length) return null;
           return (
             <div key={fid} className="pfam" data-family={fid}>
@@ -445,7 +519,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
           );
         })}
         <span className="plabel">{t('Kalusteet', 'Furniture')}</span>
-        {(Object.keys(DECOR_KINDS) as DecorKind[]).filter((k) => k !== 'court' && k !== 'indicator').map((k) => {
+        {(Object.keys(DECOR_KINDS) as DecorKind[]).filter((k) => k !== 'court' && k !== 'indicator' && !DECOR_KINDS[k].legacy).map((k) => {
           const sp = DECOR_KINDS[k]; const w = Math.min(sp.w, 110) + 10, h = Math.min(Math.max(sp.h, 24), 60) + 10;
           return (
             <button key={k} className={`ptile ${tool === 'place' && place?.type === 'decor' && place.kind === k ? 'on' : ''}`} data-kind={k} title={sp.name[lang]} aria-label={sp.name[lang]}
@@ -457,17 +531,27 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
         })}
       </div>
       <div className="ework">
-        <div className={`stage tool-${tool}`} ref={cam.setEl} tabIndex={0} data-testid="stage" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+        <div className={`stage tool-${tool}`} ref={cam.setEl} tabIndex={0} data-testid="stage" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={onDbl}
           onPointerLeave={() => { if (!drag.current) setGhost(null); }} style={{ cursor: tool === 'select' ? 'default' : 'crosshair' }}>
-          <Scene layout={shown} run={null} lang={lang} cam={cam.cam} size={cam.size} fitZ={cam.fitZ} hover={null} setHover={() => {}} open={null} setOpen={() => {}} dragged={cam.dragged} worldOverlay={overlay} interactive={false} />
+          <Scene layout={shown} run={null} lang={lang} cam={cam.cam} size={cam.size} fitZ={cam.fitZ} hover={null} setHover={() => {}} open={null} setOpen={() => {}} dragged={cam.dragged} worldOverlay={overlay} interactive={false} view={view} netDetail reducedMotion={reduced} netEdge={sel?.type === 'edge' ? sel.id : null} selected={sel?.type === 'control' ? sel.id : null} />
+          <ViewToggle lang={lang} view={view} onChange={(v) => { setView(v); saveView(v); }} />
           <div className="zoombox" data-ui="1">
             <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1.3)} aria-label="+">+</button>
             <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1 / 1.3)} aria-label="−">−</button>
             <button onClick={cam.fit} aria-label={t('Sovita', 'Fit')}>⌂</button>
           </div>
+          {wiring.barOpen && (
+            <div className="wirebar" data-ui="1" data-testid="wirebar">
+              <button onClick={wiring.finishOpen}>{t('Valmis', 'Done')}</button>
+              <button onClick={wiring.undoWaypoint}>{t('Poista mutka', 'Remove bend')}</button>
+              <button onClick={wiring.cancel}>{t('Peruuta', 'Cancel')}</button>
+            </div>
+          )}
+          {wiring.hoverMsg && <div className="status err" role="status" data-ui="1" data-testid="wire-why">{wiring.hoverMsg}</div>}
           {msg && <div className={`status ${msg.kind}`} role="status" data-ui="1" data-testid="status">{msg.text}{msg.action && <button className="link" onClick={msg.action.run}>{msg.action.label}</button>}<button className="link" onClick={() => setMsg(null)} aria-label="x">✕</button></div>}
           <div className="hintbar" data-ui="1">{tool === 'room' ? t('Vedä suorakulmio huoneeksi. Reunat tarttuvat viereisiin huoneisiin.', 'Drag a rectangle to draw a room. Edges snap to neighbouring rooms.')
             : tool === 'wall' ? t('Vedä seinäsegmentti.', 'Drag a wall segment.') : tool === 'opening' ? t('Napsauta seinää lisätäksesi aukon.', 'Click a wall to add an opening.')
+            : wireMedium ? (wiring.drawing ? t('Vapauta portin päälle tai napsauta mutkat. Enter: päätä avoimeen, Backspace: poista mutka, Esc: peru.', 'Release on a port, or click waypoints. Enter: end open, Backspace: remove bend, Esc: cancel.') : t('Vedä vihreästä portista toiseen porttiin tai olemassa olevaan linjaan (haara).', 'Drag from a highlighted port to another port or onto an existing run (branch).'))
             : tool === 'place' ? t('Napsauta piirrosta asettaaksesi. Esc lopettaa.', 'Click the drawing to place. Esc to stop.') : t('Valitse, siirrä tai muuta kokoa. Pyörä lähentää.', 'Select, move or resize. Wheel zooms.')}</div>
         </div>
         <aside className="epanel" data-ui="1" data-scroll="1">

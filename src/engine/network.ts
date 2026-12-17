@@ -341,6 +341,19 @@ export function networkOf(l: Layout, seedEdge: string): { edges: Set<string>; ct
   return { edges, ctls, junctions };
 }
 
+/** Static network that contains the selected object: every edge, object and junction joined to any of its ports. */
+export function networkOfControl(l: Layout, id: string): { edges: Set<string>; ctls: Set<string>; junctions: Set<string> } {
+  const out = { edges: new Set<string>(), ctls: new Set<string>([id]), junctions: new Set<string>() };
+  for (const e of l.net?.edges ?? []) {
+    const ends = [e.a, e.b];
+    if (ends.some((x) => 'c' in x && x.c === id)) {
+      const n = networkOf(l, e.id);
+      n.edges.forEach((x) => out.edges.add(x)); n.ctls.forEach((x) => out.ctls.add(x)); n.junctions.forEach((x) => out.junctions.add(x));
+    }
+  }
+  return out;
+}
+
 /** Is the object electrically powered (mains or generator through the selector)? Re-exported shape used by tests. */
 export type Powered = Pick<Run, 'states' | 'outage'>;
 export { isJunctionEnd };

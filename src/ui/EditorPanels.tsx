@@ -10,8 +10,11 @@ import { addLight, addLine, addMember, clone, copyLine, defaultDrawing, deleteCo
 import type { Issue } from '../engine/validate';
 import { validateChallenge } from '../engine/validate';
 import { solvedAtStart } from '../engine/engine';
+import { dissolveJunction, mediumName, removeEdge, removeJunction } from '../engine/netOps';
+import { edgeFault } from '../engine/network';
+import type { Endpoint } from '../engine/types';
 
-export type SelType = 'room' | 'control' | 'decor' | 'wall' | 'opening';
+export type SelType = 'room' | 'control' | 'decor' | 'wall' | 'opening' | 'edge' | 'junction';
 export interface Sel { type: SelType; id: string }
 export type Tab = 'props' | 'groups' | 'lines' | 'modes' | 'challenges' | 'check';
 
@@ -162,8 +165,9 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
         {idField((to) => renameControl(draft, c.id, to))}
         <Field label={t('Nimi', 'Name')}><TextIn v={c.name.fi} on={(s) => up({ name: { fi: s, en: s } })} aria-label="name" /></Field>
         <Field label={t('Ryhmä', 'Group')}>
-          <select value={c.group} onChange={(e) => up({ group: e.target.value })}>
-            {!draft.groups.some((g) => g.id === c.group) && <option value={c.group}>{c.group} ?</option>}
+          <select value={c.group ?? ''} onChange={(e) => up({ group: e.target.value || undefined })}>
+            <option value="">{t('Ei ryhmää', 'No group')}</option>
+            {c.group && !draft.groups.some((g) => g.id === c.group) && <option value={c.group}>{c.group} ?</option>}
             {draft.groups.map((g) => <option key={g.id} value={g.id}>{g.name[lang]}</option>)}
           </select>
         </Field>
@@ -230,6 +234,31 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
       </div>
     );
   }
+  if (sel.type === 'edge') {
+    const e = draft.net?.edges.find((x) => x.id === sel.id); if (!e) return null;
+    const fault = edgeFault(draft, e);
+    const endName = (x: Endpoint) => ('c' in x ? `${x.c}.${x.p}` : 'j' in x ? x.j : t('avoin pää', 'open end'));
+    return (
+      <div className="form" data-testid="edge-panel"><h3>{mediumName(e.medium, lang)} {e.id}</h3>
+        <p className="muted">{endName(e.a)} → {endName(e.b)}</p>
+        {fault === 'dangling' && <p className="warn">{t('Avoin pää ei johda mihinkään: tämä linja ei vaikuta mihinkään ennen kuin pää liitetään porttiin.', 'An open end leads nowhere: this run has no effect until the end is attached to a port.')}</p>}
+        <p className="muted">{t('Vedä keskikahvaa siirtääksesi osuutta, kaksoisnapsauta lisätäksesi mutkan, vedä päätä liittääksesi uudelleen.', 'Drag the middle handle to move a segment, double-click to add a bend, drag an end to reattach.')}</p>
+        <div className="btnrow"><button className="t danger" onClick={() => { commit(removeEdge(draft, e.id)); setSel(null); }}>{t('Poista linja', 'Delete run')}</button></div>
+      </div>
+    );
+  }
+  if (sel.type === 'junction') {
+    const j = draft.net?.junctions.find((x) => x.id === sel.id); if (!j) return null;
+    return (
+      <div className="form"><h3>{t('Liitos', 'Junction')} {j.id}</h3>
+        <p className="muted">{mediumName(j.medium, lang)}</p>
+        <div className="btnrow">
+          <button className="t" onClick={() => { commit(dissolveJunction(draft, j.id)); setSel(null); }}>{t('Yhdistä läpi', 'Join through')}</button>
+          <button className="t danger" onClick={() => { commit(removeJunction(draft, j.id)); setSel(null); }}>{t('Poista', 'Delete')}</button>
+        </div>
+      </div>
+    );
+  }
   const o = draft.openings.find((x) => x.id === sel.id); if (!o) return null;
   return (
     <div className="form"><h3>{t('Aukko', 'Opening')}</h3>
@@ -249,9 +278,9 @@ export function GroupsPanel({ lang, draft, commit, setSel }: PanelProps) {
       {draft.groups.map((g) => (
         <div key={g.id} className="row2">
           <TextIn v={g.name.fi} aria-label={`${t('Ryhmän nimi', 'Group name')} ${g.id}`} on={(s) => commit({ ...draft, groups: draft.groups.map((x) => (x.id === g.id ? { ...x, name: { fi: s, en: s } } : x)) })} />
-          <button className="t danger" disabled={draft.groups.length < 2} title={t('Poista ryhmä', 'Delete group')} onClick={() => {
+          <button className="t danger" title={t('Poista ryhmä (kohteet jäävät ilman ryhmää)', 'Delete group (objects stay, without a group)')} onClick={() => {
             const rest = draft.groups.filter((x) => x.id !== g.id);
-            commit({ ...draft, groups: rest, controls: draft.controls.map((c) => (c.group === g.id ? { ...c, group: rest[0].id } : c)) });
+            commit({ ...draft, groups: rest, controls: draft.controls.map((c) => { if (c.group !== g.id) return c; const { group: _g, ...r } = c; return r; }) });
           }}>✕</button>
         </div>
       ))}
@@ -262,8 +291,9 @@ export function GroupsPanel({ lang, draft, commit, setSel }: PanelProps) {
         {draft.controls.map((c) => (
           <tr key={c.id}>
             <th><button className="link" onClick={() => setSel({ type: 'control', id: c.id })}><span className="rid">{c.id}</span> {c.name[lang]}</button></th>
-            <td><select aria-label={`${t('Ryhmä', 'Group')} ${c.id}`} value={c.group} onChange={(e) => commit({ ...draft, controls: draft.controls.map((x) => (x.id === c.id ? { ...x, group: e.target.value } : x)) })}>
-              {!draft.groups.some((g) => g.id === c.group) && <option value={c.group}>{c.group} ?</option>}
+            <td><select aria-label={`${t('Ryhmä', 'Group')} ${c.id}`} value={c.group ?? ''} onChange={(e) => commit({ ...draft, controls: draft.controls.map((x) => { if (x.id !== c.id) return x; const { group: _g, ...rest } = x; return e.target.value ? { ...rest, group: e.target.value } : rest; }) })}>
+              <option value="">{t('Ei ryhmää', 'No group')}</option>
+              {c.group && !draft.groups.some((g) => g.id === c.group) && <option value={c.group}>{c.group} ?</option>}
               {draft.groups.map((g) => <option key={g.id} value={g.id}>{g.name[lang]}</option>)}
             </select></td>
           </tr>

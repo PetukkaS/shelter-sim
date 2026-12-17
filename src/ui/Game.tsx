@@ -4,8 +4,9 @@ import { STEP_MS, activate, cycleState, powerState, requestMode, restartRun, set
 import { Scene } from '../render/Scene';
 import { useCamera } from '../render/useCamera';
 import { contentBounds } from '../render/bounds';
-import { listUser, loadDark, loadSave, saveDark, writeSave } from '../storage';
-import type { DarkPref, SaveBlob } from '../storage';
+import { listUser, loadDark, loadSave, loadView, saveDark, saveView, writeSave } from '../storage';
+import { ViewToggle } from './ViewToggle';
+import type { DarkPref, SaveBlob, ViewPref } from '../storage';
 import { Inspector } from './Inspector';
 import { LineCardDoc } from './LineCardDoc';
 import { Instruments } from './Instruments';
@@ -48,6 +49,7 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   const renders = useRef(0); renders.current++;
 
   const bounds = useMemo(() => contentBounds(layout), [layout]);
+  const [view, setView] = useState<ViewPref>(() => loadView());
   const cam = useCamera({ world: layout.world, view: bounds, edgePan: !paused && !openSel && !docOpen, paused: paused || docOpen, reduced });
   const camRef = useRef(cam.cam); camRef.current = cam.cam;
   const sizeRef = useRef(cam.size); sizeRef.current = cam.size;
@@ -200,10 +202,11 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
           <Scene layout={layout} run={run} lang={lang} cam={cam.cam} size={cam.size} fitZ={cam.fitZ}
             hover={hover} setHover={onSceneFocus} onControl={onToggle} onPick={onPick}
             open={openSel} setOpen={setOpenSel} dragged={cam.dragged}
-            view="kuva" selected={selectedVisible} onSelect={setSelected} onCabinet={onCabinet}
+            view={view} reducedMotion={reduced} selected={selectedVisible} onSelect={setSelected} onCabinet={onCabinet}
             power={power} dark={dark} camRef={camRef} sizeRef={sizeRef} beam={fl.beam} lit={lit} cabinetOpen={docOpen} />
           {banner}
           {selectedVisible && <Inspector layout={layout} lang={lang} run={run} id={selectedVisible} onClose={() => setSelected(null)} onSet={onPick} onCabinet={onCabinet} />}
+          <ViewToggle lang={lang} view={view} onChange={(v) => { setView(v); saveView(v); }} />
           <div className="zoombox" data-ui="1">
             <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1.3)} aria-label={tr(lang, 'zoomIn')} title={tr(lang, 'zoomIn')}>+</button>
             <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1 / 1.3)} aria-label={tr(lang, 'zoomOut')} title={tr(lang, 'zoomOut')}>−</button>

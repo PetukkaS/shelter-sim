@@ -1,3 +1,4 @@
+import { detachControl } from './netOps';
 import { CONTROL_KINDS, DECOR_KINDS, isInertKind } from './kinds';
 import { LIMITS } from './limits';
 import type { Challenge, Control, ControlKind, DecorKind, Layout, Light, Line, Pred, SimDef } from './types';
@@ -25,7 +26,8 @@ export function blankLayout(): Layout {
     schema: 5, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
     world: { w: 1200, h: 800 }, rooms: [], walls: [], openings: [],
     decor: [{ id: 'indikaattori', kind: 'indicator', x: 600, y: 50, rot: 0 }],
-    groups: [{ id: 'ryhma1', name: { fi: 'Ryhmä 1', en: 'Group 1' } }], controls: [], modes: [], challenges: [],
+    groups: [], controls: [], modes: [], challenges: [],
+    net: { edges: [], junctions: [] },
   };
 }
 
@@ -50,14 +52,13 @@ export function growWorld(l: Layout): Layout {
 export function addControl(l: Layout, kind: ControlKind, x: number, y: number, rot: 0 | 90 | 180 | 270 = 0): { layout: Layout; id: string } {
   const spec = CONTROL_KINDS[kind];
   const id = uniqueId(l, spec.code);
-  const groups = l.groups.length ? l.groups : [{ id: 'ryhma1', name: { fi: 'Ryhmä 1', en: 'Group 1' } }];
   const n = l.controls.filter((c) => c.kind === kind).length + 1;
   const ctl: Control = {
-    id, kind, name: { fi: `${spec.name.fi} ${n}`, en: `${spec.name.en} ${n}` }, group: groups[0].id, x, y, rot,
+    id, kind, name: { fi: `${spec.name.fi} ${n}`, en: `${spec.name.en} ${n}` }, x, y, rot,
     ...(spec.extendable ? { len: spec.w } : {}), states: clone(spec.states), initial: spec.states[0].id,
     ...(spec.readonly ? { observe: { rules: [], fallback: spec.states[0].id } } : {}),
   };
-  return { layout: { ...l, groups, controls: [...l.controls, ctl] }, id };
+  return { layout: { ...l, controls: [...l.controls, ctl] }, id };
 }
 export function addDecor(l: Layout, kind: DecorKind, x: number, y: number): { layout: Layout; id: string } {
   const id = uniqueId(l, 'sis');
@@ -97,7 +98,8 @@ export function renameControl(l: Layout, from: string, to: string): Layout {
 }
 
 /** Removes the control and the mechanical references to it. Predicate references stay and get flagged by validation. */
-export function deleteControl(l: Layout, id: string): Layout {
+export function deleteControl(l0: Layout, id: string): Layout {
+  const l = detachControl(l0, id);
   const drop = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id));
   return {
     ...l, controls: l.controls.filter((c) => c.id !== id).map((c) => (c.observe

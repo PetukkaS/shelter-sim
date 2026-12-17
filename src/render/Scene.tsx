@@ -14,6 +14,10 @@ import { AMBER, FLOOR, INK, MONO, PAPER, SERIF, TEAL, WALL_FILL } from './palett
 import type { Cam } from './useCamera';
 import { contentBounds } from './bounds';
 import { controlBox } from '../engine/geometry';
+import { NetLayer, OpenPorts } from './NetLayer';
+import type { NetHighlight } from './NetLayer';
+import { analyse, networkOfControl, networkOf as networkOfEdge } from '../engine/network';
+import { powerAvailable } from '../engine/physics';
 
 const T = 8; // wall thickness
 const DRAW_BG = '#FBF7EA';
@@ -189,6 +193,11 @@ export interface SceneProps {
   onCabinet?: (id: string) => void;
   /** The line card is open: cabinet doors are drawn open. */
   cabinetOpen?: boolean;
+  /** Draw edge ids and show unconnected ports (editor and Tunnukset). */
+  netDetail?: boolean;
+  /** Highlight this network only (edge id of an edge in it) and dim the rest. */
+  netEdge?: string | null;
+  reducedMotion?: boolean;
 }
 
 /** Fields of the run that change what the scene draws. The environment (pressure, temperature) is not one of them. */
@@ -223,6 +232,15 @@ function SceneImpl(p: SceneProps) {
   const stateOf = (c: Control) => (run ? run.states[c.id] : c.initial);
   const siOf = (c: Control) => (c.kind === 'linjakaappi' ? (p.cabinetOpen ? 1 : 0) : Math.max(0, c.states.findIndex((st) => st.id === stateOf(c))));
   const hov = p.hover && visible(p.hover) ? layout.controls.find((c) => c.id === p.hover) : undefined;
+  const net = layout.net;
+  const sel = p.selected ? layout.controls.find((c) => c.id === p.selected) : undefined;
+  const netHi: NetHighlight | null = useMemo(() => {
+    if (!net) return null;
+    if (p.netEdge) { const e = net.edges.find((x) => x.id === p.netEdge); if (e) return networkOfEdge(layout, e.id); }
+    if (sel && net.edges.some((e) => ('c' in e.a && e.a.c === sel.id) || ('c' in e.b && e.b.c === sel.id))) return networkOfControl(layout, sel.id);
+    return null;
+  }, [net, layout, p.netEdge, sel]);
+  const flow = useMemo(() => (net && run ? analyse(layout, run.states, powerAvailable(layout, run)).flowEdges : undefined), [net, layout, run?.states, run?.outage]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickable = layout.controls.filter((c) => visible(c.id));
 
   return (
@@ -238,6 +256,7 @@ function SceneImpl(p: SceneProps) {
               <DecorSymbol kind="indicator" w={indicator.w ?? 150} h={indicator.h ?? 34} modes={layout.modes} activeMode={run?.activeMode ?? null} settling={false} lang={lang} />
             </g>
           )}
+          {net && <NetLayer layout={layout} view={view} lang={lang} flow={flow} highlight={netHi} selectedEdge={p.netEdge} s={s} reduced={p.reducedMotion} ids={p.netDetail || view === 'tunnukset'} />}
           {ordered.map((c) => {
             const sid = stateOf(c);
             const si = siOf(c);
@@ -280,6 +299,7 @@ function SceneImpl(p: SceneProps) {
               </g>
             );
           })}
+          {net && (p.netDetail || view === 'tunnukset') && <OpenPorts layout={layout} s={s} hi={netHi} />}
           {p.worldOverlay}
           {won && indicator && (
             <g transform={`translate(${indicator.x} ${indicator.y})`}>

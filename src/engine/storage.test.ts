@@ -54,7 +54,7 @@ describe('names and shared limits', () => {
   it('every limit the editor offers parses back', () => {
     const l = blankLayout();
     l.name = { fi: 'a'.repeat(80), en: 'a'.repeat(80) };
-    l.groups[0].name = { fi: 'g'.repeat(80), en: 'g'.repeat(80) };
+    l.groups = [{ id: 'g1', name: { fi: 'g'.repeat(80), en: 'g'.repeat(80) } }];
     expect(importJson(exportJson(l)).ok).toBe(true);
   });
 });
