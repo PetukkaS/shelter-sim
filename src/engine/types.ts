@@ -3,13 +3,18 @@
 export type Lang = 'fi' | 'en';
 export interface L10n { fi: string; en: string }
 
+export type Family =
+  | 'door' | 'ventilation' | 'filter' | 'valve' | 'panel' | 'gauge' | 'electrical' | 'power' | 'water' | 'sanitation' | 'storage' | 'lighting';
+
 export type ControlKind =
+  | 'pdoor' | 'phatch' | 'fanunit' | 'filter' | 'valve' | 'damper' | 'gauge' | 'panel' | 'elcab' | 'generator' | 'watertank' | 'toilet'
   | 'lamp' | 'desklamp' | 'reading' | 'switch' | 'divider' | 'sign' | 'selector'
   | 'cupboard' | 'bin' | 'chairs' | 'hatch' | 'door' | 'vent' | 'boards';
 
 export type DecorKind =
   | 'table' | 'shelf' | 'bench' | 'lockers' | 'pillar' | 'goal' | 'court' | 'crates'
-  | 'stairs' | 'sink' | 'rug' | 'bunk' | 'cabinet' | 'stackedChairs' | 'stackedBoards' | 'indicator';
+  | 'stairs' | 'sink' | 'rug' | 'bunk' | 'cabinet' | 'stackedChairs' | 'stackedBoards' | 'indicator'
+  | 'duct' | 'pipe' | 'cabletray' | 'fuelcan';
 
 export type FloorKind = 'concrete' | 'wood' | 'court' | 'tile';
 
@@ -26,15 +31,32 @@ export interface Decor {
   id: string; kind: DecorKind; x: number; y: number; rot: 0 | 90 | 180 | 270; w?: number; h?: number;
 }
 export interface Group { id: string; name: L10n }
+/**
+ * How a read-only instrument derives its reading from other objects. First matching rule wins.
+ * Data only. This is an illustrative game response, never a physical model.
+ */
+export interface Observation { rules: { when: Record<string, string>; show: string }[]; fallback: string }
+
 export interface Control {
   id: string; kind: ControlKind; name: L10n; group: string;
   x: number; y: number; rot: 0 | 90 | 180 | 270;
+  /** Mirror the symbol (door handing, valve side). A generic visual variant. */
+  flip?: boolean;
+  /** Only for read-only kinds (gauge, panel). */
+  observe?: Observation;
+  /** Optional one-line note shown when the object is inspected. */
+  note?: L10n;
   /** Length/width for extendable symbols (divider, boards). */
   len?: number;
   states: StateDef[]; initial: string;
 }
+/** Finnish terminology from Sisäministeriön julkaisuja 2026:1, section 5.3. Names only: no equipment settings are implied. */
+export type TermId = 'valmiustila' | 'ohituskaytto' | 'sulkukaytto' | 'suodatuskaytto';
+
 export interface Mode {
   id: string; name: L10n;
+  /** Optional label from the ministry terminology. It classifies the mode, it never defines what equipment must do. */
+  term?: TermId;
   /** control id -> required state id. Missing control = unconstrained. */
   requires: Record<string, string>;
 }
@@ -74,7 +96,7 @@ export interface Challenge {
 }
 
 export interface Layout {
-  schema: 1;
+  schema: 2;
   id: string; name: L10n; fictional: boolean; bundled?: boolean;
   blurb?: L10n;
   world: { w: number; h: number };

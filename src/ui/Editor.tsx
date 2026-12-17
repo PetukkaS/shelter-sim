@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ControlKind, DecorKind, Lang, Layout } from '../engine/types';
-import { CONTROL_KINDS, DECOR_KINDS } from '../engine/kinds';
+import { CONTROL_KINDS, DECOR_KINDS, FAMILIES } from '../engine/kinds';
+import { Catalogue, KindPreview } from './Catalogue';
 import {
   GRID, addControl, addDecor, addOpening, blankLayout, clone, deleteControl, duplicateItem, edgeCoords, editableCopy, growWorld,
   newLayoutId, rotate90, snapVal, uniqueId,
@@ -46,6 +47,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string; action?: { label: string; run: () => void } } | null>(() => initial.current?.recovered
     ? { kind: 'err', text: tt(lang)('Tallennettua luonnosta ei voitu lukea. Alkuperäinen teksti on säilytetty.', 'The stored draft could not be read. The original text has been kept.'), action: { label: tt(lang)('Lataa tiedostona', 'Download'), run: () => downloadText(getUnreadableDraft() ?? '', 'luonnos-palautus.json') } } : null);
   const [dialog, setDialog] = useState<null | 'saveas' | 'new'>(null);
+  const [showCat, setShowCat] = useState(false);
   const [saveName, setSaveName] = useState('');
   const [newMenu, setNewMenu] = useState(false);
   const drag = useRef<Drag | null>(null);
@@ -414,19 +416,30 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
           <button className="tool" onClick={doExport}>{t('Vie', 'Export')}</button>
           <button className="tool" onClick={() => fileRef.current?.click()}>{t('Tuo', 'Import')}</button>
           <input ref={fileRef} type="file" accept=".json,application/json" hidden data-testid="import-file" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) doImportText(await f.text()); }} />
+          <button className="tool" data-testid="catalogue-btn" onClick={() => setShowCat(true)}>{t('Katalogi', 'Catalogue')}</button>
           <button className="tool primary" onClick={tryPlay} data-testid="play-draft">▶ {t('Pelaa', 'Play')}</button>
         </div>
       </div>
       <div className="palette" data-ui="1" data-scroll="1" aria-label={t('Esinepaletti', 'Prop palette')}>
-        <span className="plabel">{t('Ohjattavat', 'Operable')}</span>
-        {(Object.keys(CONTROL_KINDS) as ControlKind[]).map((k) => {
-          const sp = CONTROL_KINDS[k]; const w = Math.min(sp.w, 120) + 14, h = Math.max(sp.h, 24) + 14;
+        {Object.entries(FAMILIES).sort((a, b) => a[1].order - b[1].order).map(([fid, fam]) => {
+          const kinds = (Object.keys(CONTROL_KINDS) as ControlKind[]).filter((k) => CONTROL_KINDS[k].family === fid);
+          if (!kinds.length) return null;
           return (
-            <button key={k} className={`ptile ${tool === 'place' && place?.type === 'control' && place.kind === k ? 'on' : ''}`} data-kind={k} title={sp.name[lang]} aria-label={sp.name[lang]}
-              onClick={() => { setTool('place'); setPlace({ type: 'control', kind: k }); setGhost(null); }}>
-              <svg viewBox={k === 'door' ? '-42 -66 84 80' : `${-w / 2} ${-h / 2} ${w} ${h}`} width="52" height="38"><ControlSymbol kind={k} si={1} n={sp.states.length} len={Math.min(sp.w, 100)} lang={lang} stateLabel={sp.states[1]?.label[lang] ?? ''} /></svg>
-              <span>{sp.name[lang]}</span>
-            </button>
+            <div key={fid} className="pfam" data-family={fid}>
+              <span className="plabel">{fam.name[lang]}</span>
+              <div className="pfam-tiles">
+              {kinds.map((k) => {
+                const sp = CONTROL_KINDS[k];
+                return (
+                  <button key={k} className={`ptile ${tool === 'place' && place?.type === 'control' && place.kind === k ? 'on' : ''}`} data-kind={k} title={`${sp.name[lang]} (${sp.code})`} aria-label={sp.name[lang]}
+                    onClick={() => { setTool('place'); setPlace({ type: 'control', kind: k }); setGhost(null); }}>
+                    <KindPreview kind={k} si={Math.min(1, sp.states.length - 1)} lang={lang} size={0.62} />
+                    <span>{sp.name[lang]}{sp.readonly ? ' ◔' : ''}</span>
+                  </button>
+                );
+              })}
+              </div>
+            </div>
           );
         })}
         <span className="plabel">{t('Kalusteet', 'Furniture')}</span>
@@ -473,6 +486,13 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
           </div>
         </aside>
       </div>
+      {showCat && (
+        <div className="modal" data-ui="1" role="dialog" aria-modal="true" aria-label={t('Laitekatalogi', 'Equipment catalogue')} onClick={() => setShowCat(false)}>
+          <div className="modal-box wide" onClick={(e) => e.stopPropagation()} data-scroll="1">
+            <Catalogue lang={lang} onClose={() => setShowCat(false)} onPick={(kind) => { setTool('place'); setPlace({ type: 'control', kind }); setGhost(null); setShowCat(false); }} />
+          </div>
+        </div>
+      )}
       {dialog === 'saveas' && (
         <div className="modal" data-ui="1" role="dialog" aria-modal="true" aria-label={t('Tallenna nimellä', 'Save as')}>
           <form className="dlg" onSubmit={(e) => { e.preventDefault(); doSaveAs(); }}>

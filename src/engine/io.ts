@@ -1,12 +1,14 @@
 import { CONTROL_KINDS, DECOR_KINDS } from './kinds';
 import { ID_RE, LIMITS } from './limits';
 import { canon } from './fingerprint';
-import type { Challenge, Control, Decor, Group, L10n, Layout, MeterDef, Milestone, Mode, Opening, Pred, Room, StateDef, Wall } from './types';
+import type { Observation, TermId, Challenge, Control, Decor, Group, L10n, Layout, MeterDef, Milestone, Mode, Opening, Pred, Room, StateDef, Wall } from './types';
 
 export const FORMAT = 'suojasim-layout';
-export const FORMAT_VERSION = 1;
+/** Version 2 adds read-only instruments, flip, mode terminology and the equipment kinds. Version 1 files still import (see docs/MIGRATION.md). */
+export const FORMAT_VERSION = 2;
 
 const MAX = LIMITS;
+const TERMS: string[] = ['valmiustila', 'ohituskaytto', 'sulkukaytto', 'suodatuskaytto'];
 
 class Bad extends Error {}
 const bad = (m: string): never => { throw new Bad(m); };
@@ -50,6 +52,8 @@ function record(x: unknown, what: string): Record<string, string> {
 /** Whitelisting parser: copies only known fields, rejects anything else of concern. */
 export function parseLayout(raw: unknown): Layout {
   if (!isObj(raw)) return bad('Tiedosto ei ole suojamääritys');
+  // Migration: schema 1 (v0.1-v0.6) is a strict subset of schema 2, so it is read as is and written back as 2.
+  if (raw.schema !== undefined && raw.schema !== 1 && raw.schema !== 2) bad(`Tuntematon skeema ${String(raw.schema)}`);
   const world = isObj(raw.world) ? { w: num(raw.world.w, 'maailma', 200, 6000), h: num(raw.world.h, 'maailma', 200, 6000) } : bad('maailma puuttuu');
   const rooms: Room[] = arr(raw.rooms, 'huoneet', MAX.rooms).map((r) => {
     const o = isObj(r) ? r : bad('huone');
@@ -71,9 +75,21 @@ export function parseLayout(raw: unknown): Layout {
     if (typeof kind !== 'string' || !(kind in CONTROL_KINDS)) bad('ohjain: tuntematon tyyppi');
     const states: StateDef[] = arr(o.states, 'tilat', MAX.states).map((s) => { const so = isObj(s) ? s : bad('tila'); return { id: id(so.id, 'tila'), label: l10n(so.label, 'tila') }; });
     if (!states.length) bad('ohjain: tilat puuttuvat');
-    return { id: id(o.id, 'ohjain'), kind, name: l10n(o.name, 'ohjain'), group: id(o.group, 'ohjain'), x: num(o.x, 'ohjain'), y: num(o.y, 'ohjain'), rot: rot(o.rot), ...(o.len !== undefined ? { len: num(o.len, 'ohjain', 20, 1200) } : {}), states, initial: id(o.initial, 'ohjain') };
+    let observe: Observation | undefined;
+    if (o.observe !== undefined) {
+      const ob = isObj(o.observe) ? o.observe : bad('havainto');
+      observe = {
+        rules: arr(ob.rules ?? [], 'havainto', MAX.rules).map((r) => { const ro = isObj(r) ? r : bad('havainto'); return { when: record(ro.when ?? {}, 'havainto'), show: id(ro.show, 'havainto') }; }),
+        fallback: id(ob.fallback, 'havainto'),
+      };
+    }
+    return {
+      id: id(o.id, 'ohjain'), kind, name: l10n(o.name, 'ohjain'), group: id(o.group, 'ohjain'), x: num(o.x, 'ohjain'), y: num(o.y, 'ohjain'), rot: rot(o.rot),
+      ...(o.flip === true ? { flip: true } : {}), ...(o.len !== undefined ? { len: num(o.len, 'ohjain', 20, 1200) } : {}),
+      ...(isObj(o.note) ? { note: l10n(o.note, 'huomautus') } : {}), ...(observe ? { observe } : {}), states, initial: id(o.initial, 'ohjain'),
+    };
   });
-  const modes: Mode[] = arr(raw.modes, 'tilat', MAX.modes).map((r) => { const o = isObj(r) ? r : bad('tila'); return { id: id(o.id, 'tila'), name: l10n(o.name, 'tila'), requires: record(o.requires ?? {}, 'vaatimukset') }; });
+  const modes: Mode[] = arr(raw.modes, 'tilat', MAX.modes).map((r) => { const o = isObj(r) ? r : bad('tila'); return { id: id(o.id, 'tila'), name: l10n(o.name, 'tila'), ...(typeof o.term === 'string' && TERMS.includes(o.term as TermId) ? { term: o.term as TermId } : {}), requires: record(o.requires ?? {}, 'vaatimukset') }; });
   const challenges: Challenge[] = arr(raw.challenges ?? [], 'haasteet', MAX.challenges).map((r) => {
     const o = isObj(r) ? r : bad('haaste');
     const budget = { n: 0 };
@@ -90,7 +106,7 @@ export function parseLayout(raw: unknown): Layout {
     };
   });
   return {
-    schema: 1, id: id(raw.id, 'suoja'), name: l10n(raw.name, 'suoja'), fictional: true,
+    schema: 2, id: id(raw.id, 'suoja'), name: l10n(raw.name, 'suoja'), fictional: true,
     ...(isObj(raw.blurb) ? { blurb: l10n(raw.blurb, 'kuvaus') } : {}), world, ...(raw.rock === true ? { rock: true } : {}), ...(raw.overview === true ? { overview: true } : {}),
     rooms, walls, openings, decor, groups, controls, modes, challenges,
   };

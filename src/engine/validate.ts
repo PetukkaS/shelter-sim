@@ -1,4 +1,5 @@
-import { startRun, evalPred, goalPred, solvedAtStart } from './engine';
+import { startRun, evalPred, goalPred, solvedAtStart, withDerived } from './engine';
+import { isReadonlyKind } from './kinds';
 import { LIMITS, ID_RE, textOk } from './limits';
 import type { Challenge, Layout, L10n, Pred } from './types';
 
@@ -30,15 +31,24 @@ export function satisfiable(l: Layout, p: Pred, budget: number = SEARCH_BUDGET):
   const refs = { controls: new Set<string>(), modes: new Set<string>(), states: [] as [string, string][] };
   predRefs(p, refs);
   for (const m of refs.modes) { const md = l.modes.find((x) => x.id === m); if (md) for (const c of Object.keys(md.requires)) refs.controls.add(c); }
-  const cs = [...refs.controls].map((id) => l.controls.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c);
+  // Read-only instruments are not free variables: their state follows from the controls named in their rules.
+  const queue = [...refs.controls];
+  while (queue.length) {
+    const qid = queue.pop();
+    const c = l.controls.find((x) => x.id === qid);
+    if (!c || !isReadonlyKind(c.kind)) continue;
+    for (const r of c.observe?.rules ?? []) for (const k of Object.keys(r.when)) if (!refs.controls.has(k)) { refs.controls.add(k); queue.push(k); }
+  }
+  const cs = [...refs.controls].map((id) => l.controls.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c && !isReadonlyKind(c.kind));
   let total = 1;
   for (const c of cs) { total *= c.states.length; if (total > budget) return 'unknown'; }
   const base = startRun(l);
   const idx = cs.map(() => 0);
   for (let n = 0; n < total; n++) {
-    const states = { ...base.states };
-    cs.forEach((c, i) => { states[c.id] = c.states[idx[i]].id; });
-    if (evalPred(l, { ...base, states }, p, true)) return 'yes';
+    const raw = { ...base.states };
+    cs.forEach((c, i) => { raw[c.id] = c.states[idx[i]].id; });
+    const run = withDerived(l, { ...base, states: raw });
+    if (evalPred(l, run, p, true)) return 'yes';
     for (let i = 0; i < idx.length; i++) { if (++idx[i] < cs[i].states.length) break; idx[i] = 0; }
   }
   return 'no';
@@ -111,6 +121,19 @@ export function validateLayout(l: Layout): Issue[] {
     if (!c.states.some((s) => s.id === c.initial)) out.push(E(c.id, `Aloitustila "${c.initial}" ei ole kohteen tilojen joukossa.`, `Initial state "${c.initial}" is not one of the states.`));
     if (!groupIds.has(c.group)) out.push(E(c.id, `Ryhmää "${c.group}" ei ole.`, `Group "${c.group}" does not exist.`));
     if (new Set(c.states.map((s) => s.id)).size !== c.states.length) out.push(E(c.id, 'Tilojen tunnisteet toistuvat.', 'State IDs repeat.'));
+    if (isReadonlyKind(c.kind)) {
+      if (!c.observe) out.push(W(c.id, 'Vain lukemana toimivalla kohteella ei ole havaintosääntöjä.', 'Read-only object has no observation rules.'));
+      for (const r of c.observe?.rules ?? []) {
+        for (const [k, v] of Object.entries(r.when)) {
+          const t = l.controls.find((x) => x.id === k);
+          if (!t) out.push(E(c.id, `Sääntö viittaa puuttuvaan kohteeseen ${k}.`, `Rule refers to missing control ${k}.`));
+          else if (isReadonlyKind(t.kind)) out.push(E(c.id, `Sääntö ei voi perustua toiseen lukemaan (${k}).`, `A rule cannot depend on another reading (${k}).`));
+          else if (!t.states.some((s) => s.id === v)) out.push(E(c.id, `Sääntö: ${k} ei voi olla tilassa "${v}".`, `Rule: ${k} cannot be in state "${v}".`));
+        }
+        if (!c.states.some((s) => s.id === r.show)) out.push(E(c.id, `Sääntö näyttää tilaa "${r.show}", jota ei ole.`, `Rule shows state "${r.show}", which does not exist.`));
+      }
+      if (c.observe && !c.states.some((s) => s.id === c.observe!.fallback)) out.push(E(c.id, 'Oletuslukemaa ei ole kohteen tilojen joukossa.', 'Fallback reading is not one of the states.'));
+    } else if (c.observe) out.push(W(c.id, 'Havaintosäännöt vaikuttavat vain lukemana toimiviin kohteisiin.', 'Observation rules only apply to read-only objects.'));
     if (!l.rooms.some((r) => c.x >= r.x && c.x <= r.x + r.w && c.y >= r.y && c.y <= r.y + r.h)) out.push(W(c.id, 'Esine on huoneiden ulkopuolella.', 'Object is outside every room.'));
   }
   for (const m of l.modes) {

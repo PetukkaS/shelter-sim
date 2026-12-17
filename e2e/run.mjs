@@ -39,6 +39,11 @@ async function check(name, fn, { real = false } = {}) {
 const stage = (p) => p.locator('[data-testid=stage]');
 const ctl = (p, id) => p.locator(`[data-testid=stage] g.ctl[data-cid=${id}]`);
 const stateOf = (p, id) => ctl(p, id).getAttribute('data-state');
+const SCHOOL_BIN = ['LA', 'LB', 'LR', 'LU', 'TA', 'TB', 'TR', 'OA', 'OB', 'OR', 'IA', 'IR', 'JA', 'KV'];
+const toSchool = async (p) => { await p.click('text=Suojat'); await p.click('text=Koulun yhteisösuoja'); await p.waitForSelector('g.ctl[data-cid=LA]'); };
+const pickSt = async (p, id, st) => { await ctl(p, id).click(); await p.locator(`g.chip[data-sid=${st}]`).click(); };
+// The school's doors swing over neighbouring chairs, so the centre of a door's box is not always a clear point: dispatch the click on the object itself.
+const schoolNight = async (p, { rest = true } = {}) => { for (const id of SCHOOL_BIN) await ctl(p, id).dispatchEvent('click'); await pickSt(p, 'KS', 'night'); if (rest) await pickSt(p, 'VS', 'rest'); };
 
 await check('hover is read-only and links to the card', async (p) => {
   const before = await stateOf(p, 'PV1');
@@ -54,24 +59,24 @@ await check('click toggles a binary object and a selector picks a labelled state
   assert.equal(await stateOf(p, 'PV1'), 'off');
   await ctl(p, 'PV1').click();
   assert.equal(await stateOf(p, 'PV1'), 'on');
-  await ctl(p, 'KY1').click();
-  await p.locator('g.chip[data-sid=night]').click();
-  assert.equal(await stateOf(p, 'KY1'), 'night');
+  await ctl(p, 'IK1').click();
+  await p.locator('g.chip[data-sid=high]').click();
+  assert.equal(await stateOf(p, 'IK1'), 'high');
 });
 
 await check('free play: reference column is independent and matching modes are shown', async (p) => {
   const before = await stateOf(p, 'PV1');
-  await p.locator('.colbtn', { hasText: 'Yö' }).click();
+  await p.locator('.colbtn', { hasText: 'Tila C' }).click();
   assert.equal(await stateOf(p, 'PV1'), before);
-  assert.equal(await p.locator('.colbtn[aria-pressed=true]').innerText(), 'Yö');
+  assert.equal((await p.locator('.colbtn[aria-pressed=true]').innerText()).split('\n')[0], 'Tila C');
   assert.ok(await p.locator('.matches').innerText().then((t) => t.includes('Ei täsmäävää')));
-  // build Yö manually
-  for (const [id, st] of [['KY1', 'night'], ['VA1', 'rest']]) { await ctl(p, id).click(); await p.locator(`g.chip[data-sid=${st}]`).click(); }
-  await ctl(p, 'JS1').click();
-  assert.ok((await p.locator('.matches').innerText()).includes('Yö'));
+  // build Tila C by hand: from the initial states only two objects differ
+  await ctl(p, 'LU1').click(); await ctl(p, 'KU1').click();
+  assert.ok((await p.locator('.matches').innerText()).includes('Tila C'));
 });
 
 await check('challenge: rejected activation explains why; threshold and milestone; success; broken indicator', async (p) => {
+  await toSchool(p);
   await p.locator('nav >> text=Haaste').click();
   await p.locator('.chip', { hasText: 'Yö' }).first().click();
   await p.locator('button', { hasText: 'Aktivoi' }).click();
@@ -79,24 +84,21 @@ await check('challenge: rejected activation explains why; threshold and mileston
   assert.match(await p.locator('.fail').innerText(), /eivät vastaa tilaa Yö/);
   assert.match(await p.locator('.hud').innerText(), /raja 80/i);
   assert.match(await p.locator('.hud').innerText(), /Tauko-asento/);
-  // do it in a non-scripted order different from any hint
-  for (const id of ['JS1', 'PV2', 'PV1']) await ctl(p, id).click();
-  for (const [id, st] of [['KY1', 'night'], ['VA1', 'rest']]) { await ctl(p, id).click(); await p.locator(`g.chip[data-sid=${st}]`).click(); }
+  await schoolNight(p, { rest: false });
+  await pickSt(p, 'VS', 'rest');
   await p.evaluate(() => window.__suojasim.advance(5000));
   await p.locator('button', { hasText: 'Aktivoi' }).click();
   assert.match(await p.locator('.fail').innerText(), /Välitavoite puuttuu/);
-  await ctl(p, 'VA1').click(); await p.locator('g.chip[data-sid=break]').click();
-  await ctl(p, 'VA1').click(); await p.locator('g.chip[data-sid=rest]').click();
+  await pickSt(p, 'VS', 'break'); await pickSt(p, 'VS', 'rest');
   await p.evaluate(() => window.__suojasim.advance(4000));
   await p.locator('button', { hasText: 'Aktivoi' }).click();
   await p.waitForSelector('.win');
   assert.match(await p.locator('.hud').innerText(), /aktiivinen tila\s*Yö/i);
-  await ctl(p, 'PV1').click(); // break the active configuration
+  await ctl(p, 'LA').click(); // break the active configuration
   assert.match(await p.locator('.hud').innerText(), /aktiivinen tila\s*ei mitään/i);
   await p.screenshot({ path: `${out}/challenge-after-win.png` });
-  // retry restores identical conditions
   await p.locator('button', { hasText: 'Yritä uudelleen' }).click();
-  assert.equal(await stateOf(p, 'KY1'), 'day');
+  assert.equal(await stateOf(p, 'KS'), 'day');
 });
 
 await check('all bundled shelters load and switch with independent saves', async (p) => {
@@ -116,11 +118,11 @@ await check('all bundled shelters load and switch with independent saves', async
 });
 
 await check('line card collapses without losing the reference selection', async (p) => {
-  await p.locator('.colbtn', { hasText: 'Ilta' }).click();
+  await p.locator('.colbtn', { hasText: 'Tila B' }).click();
   await p.locator('.card-head .icon').click();
   assert.equal(await p.locator('.card').count(), 0);
   await p.locator('.zoombox button[aria-label="Näytä linjakortti"]').click();
-  assert.equal(await p.locator('.colbtn[aria-pressed=true]').innerText(), 'Ilta');
+  assert.equal((await p.locator('.colbtn[aria-pressed=true]').innerText()).split('\n')[0], 'Tila B');
 });
 
 await check('edge pan after dwell when zoomed, stops when leaving', async (p) => {
@@ -227,32 +229,32 @@ const FREE_ONLY = { format: 'suojasim-layout', version: 1, layout: { schema: 1, 
 const seedUser = (p, doc) => p.evaluate(([k, d]) => { localStorage.setItem(k + 'user:' + d.layout.id, JSON.stringify(d)); localStorage.setItem(k + 'user-index', JSON.stringify([{ id: d.layout.id, name: d.layout.name.fi, savedAt: Date.now() }])); }, [KEY, doc]);
 
 await check('real clock: a move in a timed challenge survives a reload after 1.3 s', async (p) => {
+  await toSchool(p);
   await p.locator('nav >> text=Haaste').click();
   await p.locator('.chip', { hasText: 'Yö' }).first().click();
-  await ctl(p, 'PV1').click();
+  await ctl(p, 'LA').click();
   await p.waitForTimeout(1300);
-  const sv = await saveOf(p);
-  assert.equal(sv?.ch?.states.PV1, 'off', 'save holds the move (PV1 starts on in this challenge)');
+  const sv = await saveOf(p, 'koulu');
+  assert.equal(sv?.ch?.states.LA, 'off', 'save holds the move (LA starts on in this challenge)');
   await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
+  await toSchool(p);
   assert.equal(await p.locator('.seg.on').first().innerText(), 'Haaste');
-  assert.equal(await stateOf(p, 'PV1'), 'off');
+  assert.equal(await stateOf(p, 'LA'), 'off');
   assert.match(await p.locator('.hud').innerText(), /pyydetty tila\s*Päivä\s*Ilta\s*Yö/i);
   assert.equal(await p.locator('.chip.sel').innerText(), 'Yö');
 }, { real: true });
 
-await check('real clock: running meter keeps saving, and navigation flushes immediately', async (p) => {
+await check('real clock: navigation flushes a challenge move immediately', async (p) => {
   await p.locator('nav >> text=Haaste').click();
-  // build a configuration so the meter rises, then switch layout at once
-  for (const id of ['JS1', 'PV2', 'PV1']) await ctl(p, id).click();
-  await p.click('text=Suojat'); await p.click('text=Koulun yhteisösuoja');
-  await p.waitForSelector('g.ctl[data-cid=LA]');
+  await ctl(p, 'LU1').click(); // challenge A starts from mode C where the hatch is open
+  assert.equal(await stateOf(p, 'LU1'), 'closed');
+  await toSchool(p);
   const sv = await saveOf(p);
   assert.ok(sv, 'switching layouts flushed a save');
-  assert.equal(sv.ch.states.JS1, 'extended');
-  assert.equal(sv.ch.states.PV1, 'off');
+  assert.equal(sv.ch.states.LU1, 'closed');
   await p.click('text=Suojat'); await p.click('text=Kerrostalon pieni suoja');
   await p.waitForSelector('g.ctl[data-cid=PV1]');
-  assert.equal(await stateOf(p, 'JS1'), 'extended', 'returns to the same challenge state');
+  assert.equal(await stateOf(p, 'LU1'), 'closed', 'returns to the same challenge state');
 }, { real: true });
 
 await check('real clock: pagehide flushes pending changes at once', async (p) => {
@@ -271,33 +273,35 @@ await check('idle frames do not re-render the game', async (p) => {
 }, { real: true });
 
 await check('meter timing is still correct with the real clock', async (p) => {
+  await toSchool(p);
   await p.locator('nav >> text=Haaste').click();
-  for (const id of ['JS1', 'PV2', 'PV1']) await ctl(p, id).click();
-  for (const [id, st] of [['KY1', 'night'], ['VA1', 'rest']]) { await ctl(p, id).click(); await p.locator(`g.chip[data-sid=${st}]`).click(); }
+  await p.locator('.chip', { hasText: 'Yö' }).first().click();
+  await schoolNight(p);
   await p.waitForTimeout(1500);
   const m = await p.evaluate(() => window.__suojasim.run().meters.calm);
   assert.ok(m >= 20 && m <= 40, `calm after 1.5 s at +20/s should be about 30, got ${m}`);
 }, { real: true });
 
 await check('saved progress does not outlive changed rules', async (p) => {
+  await toSchool(p);
   await p.locator('nav >> text=Haaste').click();
   await p.locator('.chip', { hasText: 'Yö' }).first().click();
-  for (const id of ['JS1', 'PV2', 'PV1']) await ctl(p, id).click();
-  for (const [id, st] of [['KY1', 'night'], ['VA1', 'break']]) { await ctl(p, id).click(); await p.locator(`g.chip[data-sid=${st}]`).click(); }
-  await ctl(p, 'VA1').click(); await p.locator('g.chip[data-sid=rest]').click();
+  await schoolNight(p, { rest: false });
+  await pickSt(p, 'VS', 'break'); await pickSt(p, 'VS', 'rest');
   await p.evaluate(() => window.__suojasim.advance(6000));
   await p.locator('button', { hasText: 'Aktivoi' }).click();
   await p.waitForSelector('.win');
   await p.evaluate(() => window.__suojasim.flush());
   // simulate a rules edit: same IDs, different requirement
-  await p.evaluate(([k]) => { const t = JSON.parse(localStorage.getItem(k)); t.fp = 'stale'; t.chFp = 'stale'; localStorage.setItem(k, JSON.stringify(t)); }, [KEY + 'save:kerrostalo']);
+  await p.evaluate(([k]) => { const t = JSON.parse(localStorage.getItem(k)); t.fp = 'stale'; t.chFp = 'stale'; localStorage.setItem(k, JSON.stringify(t)); }, [KEY + 'save:koulu']);
   await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
+  await toSchool(p);
   assert.equal(await p.locator('.win').count(), 0, 'no stale victory');
   assert.match(await p.locator('.hud').innerText(), /aktiivinen tila\s*Päivä/i, 'restarted from start mode');
   assert.equal(await p.evaluate(() => window.__suojasim.run().meters.calm), 0);
 });
 
-await check('v0.5 save format loads', async (p) => {
+await check('v0.5 save format loads, and ids that no longer exist are dropped', async (p) => {
   await p.evaluate(([k]) => {
     const states = { PV1: 'on', PV2: 'off', LV1: 'off', JS1: 'retracted', KY1: 'day', VA1: 'work', IV1: 'off', KA1: 'closed' };
     const run = { states, activeMode: null, requestedMode: null, challengeId: null, visited: {}, latched: {}, meters: {}, acc: 0, simMs: 0, moves: 3, status: 'playing', broken: false, lastChanged: null, failures: null, attempts: 0 };
@@ -305,7 +309,8 @@ await check('v0.5 save format loads', async (p) => {
   }, [KEY + 'save:kerrostalo']);
   await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
   assert.equal(await stateOf(p, 'PV1'), 'on');
-  assert.equal(await p.locator('.colbtn[aria-pressed=true]').innerText(), 'Ilta');
+  assert.equal(await p.locator('.colbtn[aria-pressed=true]').count(), 0, 'a reference column that no longer exists is dropped');
+  assert.equal(await p.evaluate(() => Object.keys(window.__suojasim.run().states).includes('JS1')), false);
 });
 
 await check('layouts without challenges are free-only at every entry point', async (p) => {
@@ -354,6 +359,124 @@ await check('Save As: 80 characters reload, 81 cannot be typed, failed save keep
   assert.equal(await p.evaluate(([k]) => JSON.parse(localStorage.getItem(k + 'user-index')).length, [KEY]), 1, 'no half-written entry');
 });
 
+await check('three views switch without touching state, camera or selection; the choice persists', async (p) => {
+  await ctl(p, 'PV1').click();
+  await p.evaluate(() => window.__suojasim.flush());
+  const s0 = await p.evaluate(() => JSON.stringify(window.__suojasim.run().states));
+  const t0 = await p.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform'));
+  const stagePaper = (v) => p.locator('[data-testid=stage] svg > rect[filter]').count();
+  assert.equal(await stagePaper(), 1, 'Kuva view has the paper texture');
+  for (const v of ['tunnukset', 'piirustus', 'kuva']) {
+    await p.locator(`[data-view=${v}]`).click();
+    assert.equal(await p.evaluate(() => JSON.stringify(window.__suojasim.run().states)), s0, `state intact in ${v}`);
+    assert.equal(await p.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform')), t0, `camera intact in ${v}`);
+    assert.equal(await ctl(p, 'PV1').count(), 1);
+    if (v === 'piirustus') { assert.equal(await stagePaper(), 0, 'Piirustus drops the paper texture'); await p.screenshot({ path: `${out}/view-piirustus.png` }); }
+    if (v === 'tunnukset') await p.screenshot({ path: `${out}/view-tunnukset.png` });
+  }
+  await p.locator('[data-view=piirustus]').click();
+  await p.reload(); await p.waitForSelector('[data-testid=stage] svg');
+  assert.equal(await p.locator('[data-view=piirustus]').getAttribute('aria-pressed'), 'true', 'view preference restored');
+  assert.equal(await stateOf(p, 'PV1'), 'on', 'progress restored');
+  await p.locator('[data-testid=legend-btn]').click();
+  assert.ok(await p.locator('[data-testid=legend]').isVisible());
+  assert.ok((await p.locator('[data-testid=legend] li').count()) >= 10, 'legend lists the kinds present');
+}, { real: true });
+
+await check('inspect: read-only instruments cannot be set, equipment can be set from the inspector', async (p) => {
+  await ctl(p, 'GA1').click();
+  assert.equal(await stateOf(p, 'GA1'), 'low');
+  assert.match(await p.locator('[data-testid=inspector]').innerText(), /vain lukema/i);
+  assert.equal(await p.locator('.insp-states button').count(), 0, 'no state buttons for an instrument');
+  await ctl(p, 'IK1').click();
+  await p.locator('g.chip[data-sid=low]').click();
+  await p.locator('.insp-states button[data-sid=high]').click();
+  assert.equal(await stateOf(p, 'IK1'), 'high');
+  assert.equal(await stateOf(p, 'GA1'), 'mid', 'the gauge follows the fan');
+  await ctl(p, 'PE1').click(); await p.locator('g.chip[data-sid=open]').click();
+  await ctl(p, 'VA1').click();
+  assert.equal(await stateOf(p, 'GA1'), 'high', 'fan high, damper and valve open');
+  await ctl(p, 'SK1').click(); await p.locator('g.chip[data-sid=backup]').click();
+  await ctl(p, 'VG1').click();
+  assert.equal(await stateOf(p, 'PA1'), 'b');
+  assert.match(await p.locator('tr.row[data-cid=GA1]').innerText(), /Korkea/);
+});
+
+await check('equipment challenge is solvable in two different orders and needs the instruments', async (p) => {
+  const solve = async (order) => {
+    for (const [id, st] of order) { if (st) { await ctl(p, id).click(); await p.locator(`g.chip[data-sid=${st}]`).click(); } else await ctl(p, id).click(); }
+  };
+  const steps = [['SK1', 'backup'], ['VG1'], ['IK1', 'high'], ['SU1'], ['VS1'], ['PV2'], ['KA1']];
+  await p.locator('nav >> text=Haaste').click();
+  await p.locator('button', { hasText: 'Seuraava haaste' }).click();
+  assert.match(await p.locator('.ctitle').innerText(), /tilaan B/);
+  await solve(steps);
+  assert.equal(await stateOf(p, 'GA1'), 'high'); assert.equal(await stateOf(p, 'PA1'), 'b');
+  await p.locator('.chip', { hasText: 'Tila B' }).first().click();
+  await p.locator('button', { hasText: 'Aktivoi' }).click();
+  await p.waitForSelector('.win');
+  await p.locator('button', { hasText: 'Yritä uudelleen' }).click();
+  await solve([...steps].reverse());
+  await p.locator('.chip', { hasText: 'Tila B' }).first().click();
+  await p.locator('button', { hasText: 'Aktivoi' }).click();
+  await p.waitForSelector('.win');
+  await p.screenshot({ path: `${out}/equipment-challenge-won.png` });
+});
+
+await check('catalogue page and the editor catalogue', async (p) => {
+  await p.goto(base + '?catalogue');
+  await p.waitForSelector('[data-testid=catalogue]');
+  assert.ok((await p.locator('.cat-card').count()) >= 26, 'every control kind has a card');
+  assert.ok((await p.locator('.cat-card[data-kind=pdoor] figure').count()) === 2);
+  await p.goto(base + '?manualClock'); await p.waitForSelector('[data-testid=stage] svg');
+  await p.locator('nav >> text=Piirrä').click(); await p.waitForSelector('[data-testid=editor]');
+  assert.ok((await p.locator('.pfam').count()) >= 8, 'palette is grouped by family');
+  await p.locator('[data-testid=catalogue-btn]').click();
+  await p.waitForSelector('[role=dialog] [data-testid=catalogue]');
+  await p.locator('.cat-card[data-kind=valve] button', { hasText: 'Aseta' }).click();
+  assert.equal(await p.locator('[role=dialog]').count(), 0);
+  assert.equal(await p.locator('.ptile.on').getAttribute('data-kind'), 'valve');
+});
+
+await check('editor: place, rotate, flip, add an instrument rule, playtest, return, then delete with a reference check', async (p) => {
+  await p.locator('nav >> text=Piirrä').click();
+  await p.waitForSelector('[data-testid=editor]');
+  const s = await stage(p).boundingBox();
+  await p.locator('.tool', { hasText: 'Huone' }).click();
+  await p.mouse.move(s.x + 120, s.y + 160); await p.mouse.down(); await p.mouse.move(s.x + 300, s.y + 260, { steps: 4 }); await p.mouse.move(s.x + 520, s.y + 360, { steps: 4 }); await p.mouse.up();
+  await p.locator('.ptile[data-kind=valve]').click();
+  await p.mouse.click(s.x + 220, s.y + 220);
+  await p.locator('.ptile[data-kind=gauge]').click();
+  await p.mouse.click(s.x + 400, s.y + 220);
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('[data-testid=stage] svg g[data-cid=VA1]').count(), 1, 'valve placed with its own id');
+  assert.equal(await p.locator('[data-testid=stage] svg g[data-cid=MI1]').count(), 1);
+  await p.locator('.tool', { hasText: 'Valitse' }).click().catch(() => {});
+  await p.mouse.click(s.x + 220, s.y + 220);
+  assert.ok(await p.locator('[data-testid=symbol-preview] svg').count() === 2, 'props panel previews both symbols');
+  await p.locator('button', { hasText: 'Käännä 90°' }).click();
+  await p.locator('button', { hasText: 'Peilaa' }).click();
+  assert.match(await p.locator('[data-testid=stage] svg g[data-cid=VA1]').getAttribute('transform'), /rotate\(90\)/);
+  await p.mouse.click(s.x + 400, s.y + 220);
+  assert.ok(await p.locator('[data-testid=observe-editor]').isVisible(), 'instrument shows the observation editor');
+  await p.locator('[data-testid=observe-editor] button', { hasText: 'Sääntö' }).click();
+  assert.equal(await p.locator('[data-testid=observe-editor] [data-rule]').count(), 1);
+  await p.locator('[data-testid=play-draft]').click();
+  await p.waitForSelector('.banner');
+  assert.equal(await p.locator('[data-testid=stage] g.ctl').count(), 2);
+  await p.locator('.banner button').click();
+  await p.waitForSelector('[data-testid=editor]');
+  assert.ok(await p.locator('.tool', { hasText: 'Kumoa' }).isEnabled());
+  // deleting the valve, which the gauge rule refers to, asks first
+  await p.mouse.click(s.x + 220, s.y + 220);
+  await p.locator('[data-testid=delete-control]').click();
+  assert.ok(await p.locator('[data-testid=delete-refs]').isVisible(), 'references listed before deleting');
+  assert.equal(await p.locator('[data-testid=stage] svg g[data-cid=VA1]').count(), 1, 'not deleted yet');
+  await p.locator('[data-testid=delete-control]').click();
+  assert.equal(await p.locator('[data-testid=stage] svg g[data-cid=VA1]').count(), 0);
+  await p.screenshot({ path: `${out}/editor-equipment.png` });
+});
+
 {
   const ctx = await browser.newContext({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
@@ -364,7 +487,10 @@ await check('Save As: 80 characters reload, 81 cannot be typed, failed save keep
     await page.waitForSelector('[data-testid=stage] svg');
     const box = await page.locator('g.ctl[data-cid=PV1]').boundingBox();
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-    assert.equal(await page.locator('g.ctl[data-cid=PV1]').getAttribute('data-state'), 'on', 'tap toggles');
+    assert.equal(await page.locator('g.ctl[data-cid=PV1]').getAttribute('data-state'), 'off', 'first tap only inspects');
+    assert.ok(await page.locator('[data-testid=inspector]').isVisible(), 'inspector opens');
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    assert.equal(await page.locator('g.ctl[data-cid=PV1]').getAttribute('data-state'), 'on', 'second tap operates the selected object');
     const t0 = await page.evaluate(() => document.querySelector('[data-testid=stage] svg > g').getAttribute('transform'));
     const cdp = await ctx.newCDPSession(page);
     const pts = (d) => [{ x: 400 - d, y: 500, id: 1 }, { x: 400 + d, y: 500, id: 2 }];

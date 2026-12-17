@@ -1,8 +1,11 @@
 import { ID_RE, LIMITS } from '../engine/limits';
 import { useMemo, useState } from 'react';
+import type { Observation, TermId } from '../engine/types';
 import type { ReactNode } from 'react';
 import type { Challenge, Control, Lang, Layout, Pred } from '../engine/types';
-import { CONTROL_KINDS, DECOR_KINDS } from '../engine/kinds';
+import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, isReadonlyKind } from '../engine/kinds';
+import { TERMS, TERM_IDS } from '../engine/terminology';
+import { KindPreview } from './Catalogue';
 import { clone, deleteControl, duplicateItem, renameControl, rotate90, uniqueId } from '../engine/editorOps';
 import type { Issue } from '../engine/validate';
 import { validateChallenge } from '../engine/validate';
@@ -37,12 +40,71 @@ function TextIn({ v, on, pattern, ...rest }: { v: string; on: (s: string) => voi
     onChange={(e) => setLocal(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setLocal(null); }} />;
 }
 
+function ObserveEditor({ c, draft, lang, up }: { c: Control; draft: Layout; lang: Lang; up: (p: Partial<Control>) => void }) {
+  const t = tt(lang);
+  const obs: Observation = c.observe ?? { rules: [], fallback: c.initial };
+  const sources = draft.controls.filter((x) => !isReadonlyKind(x.kind));
+  const set = (o: Observation) => up({ observe: o });
+  const first = sources[0];
+  return (
+    <details open data-testid="observe-editor">
+      <summary>{t('Havaintosäännöt (lukema)', 'Observation rules (reading)')}</summary>
+      <p className="muted">{t('Ensimmäinen täsmäävä sääntö määrää lukeman. Ei fysiikkaa: pelkkä pelin vaste.', 'The first matching rule sets the reading. No physics: only a game response.')}</p>
+      {obs.rules.map((r, ri) => (
+        <div key={ri} className="obsrow" data-rule={ri}>
+          {Object.entries(r.when).map(([cid, sid]) => {
+            const src = draft.controls.find((x) => x.id === cid);
+            return (
+              <span key={cid} className="obsrow">
+                <select aria-label={t('Kohde', 'Object')} value={cid} onChange={(e) => {
+                  const ns = draft.controls.find((x) => x.id === e.target.value); if (!ns) return;
+                  const when = Object.fromEntries(Object.entries(r.when).filter(([k]) => k !== cid)); when[ns.id] = ns.states[0].id;
+                  set({ ...obs, rules: obs.rules.map((x, i) => (i === ri ? { ...x, when } : x)) });
+                }}>
+                  {!src && <option value={cid}>{cid} ?</option>}
+                  {sources.map((x) => <option key={x.id} value={x.id}>{x.id}</option>)}
+                </select>
+                =
+                <select aria-label={t('Tila', 'State')} value={sid} onChange={(e) => set({ ...obs, rules: obs.rules.map((x, i) => (i === ri ? { ...x, when: { ...x.when, [cid]: e.target.value } } : x)) })}>
+                  {!src?.states.some((s2) => s2.id === sid) && <option value={sid}>{sid} ?</option>}
+                  {src?.states.map((s2) => <option key={s2.id} value={s2.id}>{s2.label[lang]}</option>)}
+                </select>
+                <button className="link" aria-label={t('Poista ehto', 'Remove condition')} onClick={() => {
+                  const when = Object.fromEntries(Object.entries(r.when).filter(([k]) => k !== cid));
+                  set({ ...obs, rules: Object.keys(when).length ? obs.rules.map((x, i) => (i === ri ? { ...x, when } : x)) : obs.rules.filter((_, i) => i !== ri) });
+                }}>✕</button>
+              </span>
+            );
+          })}
+          {first && <button className="link" onClick={() => {
+            const free = sources.find((x) => !(x.id in r.when)); if (!free) return;
+            set({ ...obs, rules: obs.rules.map((x, i) => (i === ri ? { ...x, when: { ...x.when, [free.id]: free.states[0].id } } : x)) });
+          }}>+ {t('ehto', 'condition')}</button>}
+          <span>→</span>
+          <select aria-label={t('Näytä', 'Show')} value={r.show} onChange={(e) => set({ ...obs, rules: obs.rules.map((x, i) => (i === ri ? { ...x, show: e.target.value } : x)) })}>
+            {c.states.map((s2) => <option key={s2.id} value={s2.id}>{s2.label[lang]}</option>)}
+          </select>
+          <button className="link" aria-label={t('Poista sääntö', 'Delete rule')} onClick={() => set({ ...obs, rules: obs.rules.filter((_, i) => i !== ri) })}>🗑</button>
+        </div>
+      ))}
+      <div className="obsrow">
+        <button className="t" disabled={!first || obs.rules.length >= LIMITS.rules} onClick={() => first && set({ ...obs, rules: [...obs.rules, { when: { [first.id]: first.states[0].id }, show: c.states[Math.min(1, c.states.length - 1)].id }] })}>+ {t('Sääntö', 'Rule')}</button>
+        <span>{t('Muuten', 'Otherwise')}:</span>
+        <select aria-label={t('Oletuslukema', 'Fallback reading')} value={obs.fallback} onChange={(e) => set({ ...obs, fallback: e.target.value })}>
+          {c.states.map((s2) => <option key={s2.id} value={s2.id}>{s2.label[lang]}</option>)}
+        </select>
+      </div>
+    </details>
+  );
+}
+
 const IssueList = ({ issues, lang }: { issues: Issue[]; lang: Lang }) => (
   <ul className="issues inline">{issues.map((i, k) => <li key={k} className={i.sev}>{i.msg[lang]}</li>)}</ul>
 );
 
 /* ---------------------------------------------------------------- props */
 export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelProps) {
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const t = tt(lang);
   if (!sel) return <p className="muted">{t('Valitse kohde piirrosta tai lisää palettista. Huone piirretään vetämällä Huone-työkalulla.', 'Select an object on the drawing or add one from the palette. Draw a room by dragging with the Room tool.')}</p>;
   const mine = issues.filter((i) => i.target === sel.id);
@@ -85,9 +147,18 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
     const c = draft.controls.find((x) => x.id === sel.id); if (!c) return null;
     const up = (p: Partial<Control>) => commit({ ...draft, controls: draft.controls.map((x) => (x.id === c.id ? { ...x, ...p } : x)) });
     const k = CONTROL_KINDS[c.kind];
+    const refsOf = [
+      ...draft.modes.filter((m) => c.id in m.requires).map((m) => `${t('tila', 'mode')} ${m.name[lang]}`),
+      ...draft.challenges.filter((x) => c.id in x.start).map((x) => `${t('haaste', 'challenge')} ${x.id}`),
+      ...draft.controls.filter((x) => x.observe?.rules.some((r) => c.id in r.when)).map((x) => `${t('lukema', 'reading')} ${x.id}`),
+    ];
     return (
       <div className="form">
-        <h3>{k.name[lang]}</h3>
+        <h3>{k.name[lang]} <small className="muted">{FAMILIES[k.family].name[lang]}{isReadonlyKind(c.kind) ? ` · ${t('vain lukema', 'read only')}` : ''}</small></h3>
+        <div className="preview" data-testid="symbol-preview">
+          <KindPreview kind={c.kind} si={Math.max(0, c.states.findIndex((s) => s.id === c.initial))} lang={lang} />
+          <KindPreview kind={c.kind} si={Math.max(0, c.states.findIndex((s) => s.id === c.initial))} lang={lang} view="piirustus" />
+        </div>
         {idField((to) => renameControl(draft, c.id, to))}
         <Field label={t('Nimi', 'Name')}><TextIn v={c.name.fi} on={(s) => up({ name: { fi: s, en: s } })} aria-label="name" /></Field>
         <Field label={t('Ryhmä', 'Group')}>
@@ -115,9 +186,16 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
         </div>
         <div className="btnrow">
           <button className="t" onClick={() => up({ rot: rotate90(c.rot) })}>{t('Käännä 90°', 'Rotate 90°')}</button>
+          <button className={`t ${c.flip ? 'on' : ''}`} aria-pressed={!!c.flip} onClick={() => up({ flip: !c.flip })}>{t('Peilaa', 'Flip')}</button>
           {dupBtn('control')}
-          <button className="t danger" onClick={() => { commit(deleteControl(draft, c.id)); setSel(null); }}>{t('Poista', 'Delete')}</button>
+          <button className="t danger" data-testid="delete-control" onClick={() => { if (refsOf.length && confirmDel !== c.id) setConfirmDel(c.id); else { commit(deleteControl(draft, c.id)); setSel(null); setConfirmDel(null); } }}>{confirmDel === c.id ? t('Vahvista poisto', 'Confirm delete') : t('Poista', 'Delete')}</button>
         </div>
+        {confirmDel === c.id && refsOf.length > 0 && (
+          <div className="warnbox" role="alert" data-testid="delete-refs">
+            {t('Poisto päivittää viitteet:', 'Deleting updates these references:')} {refsOf.join(', ')}
+          </div>
+        )}
+        {isReadonlyKind(c.kind) && <ObserveEditor c={c} draft={draft} lang={lang} up={up} />}
         <IssueList issues={mine} lang={lang} />
       </div>
     );
@@ -210,6 +288,7 @@ export function ModesPanel({ lang, draft, commit, setSel, issues }: PanelProps) 
   return (
     <div className="form wide">
       <h3>{t('Tilat ja matriisi', 'Modes and matrix')}</h3>
+      <p className="muted">{t('Termi on pelkkä nimike Sisäministeriön julkaisun 2026:1 kohdasta 5.3. Se ei määritä laitteiden asentoja eikä ole ohje.', 'A term is only a label from section 5.3 of Ministry of the Interior publication 2026:1. It does not set equipment positions and is not guidance.')}</p>
       <p className="muted">{t('Jokainen sarake on peliin kuuluva tila. Valitse jokaiselle kohteelle vaadittu tila tai jätä rajaamatta (–).', 'Each column is a game mode. Pick the required state per object or leave it unconstrained (–).')}</p>
       <div className="mtx" data-scroll="1">
         <table className="matrix ed">
@@ -219,6 +298,10 @@ export function ModesPanel({ lang, draft, commit, setSel, issues }: PanelProps) 
               {draft.modes.map((m) => (
                 <th key={m.id}>
                   <TextIn v={m.name.fi} aria-label={`${t('Tilan nimi', 'Mode name')} ${m.id}`} on={(s) => commit({ ...draft, modes: draft.modes.map((x) => (x.id === m.id ? { ...x, name: { fi: s, en: s } } : x)) })} />
+                  <select className="termsel" aria-label={`${t('Termi', 'Term')} ${m.id}`} value={m.term ?? ''} onChange={(e) => commit({ ...draft, modes: draft.modes.map((x) => { if (x.id !== m.id) return x; const { term: _t, ...rest } = x; return e.target.value ? { ...rest, term: e.target.value as TermId } : rest; }) })}>
+                    <option value="">{t('Ei termiä', 'No term')}</option>
+                    {TERM_IDS.map((id) => <option key={id} value={id}>{TERMS[id][lang]}</option>)}
+                  </select>
                   <button className="link" title={t('Poista tila', 'Delete mode')} onClick={() => commit({ ...draft, modes: draft.modes.filter((x) => x.id !== m.id) })}>✕</button>
                   {issues.filter((i) => i.target === `mode:${m.id}`).map((i, k) => <em key={k} className={`ferr ${i.sev}`}>{i.msg[lang]}</em>)}
                 </th>

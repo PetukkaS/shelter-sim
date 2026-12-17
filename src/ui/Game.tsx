@@ -4,8 +4,10 @@ import { STEP_MS, activate, cycleState, meterMoving, requestMode, restartRun, se
 import { Scene } from '../render/Scene';
 import { useCamera } from '../render/useCamera';
 import { contentBounds } from '../render/bounds';
-import { listUser, loadSave, writeSave } from '../storage';
-import type { SaveBlob } from '../storage';
+import { listUser, loadSave, loadView, saveView, writeSave } from '../storage';
+import type { SaveBlob, ViewPref } from '../storage';
+import { Inspector } from './Inspector';
+import { Legend } from './Legend';
 import { LineCard, LocatorMap } from './LineCard';
 import { Hud } from './Hud';
 import { tr } from '../i18n';
@@ -37,12 +39,16 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   const [overview, setOverview] = useState(!!layout.overview);
   const [hover, setHover] = useState<string | null>(null);
   const [openSel, setOpenSel] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [view, setViewState] = useState<ViewPref>(() => loadView());
+  const [legend, setLegend] = useState(false);
+  const setView = (v: ViewPref) => { setViewState(v); saveView(v); };
   const reduced = useMemo(() => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches, []);
   const manual = useMemo(() => new URLSearchParams(location.search).has('manualClock'), []);
   const renders = useRef(0); renders.current++;
 
-  const view = useMemo(() => contentBounds(layout), [layout]);
-  const cam = useCamera({ world: layout.world, view, edgePan: !paused && !openSel, paused, reduced });
+  const bounds = useMemo(() => contentBounds(layout), [layout]);
+  const cam = useCamera({ world: layout.world, view: bounds, edgePan: !paused && !openSel, paused, reduced });
 
   // Restore the saved tab, but never a challenge tab for a layout without challenges.
   useEffect(() => { if (saved?.blob.mode && saved.blob.mode !== mode) onModeChange(saved.blob.mode); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -124,9 +130,10 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
   const startAt = (i: number, ord = order) => { setIdx(i); setCh(startRun(layout, ord[i])); setOpenSel(null); };
   const onToggle = (cid: string) => update((r) => cycleState(layout, r, cid));
   const onPick = (cid: string, sid: string) => update((r) => setState(layout, r, cid, sid));
-  const focusOn = (id: string | null, x: number, y: number) => { cam.centerOn(x, y, id ? 1.6 : undefined); if (id) setHover(id); };
+  const focusOn = (id: string | null, x: number, y: number) => { cam.centerOn(x, y, id ? 1.6 : undefined); if (id) { setHover(id); setSelected(id); } };
 
   const highlight = useMemo(() => new Set<string>(), []);
+  useEffect(() => { setSelected(null); }, [layout]);
   const total = order.length;
 
   return (
@@ -135,8 +142,19 @@ export function Game({ layout, lang, persist, paused, mode, onModeChange, banner
       <div className="stage" ref={cam.setEl} tabIndex={-1} data-testid="stage">
         <Scene layout={layout} run={run} lang={lang} cam={cam.cam} size={cam.size} fitZ={cam.fitZ}
           hover={hover} setHover={setHover} onControl={onToggle} onPick={onPick}
-          open={openSel} setOpen={setOpenSel} dragged={cam.dragged} highlight={highlight} />
+          open={openSel} setOpen={setOpenSel} dragged={cam.dragged} highlight={highlight}
+          view={view} selected={selected} onSelect={setSelected} />
         {banner}
+        <div className="viewsw" data-ui="1" role="group" aria-label={tr(lang, 'views')}>
+          {(['kuva', 'tunnukset', 'piirustus'] as const).map((v) => (
+            <button key={v} data-view={v} className={view === v ? 'on' : ''} aria-pressed={view === v} onClick={() => setView(v)}>
+              {tr(lang, v === 'kuva' ? 'viewKuva' : v === 'tunnukset' ? 'viewTunnukset' : 'viewPiirustus')}
+            </button>
+          ))}
+          <button data-testid="legend-btn" className={legend ? 'on' : ''} aria-pressed={legend} onClick={() => setLegend(!legend)}>{tr(lang, 'legend')}</button>
+        </div>
+        {legend && <Legend layout={layout} lang={lang} onClose={() => setLegend(false)} />}
+        {selected && <Inspector layout={layout} lang={lang} run={run} id={selected} onClose={() => setSelected(null)} onSet={onPick} />}
         <div className="zoombox" data-ui="1">
           <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1.3)} aria-label={tr(lang, 'zoomIn')} title={tr(lang, 'zoomIn')}>+</button>
           <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1 / 1.3)} aria-label={tr(lang, 'zoomOut')} title={tr(lang, 'zoomOut')}>−</button>

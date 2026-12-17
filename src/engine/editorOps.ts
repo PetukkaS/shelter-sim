@@ -5,10 +5,6 @@ import type { Challenge, Control, ControlKind, DecorKind, Layout, Pred } from '.
 export const GRID = 10;
 export const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
-const CODE: Record<ControlKind, string> = {
-  lamp: 'KV', desklamp: 'PV', reading: 'LV', switch: 'KT', divider: 'JS', sign: 'KY', selector: 'VA',
-  cupboard: 'KA', bin: 'SL', chairs: 'TU', hatch: 'LU', door: 'OV', vent: 'IV', boards: 'LA',
-};
 
 export function allIds(l: Layout): Set<string> {
   return new Set([...l.rooms, ...l.walls, ...l.openings, ...l.decor, ...l.controls].map((x) => x.id));
@@ -22,7 +18,7 @@ export const newLayoutId = () => `u-${Date.now().toString(36)}${Math.floor(Math.
 
 export function blankLayout(): Layout {
   return {
-    schema: 1, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
+    schema: 2, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
     world: { w: 1200, h: 800 }, rooms: [], walls: [], openings: [],
     decor: [{ id: 'indikaattori', kind: 'indicator', x: 600, y: 50, rot: 0 }],
     groups: [{ id: 'ryhma1', name: { fi: 'Ryhmä 1', en: 'Group 1' } }], controls: [], modes: [], challenges: [],
@@ -49,12 +45,13 @@ export function growWorld(l: Layout): Layout {
 
 export function addControl(l: Layout, kind: ControlKind, x: number, y: number, rot: 0 | 90 | 180 | 270 = 0): { layout: Layout; id: string } {
   const spec = CONTROL_KINDS[kind];
-  const id = uniqueId(l, CODE[kind]);
+  const id = uniqueId(l, spec.code);
   const groups = l.groups.length ? l.groups : [{ id: 'ryhma1', name: { fi: 'Ryhmä 1', en: 'Group 1' } }];
   const n = l.controls.filter((c) => c.kind === kind).length + 1;
   const ctl: Control = {
     id, kind, name: { fi: `${spec.name.fi} ${n}`, en: `${spec.name.en} ${n}` }, group: groups[0].id, x, y, rot,
     ...(spec.extendable ? { len: spec.w } : {}), states: clone(spec.states), initial: spec.states[0].id,
+    ...(spec.readonly ? { observe: { rules: [], fallback: spec.states[0].id } } : {}),
   };
   return { layout: { ...l, groups, controls: [...l.controls, ctl] }, id };
 }
@@ -96,7 +93,9 @@ export function renameControl(l: Layout, from: string, to: string): Layout {
 export function deleteControl(l: Layout, id: string): Layout {
   const drop = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id));
   return {
-    ...l, controls: l.controls.filter((c) => c.id !== id),
+    ...l, controls: l.controls.filter((c) => c.id !== id).map((c) => (c.observe
+      ? { ...c, observe: { ...c.observe, rules: c.observe.rules.filter((r) => !(id in r.when)) } }
+      : c)),
     modes: l.modes.map((m) => ({ ...m, requires: drop(m.requires) })),
     challenges: l.challenges.map((c) => ({ ...c, start: drop(c.start) })),
   };
@@ -115,7 +114,7 @@ export function duplicateItem(l: Layout, type: 'room' | 'control' | 'decor', id:
     return { layout: { ...l, decor: [...l.decor, { ...clone(d), id: nid, x: d.x + off, y: d.y + off }] }, id: nid };
   }
   const c = l.controls.find((x) => x.id === id); if (!c) return null;
-  const nid = uniqueId(l, CODE[c.kind]);
+  const nid = uniqueId(l, CONTROL_KINDS[c.kind].code);
   return { layout: { ...l, controls: [...l.controls, { ...clone(c), id: nid, x: c.x + off, y: c.y + off, name: { fi: `${c.name.fi} (kopio)`, en: `${c.name.en} (copy)` } }] }, id: nid };
 }
 

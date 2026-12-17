@@ -60,9 +60,24 @@ Hovering never changes game state. Edge panning stops when the pointer leaves th
 
 * A mode column lists required states per element. An element without a requirement is *unconstrained* and may be in any state.
 * Success is evaluated against the live game state when you press Aktivoi: the target mode's column, optional cross-group conditions (for example "at least two of these lamps on"), any **milestones** (latched once satisfied during this challenge, for example "selector has visited Tauko"), and an optional **meter** that rises while the final conditions hold and falls when they break.
-* Example, apartment challenge "Yö": both desk lamps off, divider extended, sign Yö, selector Lepo, reading light unconstrained. The calm meter rises to 100 over five simulated seconds while that holds and must reach 80. The selector must have visited Tauko at least once after the challenge started. Several orders work.
+* Example, school challenge "Yö": lamps off, chairs stacked, doors closed, fans off, divider extended, sign Yö, selector Lepo. The calm meter rises to 100 over five simulated seconds while that holds and must reach 80. The selector must have visited Tauko at least once after the challenge started. Several orders work.
+* Example, apartment challenge "Tila B": the matrix column is not enough. The flow gauge must also read *Korkea* and the power panel must show *Valo B*, which only happens when the fan, damper, valve, electrical cabinet and generator are all in the right positions. Several orders work.
 * If you change something after activation so that the configuration no longer holds, the active indicator goes out immediately.
 * **Yritä uudelleen** restarts with identical conditions and clears latched milestones. **Sekoita** shuffles the challenge order (seeded) among challenges that do not start solved.
+
+## Views and equipment (v0.7)
+
+The same shelter can be shown three ways with the **Kuva · Tunnukset · Piirustus** switch. Switching never changes game state, camera or selection, and the choice is remembered.
+
+* **Kuva** (picture): the illustrated view, with each object drawn in the state it is in.
+* **Tunnukset** (symbols): the same plan with line symbols, object IDs and names.
+* **Piirustus** (drawing): monochrome plan with solid walls and a **Selite** (legend) of the symbols present. The symbols are fictional and do not follow a drawing standard.
+
+New fictional equipment families: protective door and hatch, ventilation unit, filter unit, shut-off valve and damper, electrical cabinet, auxiliary generator, water container, dry toilet, plus **read-only instruments**: a gauge and an indicator panel. Instruments cannot be operated. Their reading follows the state of other objects through *observation rules* (the first matching rule wins), which is how a challenge can ask the player to watch a gauge. This is a game response only, not a physical model.
+
+Click an object to select it. The inspector shows its name, ID, family and state, and offers state buttons as a deliberate way to change it. On touch the first tap only inspects; a second tap on the selected object operates it. The full set of objects, every state in both styles, is on the **Laitekatalogi** (the `?catalogue` page, and the **Katalogi** button in the editor).
+
+Modes may optionally carry a label from the Ministry of the Interior terminology (Valmiustila, Ohituskäyttö, Sulkukäyttö, Suodatuskäyttö, section 5.3 of publication 2026:1). The label is a name only: it never defines what any equipment should do, and the bundled shelters do not use it. English forms are proposed translations. The source publication is not part of this repository.
 
 ## Drawing your own shelter
 
@@ -70,15 +85,15 @@ Open **Piirrä**. Start blank, or duplicate any bundled example from **Uusi** (t
 
 1. **Huone**: drag rectangles. Edges snap to the grid and to neighbouring rooms. Select to move or resize with the handles. Moving a room carries the objects inside it.
 2. **Seinä / Aukko**: draw extra wall segments, click a wall to cut an opening. Doors snap to openings.
-3. Pick props from the palette and click to place them. Rotate by 90 degrees, duplicate, delete, rename, edit the stable ID.
-4. **Ryhmät** names groups and assigns objects. **Tilat** edits the matrix with dropdowns. **Haasteet** edits start states, target, an optional milestone, an optional meter and an optional cross-group requirement.
+3. Pick props from the palette (grouped by family, with thumbnails) or from the **Katalogi**, and click to place them. Rotate by 90 degrees, mirror with **Peilaa**, duplicate, rename, edit the stable ID. The properties panel previews the symbol in both styles. Deleting an object that modes, challenges or instrument rules refer to lists those references and asks for confirmation. A placed gauge or panel gets an **observation rule editor**.
+4. **Ryhmät** names groups and assigns objects. **Tilat** edits the matrix with dropdowns and an optional terminology label per mode. **Haasteet** edits start states, target, an optional milestone, an optional meter and an optional cross-group requirement.
 5. **Tarkistus** lists errors and warnings (missing references, invalid states, contradictory or impossible conditions, already-solved starts). Problem objects also carry a red marker on the canvas.
 6. **Pelaa** opens a playable copy with the same free-play and challenge controls. Returning to editing never changes the draft and keeps undo history.
 7. Drafts autosave locally. **Tallenna nimellä** stores a named shelter under *Omat suojat*. **Vie** downloads versioned JSON, **Tuo** loads it. Invalid files are rejected with a message and your work stays untouched; imports go through a whitelisting parser that accepts data only.
 
 ## Data model
 
-One JSON-serialisable `Layout` (src/engine/types.ts) holds rooms, walls, openings, decor, groups, controls, modes and challenges with stable IDs. The plain TypeScript engine (src/engine/engine.ts) has no dependency on React, rendering, storage or the clock: all functions take a layout and a run and return a new run, and time is injected through `tick(layout, run, dtMs)` with a fixed 50 ms step. Challenge conditions use a tiny typed predicate vocabulary (`is`, `mode`, `and`, `or`, `not`, `visited`, `milestone`, `meter`, `count`, `same`); there is no `eval` and no scripting.
+One JSON-serialisable `Layout` (src/engine/types.ts) holds rooms, walls, openings, decor, groups, controls, modes and challenges with stable IDs. The plain TypeScript engine (src/engine/engine.ts) has no dependency on React, rendering, storage or the clock: all functions take a layout and a run and return a new run, and time is injected through `tick(layout, run, dtMs)` with a fixed 50 ms step. Layouts are `schema: 2` (files `version: 2`; version 1 files still import, see `docs/MIGRATION.md`). Read-only instruments derive their state from `observe` rules. `src/engine/terminology.ts` holds the four section 5.3 names with their page references, and `src/engine/sim.ts` only declares an interface a future simulation could implement; nothing computes physical quantities. Challenge conditions use a tiny typed predicate vocabulary (`is`, `mode`, `and`, `or`, `not`, `visited`, `milestone`, `meter`, `count`, `same`); there is no `eval` and no scripting.
 
 Known winning sequences for every bundled challenge live in `src/data/proofs.ts`. They are used by the unit tests only and are never shown to players.
 
@@ -94,4 +109,8 @@ The Vite production base is `/shelter-sim/` (vite.config.ts), assets are relativ
 
 ## Screenshots
 
-Rendered with Playwright from the production UI (`npm run shots`), in `docs/screenshots/`: apartment at 1440×900 and 1280×720, zoomed with linked hover, school, underground hall, a rejected activation, a solved challenge, the editor, a draft playtest, English UI, tablet and phone.
+Rendered with Playwright from the production UI. `docs/screenshots/` holds the v0.5 set (`npm run shots`), kept as the "before" reference. `docs/screenshots/v0.7/` (`npm run shots:v07`) shows every shelter in all three views, the catalogue, selection, the editor with equipment, English and phone.
+
+## Limitations
+
+Symbols and equipment are fictional and unverified against any drawing standard. Instrument readings are game responses. The English terminology is a proposed translation. No real procedures, facility configurations or performance values are modelled. Layout choice is not remembered across reloads (progress per shelter is).

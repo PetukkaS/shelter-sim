@@ -1,15 +1,18 @@
 import { memo, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import type { Control, Lang, Layout, Run } from '../engine/types';
-import { CONTROL_KINDS, DECOR_KINDS } from '../engine/kinds';
+import { CONTROL_KINDS, DECOR_KINDS, isReadonlyKind } from '../engine/kinds';
 import { stateLabel, transitionOf } from '../engine/engine';
 import { Defs } from './Defs';
 import { ControlSymbol, DecorSymbol } from './symbols';
+import type { View } from './symbols';
+import { DecorLine } from './linesym';
 import { AMBER, FLOOR, INK, MONO, PAPER, SERIF, TEAL, WALL_FILL } from './palette';
 import type { Cam } from './useCamera';
 import { contentBounds } from './bounds';
 
 const T = 8; // wall thickness
+const DRAW_BG = '#FBF7EA';
 
 function rng(seed: number) {
   let a = seed >>> 0;
@@ -21,9 +24,10 @@ const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >
 export function controlBox(c: Control) {
   const k = CONTROL_KINDS[c.kind];
   const along = k.extendable ? c.len ?? k.w : k.w;
-  const lw = c.kind === 'door' ? 66 : along;
-  const lh = c.kind === 'door' ? 66 : k.h;
-  const lcy = c.kind === 'door' ? -(lh / 2 - 3) : 0; // door leaf swings toward -y
+  const sw = !!k.swing;
+  const lw = sw ? Math.max(66, along + 2) : along;
+  const lh = sw ? Math.max(66, along + 2) : k.h;
+  const lcy = sw ? -(lh / 2 - 3) : 0; // door leaf swings toward -y
   const swap = c.rot === 90 || c.rot === 270;
   return { w: swap ? lh : lw, h: swap ? lw : lh, lw, lh, lcy };
 }
@@ -78,14 +82,15 @@ function labelSpots(layout: Layout, lang: Lang) {
   });
 }
 
-const WorldArt = memo(function WorldArt({ layout, lang, labelK }: { layout: Layout; lang: Lang; labelK: number }) {
+const WorldArt = memo(function WorldArt({ layout, lang, labelK, view }: { layout: Layout; lang: Lang; labelK: number; view: View }) {
+  const draw = view === 'piirustus';
   const rock = useMemo(() => (layout.rock && layout.rooms.length ? rockGeom(layout) : null), [layout]);
   const w = layout.world.w, h = layout.world.h;
   const tb = useMemo(() => contentBounds(layout), [layout]);
   return (
     <g>
-      <rect x={0} y={0} width={w} height={h} fill={PAPER} />
-      {rock && (
+      <rect x={0} y={0} width={w} height={h} fill={draw ? DRAW_BG : PAPER} />
+      {rock && !draw && (
         <g>
           <path d={`M0 0H${w}V${h}H0Z${rock.d}`} fill="#DDCFAA" fillRule="evenodd" />
           <path d={`M0 0H${w}V${h}H0Z${rock.d}`} fill="url(#cross)" fillRule="evenodd" opacity={0.55} />
@@ -104,33 +109,33 @@ const WorldArt = memo(function WorldArt({ layout, lang, labelK }: { layout: Layo
         }
         return (
           <g key={r.id} clipPath={`url(#cp${i})`}>
-            <rect x={r.x} y={r.y} width={r.w} height={r.h} fill={FLOOR[r.floor]} />
-            {r.floor === 'wood' && <rect x={r.x} y={r.y} width={r.w} height={r.h} fill="url(#wood)" />}
-            {r.floor === 'tile' && <rect x={r.x} y={r.y} width={r.w} height={r.h} fill="url(#tile)" />}
-            {seams.length > 0 && <path d={seams.join('')} stroke={INK} strokeWidth={0.8} opacity={0.3} strokeDasharray="14 3 2 3" fill="none" />}
-            {(r.floor === 'concrete' || r.floor === 'court') && Array.from({ length: 3 + Math.floor((r.w * r.h) / 30000) }, (_, k) => (
+            <rect x={r.x} y={r.y} width={r.w} height={r.h} fill={draw ? '#FFFDF5' : FLOOR[r.floor]} />
+            {draw ? null : r.floor === 'wood' && <rect x={r.x} y={r.y} width={r.w} height={r.h} fill="url(#wood)" />}
+            {!draw && r.floor === 'tile' && <rect x={r.x} y={r.y} width={r.w} height={r.h} fill="url(#tile)" />}
+            {!draw && seams.length > 0 && <path d={seams.join('')} stroke={INK} strokeWidth={0.8} opacity={0.3} strokeDasharray="14 3 2 3" fill="none" />}
+            {!draw && (r.floor === 'concrete' || r.floor === 'court') && Array.from({ length: 3 + Math.floor((r.w * r.h) / 30000) }, (_, k) => (
               <ellipse key={k} cx={r.x + rr() * r.w} cy={r.y + rr() * r.h} rx={16 + rr() * 34} ry={8 + rr() * 18} fill="url(#stipple)" opacity={0.55} transform={`rotate(${rr() * 90} ${r.x + r.w / 2} ${r.y + r.h / 2})`} />
             ))}
-            <rect x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke={INK} strokeOpacity={0.1} strokeWidth={14} />
+            {!draw && <rect x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke={INK} strokeOpacity={0.1} strokeWidth={14} />}
           </g>
         );
       })}
       {layout.decor.filter((d) => d.kind !== 'indicator').map((d) => {
         const k = DECOR_KINDS[d.kind];
-        return <g key={d.id} transform={`translate(${d.x} ${d.y}) rotate(${d.rot})`}><DecorSymbol kind={d.kind} w={d.w ?? k.w} h={d.h ?? k.h} /></g>;
+        return <g key={d.id} transform={`translate(${d.x} ${d.y}) rotate(${d.rot})`}>{draw ? <DecorLine kind={d.kind} w={d.w ?? k.w} h={d.h ?? k.h} /> : <DecorSymbol kind={d.kind} w={d.w ?? k.w} h={d.h ?? k.h} />}</g>;
       })}
-      <g filter="url(#wobble)">
+      <g filter={draw ? undefined : 'url(#wobble)'}>
         {layout.rooms.map((r) => <rect key={'a' + r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke={INK} strokeWidth={T + 1.6} strokeLinejoin="miter" />)}
         {layout.walls.map((s) => <line key={'b' + s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={INK} strokeWidth={T + 1.6} strokeLinecap="square" />)}
-        {layout.rooms.map((r) => <rect key={'c' + r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke={WALL_FILL} strokeWidth={T - 1.6} />)}
-        {layout.walls.map((s) => <line key={'d' + s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={WALL_FILL} strokeWidth={T - 1.6} strokeLinecap="square" />)}
-        {layout.rooms.map((r) => <rect key={'e' + r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke="url(#hatch)" strokeWidth={T - 1.6} />)}
-        {layout.walls.map((s) => <line key={'f' + s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke="url(#hatch)" strokeWidth={T - 1.6} strokeLinecap="square" />)}
+        {layout.rooms.map((r) => <rect key={'c' + r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke={draw ? INK : WALL_FILL} strokeWidth={T - 1.6} />)}
+        {layout.walls.map((s) => <line key={'d' + s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke={draw ? INK : WALL_FILL} strokeWidth={T - 1.6} strokeLinecap="square" />)}
+        {!draw && layout.rooms.map((r) => <rect key={'e' + r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="none" stroke="url(#hatch)" strokeWidth={T - 1.6} />)}
+        {!draw && layout.walls.map((s) => <line key={'f' + s.id} x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} stroke="url(#hatch)" strokeWidth={T - 1.6} strokeLinecap="square" />)}
         {layout.openings.map((o) => {
           const hz = o.dir === 'h';
           return (
             <g key={o.id}>
-              <rect x={hz ? o.x : o.x - (T + 2) / 2} y={hz ? o.y - (T + 2) / 2 : o.y} width={hz ? o.len : T + 2} height={hz ? T + 2 : o.len} fill={FLOOR.concrete} />
+              <rect x={hz ? o.x : o.x - (T + 2) / 2} y={hz ? o.y - (T + 2) / 2 : o.y} width={hz ? o.len : T + 2} height={hz ? T + 2 : o.len} fill={draw ? '#FFFDF5' : FLOOR.concrete} />
               <path d={hz ? `M${o.x} ${o.y - 6}V${o.y + 6}M${o.x + o.len} ${o.y - 6}V${o.y + 6}` : `M${o.x - 6} ${o.y}H${o.x + 6}M${o.x - 6} ${o.y + o.len}H${o.x + 6}`} stroke={INK} strokeWidth={1.8} />
             </g>
           );
@@ -143,7 +148,7 @@ const WorldArt = memo(function WorldArt({ layout, lang, labelK }: { layout: Layo
         <text x={8} y={21} fontFamily={SERIF} fontStyle="italic" fontSize={7.6} fill={INK}>{lang === 'fi' ? 'Piirros 1 · kuvitteellinen · ei mittakaavassa' : 'Drawing 1 · fictional · not to scale'}</text>
       </g>
       {labelSpots(layout, lang).map((r) => (
-        <text key={'t' + r.id} x={r.x} y={r.y} textAnchor={r.anchor} fontFamily={SERIF} fontStyle="italic" fontSize={13 * labelK} fill={INK} opacity={0.88} letterSpacing={0.6} stroke={FLOOR.concrete} strokeWidth={3 * labelK} paintOrder="stroke" style={{ pointerEvents: 'none' }}>{r.text}</text>
+        <text key={'t' + r.id} x={r.x} y={r.y} textAnchor={r.anchor} fontFamily={SERIF} fontStyle="italic" fontSize={13 * labelK} fill={INK} opacity={0.88} letterSpacing={0.6} stroke={draw ? '#FFFDF5' : FLOOR.concrete} strokeWidth={3 * labelK} paintOrder="stroke" style={{ pointerEvents: 'none' }}>{r.text}</text>
       ))}
     </g>
   );
@@ -160,6 +165,11 @@ export interface SceneProps {
   worldOverlay?: ReactNode;
   highlight?: Set<string>;
   interactive?: boolean;
+  view?: View;
+  selected?: string | null;
+  onSelect?: (id: string | null) => void;
+  /** Draw the symbol legend (Selite). */
+  legend?: boolean;
 }
 
 export function Scene(p: SceneProps) {
@@ -174,29 +184,33 @@ export function Scene(p: SceneProps) {
   const hov = p.hover ? layout.controls.find((c) => c.id === p.hover) : undefined;
   const s = 1 / z;
   // Room names keep a readable on-screen size (about 11 px) when the whole plan is fitted onto a phone.
+  const view: View = p.view ?? 'kuva';
+  const draw = view === 'piirustus';
   const labelK = Math.min(2.2, Math.max(1, 11 / (13 * z)));
 
   return (
     <svg width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`} role="group" aria-label={layout.name[lang]} style={{ display: 'block', touchAction: 'none', userSelect: 'none' }}>
       <Defs />
-      <rect width={size.w} height={size.h} fill={PAPER} onClick={() => p.setOpen(null)} />
+      <rect width={size.w} height={size.h} fill={draw ? DRAW_BG : PAPER} onClick={() => { p.setOpen(null); p.onSelect?.(null); }} />
       <g transform={`translate(${tx} ${ty}) scale(${z})`}>
-        <WorldArt layout={layout} lang={lang} labelK={labelK} />
+        <WorldArt layout={layout} lang={lang} labelK={labelK} view={view} />
         {indicator && (
           <g transform={`translate(${indicator.x} ${indicator.y}) rotate(${indicator.rot})`}>
             <DecorSymbol kind="indicator" w={indicator.w ?? 150} h={indicator.h ?? 34} modes={layout.modes} activeMode={run?.activeMode ?? null} settling={settling} lang={lang} />
           </g>
         )}
-        {layout.controls.map((c) => {
+        {/* Swing objects first: their large hit area must sit under neighbouring objects, not over them. */}
+        {[...layout.controls].sort((a, b) => Number(!!CONTROL_KINDS[b.kind].swing) - Number(!!CONTROL_KINDS[a.kind].swing)).map((c) => {
           const sid = run ? run.states[c.id] : c.initial;
           const si = Math.max(0, c.states.findIndex((st) => st.id === sid));
           const b = controlBox(c);
           const lab = stateLabel(c, sid)[lang];
-          const active = p.hover === c.id || p.highlight?.has(c.id);
+          const active = p.hover === c.id || p.highlight?.has(c.id) || p.selected === c.id;
+          const ro = isReadonlyKind(c.kind);
           const pulse = run?.lastChanged?.id === c.id ? run.lastChanged.n : 0;
           return (
             <g key={c.id} transform={`translate(${c.x} ${c.y}) rotate(${c.rot})`}
-              data-cid={c.id} data-state={sid}
+              data-cid={c.id} data-state={sid} data-selected={p.selected === c.id ? '1' : undefined}
               className={interactive ? 'ctl' : undefined}
               tabIndex={interactive ? 0 : undefined} role={interactive ? 'button' : undefined}
               aria-label={`${c.id} ${c.name[lang]}: ${lab}`}
@@ -207,6 +221,10 @@ export function Scene(p: SceneProps) {
               onClick={(e) => {
                 if (!interactive || p.dragged.current) return;
                 e.stopPropagation();
+                p.onSelect?.(c.id);
+                if (ro) { p.setOpen(null); return; }
+                // On touch the first tap only inspects; a tap on the selected object operates it.
+                if ((e.nativeEvent as PointerEvent).pointerType === 'touch' && p.selected !== c.id) { p.setOpen(null); return; }
                 if (c.states.length > 2) p.setOpen(p.open === c.id ? null : c.id);
                 else { p.setOpen(null); p.onControl?.(c.id); }
               }}
@@ -214,22 +232,26 @@ export function Scene(p: SceneProps) {
                 if (!interactive) return;
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault(); e.stopPropagation();
+                  p.onSelect?.(c.id);
+                  if (ro) return;
                   if (c.states.length > 2) p.setOpen(p.open === c.id ? null : c.id); else p.onControl?.(c.id);
                 } else if (e.key === 'Escape') p.setOpen(null);
               }}
               style={{ cursor: interactive ? 'pointer' : undefined, outline: 'none' }}>
-              <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} />
+              <g transform={c.flip ? 'scale(-1 1)' : undefined}>
+                <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} names={c.states.map((x) => x.label[lang])} view={view === 'kuva' ? 'kuva' : 'piirustus'} />
+              </g>
               <rect x={-Math.max(b.lw + 10, 40 * s) / 2} y={-Math.max(b.lh + 10, 40 * s) / 2 + b.lcy} width={Math.max(b.lw + 10, 40 * s)} height={Math.max(b.lh + 10, 40 * s)} fill="transparent" />
               {pulse > 0 && <circle key={pulse} className="pulse" r={Math.max(b.lw, b.lh) / 2 + 4} fill="none" stroke={AMBER} strokeWidth={2} />}
               {active && <rect x={-b.lw / 2 - 4} y={-b.lh / 2 - 4 + b.lcy} width={b.lw + 8} height={b.lh + 8} rx={5} fill="none" stroke={TEAL} strokeWidth={1.5} vectorEffect="non-scaling-stroke" style={{ pointerEvents: 'none' }} />}
             </g>
           );
         })}
-        {rel > 1.7 && layout.controls.map((c) => {
+        {(rel > 1.7 || view !== 'kuva') && layout.controls.map((c) => {
           const b = controlBox(c);
           return (
-            <text key={c.id} x={c.x} y={c.y + b.h / 2 + 11 * s} textAnchor="middle" fontFamily={MONO} fontSize={10 * s} fill={INK} opacity={0.78} style={{ pointerEvents: 'none' }}>
-              {c.id}{rel > 3 ? ` · ${c.name[lang]}` : ''}
+            <text key={c.id} x={c.x} y={c.y + (CONTROL_KINDS[c.kind].swing ? 14 : b.h / 2) + 11 * s} textAnchor="middle" fontFamily={MONO} fontSize={10 * s} fill={INK} opacity={0.78} style={{ pointerEvents: 'none' }}>
+              {c.id}{rel > 3 || (view === 'tunnukset' && rel > 1.2) ? ` · ${c.name[lang]}` : ''}
             </text>
           );
         })}
@@ -278,8 +300,8 @@ export function Scene(p: SceneProps) {
           );
         })()}
       </g>
-      <rect width={size.w} height={size.h} fill="url(#vignette)" style={{ pointerEvents: 'none' }} />
-      <rect width={size.w} height={size.h} filter="url(#paper)" style={{ pointerEvents: 'none' }} />
+      {!draw && <rect width={size.w} height={size.h} fill="url(#vignette)" style={{ pointerEvents: 'none' }} />}
+      {!draw && <rect width={size.w} height={size.h} filter="url(#paper)" style={{ pointerEvents: 'none' }} />}
       {p.children}
     </svg>
   );

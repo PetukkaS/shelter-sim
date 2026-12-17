@@ -28,7 +28,7 @@ export function hash53(s: string): string {
  */
 function rules(l: Layout) {
   return {
-    controls: l.controls.map((c) => ({ id: c.id, initial: c.initial, states: c.states.map((s) => s.id) })).sort((a, b) => a.id.localeCompare(b.id)),
+    controls: l.controls.map((c) => ({ id: c.id, initial: c.initial, states: c.states.map((s) => s.id), observe: c.observe })).sort((a, b) => a.id.localeCompare(b.id)),
     modes: l.modes.map((m) => ({ id: m.id, requires: m.requires })),
   };
 }

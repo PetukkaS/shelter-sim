@@ -6,9 +6,9 @@ const sets = (o: Record<string, string>): Action[] => Object.entries(o).map(([c,
 
 export const PROOFS: Record<string, Record<string, Action[]>> = {
   kerrostalo: {
-    yo: [S('PV1', 'off'), S('PV2', 'off'), S('JS1', 'extended'), S('KY1', 'night'), S('VA1', 'break'), S('VA1', 'rest'), { t: 'request', m: 'yo' }, { t: 'wait', ms: 4000 }, { t: 'activate' }],
-    ilta: [S('KA1', 'closed'), S('JS1', 'retracted'), S('KY1', 'evening'), S('VA1', 'break'), S('PV1', 'on'), S('LV1', 'on'), { t: 'request', m: 'ilta' }, { t: 'activate' }],
-    paiva: [S('LV1', 'off'), S('PV1', 'on'), S('PV2', 'on'), S('JS1', 'retracted'), S('KY1', 'day'), S('VA1', 'work'), S('IV1', 'on'), { t: 'request', m: 'paiva' }, { t: 'activate' }],
+    a: [...sets({ LU1: 'closed', KU1: 'closed', IK1: 'low', PE1: 'open', VA1: 'open', SK1: 'mains', PV1: 'on', PV2: 'on' }), { t: 'request', m: 'a' }, { t: 'activate' }],
+    b: [...sets({ SK1: 'backup', VG1: 'run', IK1: 'high', SU1: 'inline', VS1: 'open', PV2: 'off', KA1: 'open' }), { t: 'request', m: 'b' }, { t: 'activate' }],
+    c: [...sets({ KU1: 'open', LU1: 'open', VG1: 'off', SK1: 'off', IK1: 'off', SU1: 'idle', VA1: 'closed', PE1: 'closed', VS1: 'closed', PV1: 'off', KA1: 'closed' }), { t: 'request', m: 'c' }, { t: 'activate' }],
   },
   koulu: {
     yo: [...sets({ LA: 'off', LB: 'off', LR: 'off', LU: 'off', TA: 'stacked', TB: 'stacked', TR: 'stacked', OA: 'closed', OB: 'closed', OR: 'closed', IA: 'off', IR: 'off', JA: 'extended', KV: 'closed', KS: 'night' }), S('VS', 'break'), S('VS', 'rest'), { t: 'request', m: 'yo' }, { t: 'wait', ms: 4000 }, { t: 'activate' }],

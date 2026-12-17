@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { apartment } from '../data/apartment';
+import { school as apartment } from '../data/school';
 import { PROOFS } from '../data/proofs';
 import { play, startRun, meterMoving, tick, STEP_MS } from './engine';
 import { challengeFingerprint, layoutFingerprint } from './fingerprint';
@@ -108,7 +108,7 @@ describe('save versioning against layout definitions', () => {
     expect(r.latched.tauko).toBe(true);
     writeSave(l, { mode: 'challenge', free: startRun(l), ch: r, order: ['yo'], idx: 0, refCol: 'yo' });
     const edited = L();
-    edited.modes.find((m) => m.id === 'yo')!.requires.PV1 = 'on'; // same IDs, different rules
+    edited.modes.find((m) => m.id === 'yo')!.requires.LA = 'on'; // same IDs, different rules
     const s = loadSave(edited)!;
     expect(s.dropped).toContain('rules');
     expect(s.blob.ch?.status).toBe('playing');
@@ -133,24 +133,24 @@ describe('save versioning against layout definitions', () => {
     const edited = L();
     edited.challenges = edited.challenges.filter((c) => c.id !== 'yo');
     edited.modes = edited.modes.filter((m) => m.id !== 'yo');
-    edited.controls = edited.controls.filter((c) => c.id !== 'PV1');
-    for (const m of edited.modes) delete m.requires.PV1;
+    edited.controls = edited.controls.filter((c) => c.id !== 'LA');
+    for (const m of edited.modes) delete m.requires.LA;
     const s = loadSave(edited)!;
     expect(s.blob.ch).toBeNull();
     expect(s.blob.free.requestedMode).toBeNull();
     expect(s.blob.refCol).toBeNull();
     expect(s.blob.order).toEqual(['ilta']);
     expect(s.blob.idx).toBe(0);
-    expect(s.blob.free.states.PV1).toBeUndefined();
+    expect(s.blob.free.states.LA).toBeUndefined();
   });
   it('v0.5 saves (no version, no fingerprint) load safely: states kept, victory and meter dropped', () => {
     const l = L();
     const r = won(l);
     // exactly what v0.5 wrote
-    store.setItem('shelter-sim:v1:save:' + l.id, JSON.stringify({ mode: 'challenge', free: { ...startRun(l), states: { ...startRun(l).states, PV1: 'on' } }, ch: r, order: ['yo', 'ilta', 'paiva'], idx: 0, refCol: 'ilta' }));
+    store.setItem('shelter-sim:v1:save:' + l.id, JSON.stringify({ mode: 'challenge', free: { ...startRun(l), states: { ...startRun(l).states, LA: 'on' } }, ch: r, order: ['yo', 'ilta', 'paiva'], idx: 0, refCol: 'ilta' }));
     const s = loadSave(l)!;
     expect(s.migrated).toBe(true);
-    expect(s.blob.free.states.PV1).toBe('on');
+    expect(s.blob.free.states.LA).toBe('on');
     expect(s.blob.ch?.status).toBe('playing');
     expect(s.blob.ch?.meters.calm).toBe(0);
     expect(s.blob.mode).toBe('challenge');

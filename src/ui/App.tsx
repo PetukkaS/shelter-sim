@@ -7,8 +7,11 @@ import type { Tab } from './Header';
 import { Game } from './Game';
 import { Editor } from './Editor';
 import { tr } from '../i18n';
+import { Catalogue } from './Catalogue';
 
 export default function App() {
+  // ?catalogue shows the equipment catalogue on its own page (also used for visual checks)
+  const catalogueOnly = new URLSearchParams(location.search).has('catalogue');
   const [lang, setLangState] = useState<Lang>(getLang);
   const setLang = (l: Lang) => { setLangState(l); setLangStore(l); document.documentElement.lang = l; };
   const [sel, setSel] = useState<{ kind: 'bundled' | 'user'; id: string }>({ kind: 'bundled', id: DEFAULT_LAYOUT.id });
@@ -50,6 +53,7 @@ export default function App() {
   const onBackToEdit = () => { setPlayCopy(null); setTab('edit'); };
   const playDraft = (l: Layout) => { setPlayCopy(l); setMode('free'); setTab('free'); };
 
+  if (catalogueOnly) return <div className="app"><div className="cat-page"><Catalogue lang={lang} standalone /></div></div>;
   return (
     <div className="app">
       <Header lang={lang} setLang={setLang} tab={tab} layout={tab === 'edit' ? null : layout} onTab={onTab} canChallenge={canChallenge}

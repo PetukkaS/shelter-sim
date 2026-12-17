@@ -1,3 +1,4 @@
+import { isReadonlyKind } from './kinds';
 import type { Action, Challenge, Control, Failure, L10n, Layout, Mode, Pred, Run } from './types';
 
 export const STEP_MS = 50;
@@ -10,6 +11,26 @@ export const challengeOf = (l: Layout, run: Pick<Run, 'challengeId'>): Challenge
 export function stateLabel(c: Control, sid: string): L10n {
   return c.states.find((s) => s.id === sid)?.label ?? { fi: sid, en: sid };
 }
+
+/** Reading of every read-only instrument, from the current states of the other objects. */
+export function deriveStates(l: Layout, states: Record<string, string>): Record<string, string> {
+  let out = states;
+  for (const c of l.controls) {
+    if (!isReadonlyKind(c.kind)) continue;
+    let show = c.observe?.fallback ?? c.initial;
+    for (const r of c.observe?.rules ?? []) {
+      if (Object.entries(r.when).every(([k, v]) => states[k] === v)) { show = r.show; break; }
+    }
+    if (!c.states.some((s) => s.id === show)) show = c.initial;
+    if (out[c.id] !== show) out = out === states ? { ...states, [c.id]: show } : { ...out, [c.id]: show };
+  }
+  return out;
+}
+/** Re-derive instruments on a run (used after loading a save). */
+export const withDerived = (l: Layout, run: Run): Run => {
+  const states = deriveStates(l, run.states);
+  return states === run.states ? run : { ...run, states };
+};
 
 export function initialStates(l: Layout): Record<string, string> {
   const o: Record<string, string> = {};
@@ -83,7 +104,8 @@ export function activeModeHolds(l: Layout, run: Run): boolean {
 }
 
 /** Update latches and invalidate an active configuration that no longer holds. */
-function refresh(l: Layout, run: Run): Run {
+function refresh(l: Layout, run0: Run): Run {
+  const run = withDerived(l, run0);
   const ch = challengeOf(l, run);
   let latched = run.latched;
   for (const ms of ch?.milestones ?? []) {
@@ -99,7 +121,7 @@ function refresh(l: Layout, run: Run): Run {
 
 export function setState(l: Layout, run: Run, cid: string, sid: string): Run {
   const c = ctl(l, cid);
-  if (!c || !c.states.some((s) => s.id === sid) || run.states[cid] === sid) return run;
+  if (!c || isReadonlyKind(c.kind) || !c.states.some((s) => s.id === sid) || run.states[cid] === sid) return run;
   const visited = { ...run.visited, [cid]: run.visited[cid]?.includes(sid) ? run.visited[cid] : [...(run.visited[cid] ?? []), sid] };
   return refresh(l, {
     ...run, states: { ...run.states, [cid]: sid }, visited, moves: run.moves + 1,
@@ -110,7 +132,7 @@ export function setState(l: Layout, run: Run, cid: string, sid: string): Run {
 /** Binary toggle, or next state for multi-state controls. */
 export function cycleState(l: Layout, run: Run, cid: string): Run {
   const c = ctl(l, cid);
-  if (!c) return run;
+  if (!c || isReadonlyKind(c.kind)) return run;
   const i = c.states.findIndex((s) => s.id === run.states[cid]);
   return setState(l, run, cid, c.states[(i + 1) % c.states.length].id);
 }

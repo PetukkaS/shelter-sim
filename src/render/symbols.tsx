@@ -1,24 +1,15 @@
 import type { ReactElement } from 'react';
 import type { ControlKind, DecorKind, Lang, Mode } from '../engine/types';
 import { AMBER, INK, MONO, PAPER, SERIF, TEAL } from './palette';
+import { Box, ln, shadow, thin } from './art';
+import type { SymProps } from './art';
+import { Damper, Duct, ElCab, FanUnit, FilterUnit, FuelCan, Gauge, Generator, PDoor, PHatch, Panel, CableTray, PipeRun, Toilet, Valve, WaterTank } from './equipment';
+import { LineSymbol } from './linesym';
 
-const ln = { stroke: INK, strokeWidth: 1.1, fill: 'none', strokeLinejoin: 'round', strokeLinecap: 'round' } as const;
-const thin = { ...ln, strokeWidth: 0.65 } as const;
-const shadow = { fill: INK, opacity: 0.16 } as const;
+export type { SymProps };
+export type View = 'kuva' | 'tunnukset' | 'piirustus';
 
-/** Double-outlined rectangle used by most furniture. */
-function Box({ x, y, w, h, r = 2.5, fill = PAPER, inset = 1.7 }: { x: number; y: number; w: number; h: number; r?: number; fill?: string; inset?: number }) {
-  return (
-    <g>
-      <rect x={x + 1.6} y={y + 2.4} width={w} height={h} rx={r} {...shadow} />
-      <rect x={x + 3} y={y + 4} width={w} height={h} rx={r} {...shadow} opacity={0.07} />
-      <rect {...ln} x={x} y={y} width={w} height={h} rx={r} fill={fill} />
-      <rect x={x + inset} y={y + inset} width={w - inset * 2} height={h - inset * 2} rx={Math.max(0, r - 1)} {...thin} />
-    </g>
-  );
-}
 
-export type SymProps = { si: number; n: number; len?: number; lang: Lang; stateLabel: string; names?: string[] };
 
 function Lamp({ si }: SymProps) {
   const on = si === 1;
@@ -348,8 +339,10 @@ function Boards({ si, len = 200 }: SymProps) {
 const SYMBOLS: Record<ControlKind, (p: SymProps) => ReactElement> = {
   lamp: Lamp, desklamp: DeskLamp, reading: Reading, switch: Switch, divider: Divider, sign: Sign, selector: Selector,
   cupboard: Cupboard, bin: Bin, chairs: Chairs, hatch: Hatch, door: Door, vent: Vent, boards: Boards,
+  pdoor: PDoor, phatch: PHatch, fanunit: FanUnit, filter: FilterUnit, valve: Valve, damper: Damper, gauge: Gauge, panel: Panel, elcab: ElCab, generator: Generator, watertank: WaterTank, toilet: Toilet,
 };
-export function ControlSymbol(p: SymProps & { kind: ControlKind }) {
+export function ControlSymbol(p: SymProps & { kind: ControlKind; view?: View }) {
+  if (p.view === 'piirustus') return <LineSymbol {...p} />;
   const C = SYMBOLS[p.kind];
   return <C {...p} />;
 }
@@ -513,6 +506,10 @@ export function DecorSymbol({ kind, w, h, modes, activeMode, settling, lang }: {
           <path d={`M${x + 8} ${y + 2}V${y + 20}M${x + w - 14} ${y + 2}V${y + 20}`} {...thin} />
         </g>
       );
+    case 'duct': return <Duct w={w} h={h} />;
+    case 'pipe': return <PipeRun w={w} h={h} />;
+    case 'cabletray': return <CableTray w={w} h={h} />;
+    case 'fuelcan': return <FuelCan />;
     case 'indicator': {
       const ms = modes ?? [];
       const gap = w / Math.max(ms.length, 1);

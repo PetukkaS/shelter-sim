@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import type { Lang, Layout, Run } from '../engine/types';
 import { matchingModes, stateLabel } from '../engine/engine';
+import { isReadonlyKind } from '../engine/kinds';
+import { TERMS } from '../engine/terminology';
 import { lt, tr } from '../i18n';
 import { controlBox } from '../render/Scene';
 import type { Cam } from '../render/useCamera';
@@ -77,7 +79,7 @@ export function LineCard(p: CardProps) {
     const c = layout.controls.find((x) => x.id === cid)!;
     const cur = run.states[c.id];
     return (
-      <tr key={c.id} className={`row ${p.hover === c.id ? 'hot' : ''}`} data-cid={c.id} tabIndex={0}
+      <tr key={c.id} className={`row ${p.hover === c.id ? 'hot' : ''} ${isReadonlyKind(c.kind) ? 'ro' : ''}`} data-cid={c.id} tabIndex={0}
         onPointerEnter={() => p.setHover(c.id)} onPointerLeave={() => p.setHover(null)}
         onFocus={() => p.setHover(c.id)} onBlur={() => p.setHover(null)}
         onClick={() => p.onPick(c.id, c.x, c.y)} onKeyDown={(e) => { if (e.key === 'Enter') p.onPick(c.id, c.x, c.y); }}>
@@ -120,7 +122,7 @@ export function LineCard(p: CardProps) {
                 {layout.modes.map((m) => (
                   <th key={m.id} className={m.id === p.refCol ? 'ref' : ''}>
                     <button className="colbtn" aria-pressed={m.id === p.refCol} title={tr(lang, 'reference')}
-                      onClick={() => p.setRefCol(m.id === p.refCol ? null : m.id)}>{m.name[lang]}</button>
+                      onClick={() => p.setRefCol(m.id === p.refCol ? null : m.id)}>{m.name[lang]}{m.term && <span className="termtag">{TERMS[m.term][lang]}</span>}</button>
                     {matches.includes(m.id) && <span className="tick" title={tr(lang, 'matches')}>●</span>}
                   </th>
                 ))}

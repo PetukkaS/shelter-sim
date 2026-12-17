@@ -1,6 +1,6 @@
 import { importJson, exportJson, roundTrips } from './engine/io';
 import { challengeFingerprint, layoutFingerprint } from './engine/fingerprint';
-import { activeModeHolds, startRun } from './engine/engine';
+import { activeModeHolds, startRun, withDerived } from './engine/engine';
 import type { Layout, Run } from './engine/types';
 
 /** Storage keys keep the original namespace so existing browsers keep their data. */
@@ -56,6 +56,7 @@ export function reconcileRun(layout: Layout, r0: unknown, trustedFp: boolean): R
     status: trustedFp && r.status === 'won' ? 'won' : 'playing',
     broken: trustedFp ? !!r.broken : false,
   };
+  run = withDerived(layout, run);
   // Even with a matching fingerprint an active mode must still hold; recompute rather than trust.
   if (run.activeMode && !activeModeHolds(layout, run)) run = { ...run, activeMode: null };
   if (run.status === 'won' && !(ch && run.activeMode === ch.target)) run = { ...run, status: 'playing' };
@@ -158,3 +159,8 @@ export const getUnreadableDraft = (): string | null => get('draft-unreadable');
 
 export const getLang = (): 'fi' | 'en' => (get('lang') === 'en' ? 'en' : 'fi');
 export const setLangStore = (l: 'fi' | 'en') => { set('lang', l); };
+
+/** Drawing view preference. Kept apart from run saves so switching views never touches progress. */
+export type ViewPref = 'kuva' | 'tunnukset' | 'piirustus';
+export function loadView(): ViewPref { const v = get('view'); return v === 'tunnukset' || v === 'piirustus' ? v : 'kuva'; }
+export function saveView(v: ViewPref): void { set('view', v); }
