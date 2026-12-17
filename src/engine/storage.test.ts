@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { school as apartment } from '../data/school';
-import { PROOFS } from '../data/proofs';
+import { school as apartment } from '../data/legacy/school';
+import { LEGACY_PROOFS } from '../data/legacy/proofs';
 import { play, startRun, meterMoving, tick, STEP_MS } from './engine';
 import { challengeFingerprint, layoutFingerprint } from './fingerprint';
 import { exportJson, importJson, roundTrips } from './io';
@@ -20,7 +20,7 @@ beforeEach(() => { store = new MemStore(); (globalThis as unknown as { localStor
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 const L = (): Layout => clone(apartment);
-const won = (l: Layout) => play(l, startRun(l, 'yo'), PROOFS[l.id].yo);
+const won = (l: Layout) => play(l, startRun(l, 'yo'), LEGACY_PROOFS[l.id].yo);
 
 describe('names and shared limits', () => {
   const named = (n: number): Layout => ({ ...editableCopy(L()), name: { fi: 'x'.repeat(n), en: 'x'.repeat(n) } });
@@ -139,8 +139,8 @@ describe('save versioning against layout definitions', () => {
     expect(s.blob.ch).toBeNull();
     expect(s.blob.free.requestedMode).toBeNull();
     expect(s.blob.refCol).toBeNull();
-    expect(s.blob.order).toEqual(['ilta']);
-    expect(s.blob.idx).toBe(0);
+    expect(s.blob.order).toEqual(['ilta', 'paiva']); // challenges absent from the saved order are appended
+    expect(s.blob.idx).toBe(1);
     expect(s.blob.free.states.LA).toBeUndefined();
   });
   it('v0.5 saves (no version, no fingerprint) load safely: states kept, victory and meter dropped', () => {
@@ -179,5 +179,22 @@ describe('idle frames', () => {
     expect(meterMoving(l, { ...w, meters: { calm: 100 } })).toBe(false);
     expect(meterMoving(l, { ...w, meters: { calm: 50 } })).toBe(true);
     expect(tick(l, w, STEP_MS).simMs).toBe(w.simMs + STEP_MS);
+  });
+});
+
+describe('v0.7.1 storage recovery', () => {
+  it('a v0.5 named shelter (bare layout, no envelope) still opens', () => {
+    const l = blankLayout();
+    store.setItem('shelter-sim:v1:user:' + l.id, JSON.stringify(l));
+    expect(getUser(l.id)?.id).toBe(l.id);
+  });
+  it('an unreadable draft stays in place when the backup cannot be written, and the text is returned', () => {
+    store.setItem('shelter-sim:v1:draft', '{broken');
+    const orig = store.setItem.bind(store);
+    store.setItem = (k: string, v: string) => { if (k.endsWith('draft-unreadable')) throw new Error('quota'); orig(k, v); };
+    const d = loadDraft();
+    store.setItem = orig;
+    expect(d.recovered).toBe('{broken');
+    expect(store.getItem('shelter-sim:v1:draft')).toBe('{broken');
   });
 });

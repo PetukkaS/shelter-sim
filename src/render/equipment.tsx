@@ -428,3 +428,127 @@ export function FuelCan() {
     </g>
   );
 }
+
+/* ------------------------------------------------------------ gas-tight door
+ * Lighter than the pressure door: thin leaf, gasket loop along the frame, two lever latches. */
+export function GDoor({ si }: SymProps) {
+  const open = si === 1;
+  const Leaf = () => (
+    <g>
+      <rect x={1.2} y={-2.6} width={60} height={6.4} rx={1} {...shadow} />
+      <rect {...ln} x={0} y={-3.4} width={60} height={6.8} rx={1} fill={FACE} />
+      <path d="M3 -1.6H57M3 1.6H57" {...hair} strokeDasharray="1.5 1.5" />
+      <rect {...thin} x={24} y={-2.2} width={12} height={4.4} fill={PAPER} />
+    </g>
+  );
+  return (
+    <g>
+      {[-1, 1].map((s) => (
+        <g key={s}>
+          <rect {...ln} x={s < 0 ? -35 : 29} y={-7} width={6} height={14} fill="url(#hatch)" />
+          <rect {...ln} x={s < 0 ? -35 : 29} y={-7} width={6} height={14} fill={PAPER} opacity={0.5} />
+        </g>
+      ))}
+      {/* gasket seat in the frame, drawn as a teal strip */}
+      <path d="M-29 0H29" stroke={TEAL} strokeWidth={2.6} opacity={open ? 0.25 : 0.85} strokeLinecap="round" />
+      {open ? (
+        <g>
+          <path d="M30 0A60 60 0 0 0 -30 -60" {...thin} strokeDasharray="3 3" />
+          <g transform="translate(-30 0) rotate(-90)"><Leaf /></g>
+          <circle cx={-30} cy={0} r={2.2} {...ln} fill={INK} />
+        </g>
+      ) : (
+        <g>
+          <g transform="translate(-30 0)"><Leaf /></g>
+          {[-14, 14].map((x) => (
+            <g key={x} transform={`translate(${x} 0)`}><circle r={2.4} {...ln} fill={PAPER} /><path d="M0 0L7 -6" {...ln} strokeWidth={1.8} /><circle cx={7} cy={-6} r={1.3} fill={INK} /></g>
+          ))}
+          <circle cx={-30} cy={0} r={2} {...ln} fill={INK} />
+          <path d="M30 0A60 60 0 0 0 -30 -60" {...thin} strokeDasharray="1 4" opacity={0.4} />
+        </g>
+      )}
+    </g>
+  );
+}
+
+/* ------------------------------------------------------------- escape hatch */
+export function PEsc({ si }: SymProps) {
+  const open = si === 1;
+  return (
+    <g>
+      <Box x={-23} y={-23} w={46} h={46} r={2} />
+      <circle {...ln} r={17} fill={open ? INK : STEEL} />
+      {open ? (
+        <g>
+          <path d="M-7 -15V15M7 -15V15" stroke={PAPER} strokeWidth={1.6} />
+          {[-10, -3, 4, 11].map((y) => <path key={y} d={`M-7 ${y}H7`} stroke={PAPER} strokeWidth={1.4} />)}
+          <path d="M-15 -15A21 21 0 0 1 15 -15" {...ln} strokeDasharray="3 2" />
+        </g>
+      ) : (
+        <g>
+          <circle {...thin} r={13} />
+          <path d="M-13 0H13M0 -13V13" {...ln} strokeWidth={1.2} />
+          <circle r={4} {...ln} fill={PAPER} /><path d="M0 0L9 -3" {...ln} strokeWidth={2.2} />
+          {[0, 90, 180, 270].map((a) => <circle key={a} cx={Math.cos(rad(a + 45)) * 15} cy={Math.sin(rad(a + 45)) * 15} r={1.2} fill={INK} />)}
+        </g>
+      )}
+      {/* green-style exit arrow plate, drawn in teal so it reads as an exit route */}
+      <rect x={-8} y={19} width={16} height={7} rx={1} fill={TEAL} stroke={INK} strokeWidth={0.6} transform="translate(0 -1)" />
+      <path d="M-4 22.5H4M1 20L4 22.5L1 25" stroke={PAPER} strokeWidth={1} fill="none" />
+    </g>
+  );
+}
+
+/* ------------------------------------------- supply-water and sewer valves */
+function BandValve({ si, band }: { si: number; band: string }) {
+  const open = si === 1;
+  return (
+    <g>
+      <rect x={-21} y={-3} width={46} height={11} rx={2} {...shadow} />
+      <rect {...ln} x={-23} y={-5.5} width={46} height={11} fill={PAPER} />
+      <rect x={-23} y={-5.5} width={9} height={11} fill={band} stroke={INK} strokeWidth={0.6} />
+      <rect x={14} y={-5.5} width={9} height={11} fill={band} stroke={INK} strokeWidth={0.6} />
+      <Flange x={-14.5} y={-9} w={3.6} h={18} /><Flange x={10.9} y={-9} w={3.6} h={18} />
+      <circle {...ln} r={8} fill={STEEL} />
+      <g transform={`rotate(${open ? 0 : 45})`}>
+        <circle {...ln} r={11.5} fill="none" strokeWidth={1.8} />
+        <path d="M-11 0H11M0 -11V11" {...ln} strokeWidth={1.2} />
+      </g>
+      <circle r={2.6} {...ln} fill={open ? PAPER : INK} />
+    </g>
+  );
+}
+export const WValve = ({ si }: SymProps) => <BandValve si={si} band="#8FB4C8" />;
+/** Sewer valve: flap seen from above instead of a hand wheel, brown band. */
+export function SValve({ si }: SymProps) {
+  const open = si === 1;
+  return (
+    <g>
+      <rect x={-21} y={-3} width={46} height={11} rx={2} {...shadow} />
+      <rect {...ln} x={-23} y={-5.5} width={46} height={11} fill={PAPER} />
+      <rect x={-23} y={-5.5} width={9} height={11} fill="#B79468" stroke={INK} strokeWidth={0.6} />
+      <rect x={14} y={-5.5} width={9} height={11} fill="#B79468" stroke={INK} strokeWidth={0.6} />
+      <rect {...ln} x={-9} y={-11} width={18} height={22} rx={3} fill={STEEL} />
+      <path d={open ? 'M-5 0H5' : 'M0 -7V7'} {...ln} strokeWidth={3} />
+      <path d={open ? 'M-5 -7L-5 7' : 'M-6 -3H6'} {...thin} />
+      <rect x={-3} y={-14} width={6} height={4} fill={INK} />
+    </g>
+  );
+}
+
+/* ------------------------------------------------------------ line cabinet
+ * Wall cabinet with numbered inspection rows. It is the clickable entry to a line card. */
+export function LinjaKaappi() {
+  return (
+    <g>
+      <Box x={-26} y={-17} w={52} h={34} r={2} fill={FACE} />
+      <rect {...thin} x={-21} y={-12} width={42} height={24} fill={PAPER} />
+      {[-7, -1, 5].map((y, i) => (
+        <g key={y}><circle cx={-16} cy={y + 2} r={2.2} {...ln} fill={i === 1 ? AMBER : PAPER} /><path d={`M-11 ${y + 2}H${14 - i * 4}`} {...thin} /></g>
+      ))}
+      <rect x={-8} y={13} width={16} height={6} rx={1} fill={PAPER} stroke={INK} strokeWidth={0.8} />
+      <text y={18} textAnchor="middle" fontFamily="ui-monospace,monospace" fontSize={5.2} fill={INK}>LINJAT</text>
+      <circle cx={22} cy={0} r={1.4} fill={INK} />
+    </g>
+  );
+}

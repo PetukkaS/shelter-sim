@@ -1,79 +1,105 @@
 import { base, ch, ctrl, dec, L, mode, room } from './build';
-import type { Layout } from '../engine/types';
+import type { Control, Layout } from '../engine/types';
 
-const paiva = { LA: 'on', LB: 'on', LR: 'on', LU: 'on', TA: 'set', TB: 'set', TR: 'set', OA: 'open', OB: 'open', OR: 'open', IA: 'on', IR: 'on', KS: 'day', VS: 'work', JA: 'retracted' };
-const ilta = { LA: 'off', LB: 'off', LR: 'on', LU: 'on', TA: 'stacked', TB: 'stacked', TR: 'set', OA: 'closed', OB: 'closed', OR: 'open', IA: 'on', IR: 'off', KS: 'evening', VS: 'break', JA: 'retracted' };
-const yo = { LA: 'off', LB: 'off', LR: 'off', LU: 'off', TA: 'stacked', TB: 'stacked', TR: 'stacked', OA: 'closed', OB: 'closed', OR: 'closed', IA: 'off', IR: 'off', KS: 'night', VS: 'rest', JA: 'extended', KV: 'closed' };
+/** Fictional school shelter with three lines in separate areas. PA1 is shared by the power and water lines. */
+const DOORS = { PO1: 'closed', KO1: 'closed', PL1: 'closed' };
+const READY = { ...DOORS, IK1: 'low', PE1: 'open', PE2: 'open', SU1: 'idle', VA1: 'open', VG1: 'off', VV1: 'open', VV2: 'open', VJ1: 'open', VJ2: 'open' };
+const BYPASS = { ...DOORS, IK1: 'high', PE1: 'open', PE2: 'open', SU1: 'idle', VA1: 'open', VV1: 'open', VV2: 'open', VJ1: 'open', VJ2: 'open' };
+const SEALED = { ...DOORS, IK1: 'off', PE1: 'closed', PE2: 'closed', VA1: 'closed', VV1: 'closed', VV2: 'closed', VJ1: 'closed', VJ2: 'closed' };
+const FILTER = { ...DOORS, IK1: 'high', PE1: 'open', PE2: 'half', SU1: 'inline', VA1: 'open', VV1: 'closed', VV2: 'open', VJ1: 'closed', VJ2: 'closed' };
+const REST = { SK1: 'mains', VG1: 'off', SU1: 'idle' };
 
-export const school: Layout = base({
+const gauge: Control = {
+  ...ctrl('GA1', 'gauge', 'mittarit', 'Virtausmittari', 'Flow gauge', 805, 205), initial: 'mid',
+  observe: { rules: [{ when: { IK1: 'high', PE1: 'open', VA1: 'open' }, show: 'high' }, { when: { IK1: 'high' }, show: 'mid' }, { when: { IK1: 'low' }, show: 'mid' }], fallback: 'low' },
+  note: L('Kuvitteellinen lukema: seuraa puhaltimen, pellin ja venttiilin asentoa.', 'Fictional reading: follows fan, damper and valve positions.'),
+};
+const panel: Control = {
+  ...ctrl('PA1', 'panel', 'mittarit', 'Voimapaneeli', 'Power panel', 780, 470), initial: 'a',
+  observe: { rules: [{ when: { SK1: 'mains' }, show: 'a' }, { when: { SK1: 'backup', VG1: 'run' }, show: 'b' }], fallback: 'idle' },
+  note: L('Valo A: verkko. Valo B: vara käy. Kuvitteellinen.', 'Lamp A: mains. Lamp B: backup running. Fictional.'),
+};
+const START: Record<string, string> = { ...READY, SK1: 'mains' };
+
+const raw: Layout = base({
   id: 'koulu',
   name: L('Koulun yhteisösuoja', 'School community shelter'),
-  blurb: L('Kuusi tilaa, viisitoista kohdetta ja yhteinen tavoite.', 'Six spaces, fifteen controls and a shared objective.'),
-  world: { w: 1160, h: 640 },
+  blurb: L('Kolme linjaa eri tiloissa ja yhteinen voimapaneeli.', 'Three lines in separate areas and a shared power panel.'),
+  world: { w: 900, h: 580 },
   rooms: [
-    room('kaytava', 'Käytävä', 'Corridor', 60, 280, 1040, 80, 'concrete'),
-    room('luokka-a', 'Luokka A', 'Classroom A', 60, 100, 260, 180, 'wood'),
-    room('luokka-b', 'Luokka B', 'Classroom B', 320, 100, 260, 180, 'wood'),
-    room('ruokasali', 'Ruokasali', 'Dining hall', 580, 100, 360, 180, 'tile'),
-    room('aula', 'Aula', 'Hall', 200, 360, 420, 220, 'concrete'),
-    room('varasto', 'Varasto', 'Storage', 620, 360, 180, 140, 'concrete'),
+    room('eteinen', 'Eteinen', 'Entrance', 60, 60, 160, 200, 'tile'),
+    room('sali', 'Suojasali', 'Shelter hall', 220, 60, 380, 260, 'wood'),
+    room('ilma', 'Ilmanvaihtotila', 'Ventilation room', 600, 60, 240, 260, 'concrete'),
+    room('varasto', 'Varasto', 'Storage', 60, 260, 160, 260, 'concrete'),
+    room('vesi', 'Vesi ja viemäri', 'Water and sewer', 220, 320, 380, 200, 'tile'),
+    room('sahko', 'Sähkötila', 'Power room', 600, 320, 240, 200, 'concrete'),
   ],
   openings: [
-    { id: 'o1', x: 150, y: 280, len: 60, dir: 'h' }, { id: 'o2', x: 410, y: 280, len: 60, dir: 'h' },
-    { id: 'o3', x: 700, y: 280, len: 60, dir: 'h' }, { id: 'o4', x: 360, y: 360, len: 70, dir: 'h' },
-    { id: 'o5', x: 680, y: 360, len: 60, dir: 'h' }, { id: 'o6', x: 320, y: 170, len: 50, dir: 'v' },
+    { id: 'a1', x: 220, y: 110, len: 56, dir: 'v' }, { id: 'a2', x: 100, y: 60, len: 64, dir: 'h' },
+    { id: 'a3', x: 600, y: 110, len: 56, dir: 'v' }, { id: 'a4', x: 300, y: 320, len: 60, dir: 'h' },
+    { id: 'a5', x: 680, y: 320, len: 50, dir: 'h' }, { id: 'a6', x: 600, y: 380, len: 56, dir: 'v' },
+    { id: 'a7', x: 100, y: 260, len: 60, dir: 'h' }, { id: 'a8', x: 220, y: 380, len: 56, dir: 'v' },
   ],
   decor: [
-    dec('indikaattori', 'indicator', 900, 320),
-    dec('p1', 'table', 120, 150, 0, 80, 40), dec('p2', 'table', 250, 150, 0, 80, 40),
-    dec('p3', 'table', 390, 150, 0, 80, 40), dec('p4', 'table', 520, 150, 0, 80, 40),
-    dec('p5', 'table', 650, 140, 0, 110, 34), dec('p6', 'table', 830, 140, 0, 110, 34),
-    dec('h1', 'shelf', 245, 112, 0, 120, 18), dec('h2', 'shelf', 505, 112, 0, 120, 18),
-    dec('l1', 'lockers', 150, 343, 0, 140, 24), dec('l2', 'lockers', 600, 343, 0, 140, 24),
-    dec('r1', 'rug', 300, 520, 0, 140, 60), dec('pil1', 'pillar', 240, 548), dec('pil2', 'pillar', 584, 548),
-    dec('b1', 'bench', 470, 555, 0, 90, 18),
-    dec('k1', 'crates', 665, 405), dec('k2', 'crates', 760, 420), dec('k3', 'crates', 765, 470),
-    dec('a1', 'sink', 905, 252), dec('s1', 'stairs', 1040, 320, 90, 50, 80), dec('tp1', 'stackedChairs', 540, 250),
+    dec('indikaattori', 'indicator', 410, 225, 0, 232, 34),
+    dec('penkki1', 'bench', 300, 120, 0, 100, 18), dec('penkki2', 'bench', 440, 120, 0, 100, 18),
+    dec('vuode1', 'bunk', 270, 190), dec('vuode2', 'bunk', 270, 150), dec('vuode3', 'bunk', 540, 190),
+    dec('pilari1', 'pillar', 410, 290), dec('portaat1', 'stairs', 150, 190, 0, 50, 80),
+    dec('kom1', 'lockers', 90, 340, 90, 120, 26), dec('kom2', 'lockers', 150, 340, 90, 120, 26), dec('laatikot1', 'crates', 150, 460), dec('hylly1', 'shelf', 110, 490, 0, 70, 16),
+    dec('kanava1', 'duct', 720, 160, 0, 200, 14), dec('allas1', 'sink', 280, 450),
+    dec('putki1', 'pipe', 360, 350, 0, 220, 8), dec('putki2', 'pipe', 360, 430, 0, 220, 8),
+    dec('kaapeli1', 'cabletray', 720, 360, 0, 200, 8), dec('kanisteri1', 'fuelcan', 810, 395),
   ],
   groups: [
-    { id: 'valot', name: L('Valot', 'Lights') }, { id: 'kalus', name: L('Kalusteet', 'Furnishings') },
-    { id: 'ovet', name: L('Ovet', 'Doors') }, { id: 'ilma', name: L('Ilmanvaihto', 'Ventilation') },
-    { id: 'merk', name: L('Merkinnät', 'Signage') },
+    { id: 'ovet', name: L('Ovet ja luukut', 'Doors and hatches') }, { id: 'ilma', name: L('Ilmanvaihto', 'Ventilation') },
+    { id: 'sahko', name: L('Sähkö', 'Power') }, { id: 'vesi', name: L('Vesi ja viemäri', 'Water and sewer') },
+    { id: 'mittarit', name: L('Mittarit', 'Instruments') }, { id: 'kaapit', name: L('Linjakaapit', 'Line cabinets') },
   ],
   controls: [
-    ctrl('LA', 'lamp', 'valot', 'Luokan A valo', 'Classroom A light', 190, 195),
-    ctrl('LB', 'lamp', 'valot', 'Luokan B valo', 'Classroom B light', 450, 195),
-    ctrl('LR', 'lamp', 'valot', 'Ruokasalin valo', 'Dining light', 760, 200),
-    ctrl('LU', 'lamp', 'valot', 'Aulan valo', 'Hall light', 300, 470),
-    ctrl('TA', 'chairs', 'kalus', 'Luokan A tuolit', 'Classroom A chairs', 190, 238),
-    ctrl('TB', 'chairs', 'kalus', 'Luokan B tuolit', 'Classroom B chairs', 450, 238),
-    ctrl('TR', 'chairs', 'kalus', 'Ruokasalin tuolit', 'Dining chairs', 735, 238),
-    ctrl('JA', 'divider', 'kalus', 'Aulan jakoseinä', 'Hall divider', 410, 470, { rot: 90, len: 200 }),
-    ctrl('KV', 'cupboard', 'kalus', 'Varaston kaappi', 'Storage cupboard', 710, 482),
-    ctrl('OA', 'door', 'ovet', 'Luokan A ovi', 'Classroom A door', 180, 280),
-    ctrl('OB', 'door', 'ovet', 'Luokan B ovi', 'Classroom B door', 440, 280),
-    ctrl('OR', 'door', 'ovet', 'Ruokasalin ovi', 'Dining door', 730, 280),
-    ctrl('IA', 'vent', 'ilma', 'Aulan puhallin', 'Hall fan', 560, 545),
-    ctrl('IR', 'vent', 'ilma', 'Ruokasalin puhallin', 'Dining fan', 910, 130),
-    ctrl('KS', 'sign', 'merk', 'Aulan kyltti', 'Hall sign', 262, 388),
-    ctrl('VS', 'selector', 'merk', 'Aulan valitsin', 'Hall selector', 545, 405),
+    ctrl('PO1', 'pdoor', 'ovet', 'Paineovi', 'Pressure door', 132, 60, { rot: 180 }),
+    ctrl('KO1', 'gdoor', 'ovet', 'Kaasutiivis ovi', 'Gas-tight door', 220, 138, { rot: 90 }),
+    ctrl('PL1', 'pesc', 'ovet', 'Varapoistumisluukku', 'Escape hatch', 560, 100),
+    ctrl('IK1', 'fanunit', 'ilma', 'Ilmanvaihtokone', 'Ventilation unit', 650, 110),
+    ctrl('PE1', 'damper', 'ilma', 'Tuloilmapelti', 'Supply damper', 735, 115),
+    ctrl('PE2', 'damper', 'ilma', 'Poistoilmapelti', 'Exhaust damper', 800, 115),
+    ctrl('SU1', 'filter', 'ilma', 'Suodatinyksikkö', 'Filter unit', 650, 210),
+    ctrl('VA1', 'valve', 'ilma', 'Ulkoilmaventtiili', 'Outside-air valve', 725, 215),
+    ctrl('SK1', 'elcab', 'sahko', 'Sähkökaappi', 'Electrical cabinet', 665, 375),
+    ctrl('VG1', 'generator', 'sahko', 'Varavoimakone', 'Auxiliary generator', 765, 395),
+    ctrl('VV1', 'wvalve', 'vesi', 'Vesiventtiili 1', 'Supply-water valve 1', 290, 400),
+    ctrl('VV2', 'wvalve', 'vesi', 'Vesiventtiili 2', 'Supply-water valve 2', 360, 400),
+    ctrl('VJ1', 'svalve', 'vesi', 'Viemäriventtiili 1', 'Sewer valve 1', 435, 400),
+    ctrl('VJ2', 'svalve', 'vesi', 'Viemäriventtiili 2', 'Sewer valve 2', 510, 400),
+    ctrl('LK1', 'linjakaappi', 'kaapit', 'Linjakaappi 1', 'Line cabinet 1', 725, 285),
+    ctrl('LK2', 'linjakaappi', 'kaapit', 'Linjakaappi 2', 'Line cabinet 2', 665, 480),
+    ctrl('LK3', 'linjakaappi', 'kaapit', 'Linjakaappi 3', 'Line cabinet 3', 320, 480),
+    gauge, panel,
   ],
-  modes: [mode('paiva', 'Päivä', 'Day', paiva), mode('ilta', 'Ilta', 'Evening', ilta), mode('yo', 'Yö', 'Night', yo)],
+  lines: [
+    { id: 'L1', name: L('Ilmanvaihto', 'Ventilation'), cabinet: 'LK1', members: [{ c: 'IK1', tag: '1' }, { c: 'PE1', tag: '2' }, { c: 'SU1', tag: '3' }, { c: 'PE2', tag: '4' }, { c: 'VA1', tag: '5' }, { c: 'GA1', tag: '6' }] },
+    { id: 'L2', name: L('Sähkö ja ovet', 'Power and doors'), cabinet: 'LK2', members: [{ c: 'SK1', tag: '11' }, { c: 'VG1', tag: '12' }, { c: 'PA1', tag: '13' }, { c: 'PO1', tag: '14' }, { c: 'KO1', tag: '15' }, { c: 'PL1', tag: '16' }] },
+    { id: 'L3', name: L('Vesi ja viemäri', 'Water and sewer'), cabinet: 'LK3', members: [{ c: 'VV1', tag: '21' }, { c: 'VV2', tag: '22' }, { c: 'VJ1', tag: '23' }, { c: 'VJ2', tag: '24' }, { c: 'PA1', tag: '13' }] },
+  ],
+  lights: [
+    { id: 'H1', x: 410, y: 170, r: 90 }, { id: 'H2', x: 140, y: 150, r: 60 }, { id: 'H3', x: 400, y: 440, r: 70 },
+    { id: 'T1', x: 330, y: 180, r: 110, backup: true }, { id: 'T2', x: 720, y: 170, r: 90, backup: true }, { id: 'T3', x: 400, y: 400, r: 100, backup: true },
+  ],
+  power: { generator: 'VG1' },
+  modes: [
+    { ...mode('valmius', 'Valmiustila', 'Readiness', READY), term: 'valmiustila' },
+    { ...mode('ohitus', 'Ohituskäyttö', 'Bypass operation', BYPASS), term: 'ohituskaytto' },
+    { ...mode('sulku', 'Sulkukäyttö', 'Sealed operation', SEALED), term: 'sulkukaytto' },
+    { ...mode('suodatus', 'Suodatuskäyttö', 'Filtered operation', FILTER), term: 'suodatuskaytto' },
+  ],
   challenges: [
-    ch({
-      id: 'yo', title: L('Yhteinen yö', 'Shared night'), target: 'yo', startMode: 'paiva', start: { ...paiva, KV: 'open' },
-      milestones: [{ id: 'tauko', label: L('Tauko-asento', 'Break position'), when: { t: 'visited', c: 'VS', s: 'break' } }],
-      meter: { id: 'calm', label: L('Rauhallisuus', 'Calm'), up: 20, down: 20, max: 100, threshold: 80 },
-    }),
-    ch({
-      id: 'ilta', title: L('Hiljainen ilta', 'Quiet evening'), target: 'ilta', startMode: 'yo', start: { ...yo },
-      extra: { t: 'count', cs: ['LA', 'LB', 'LR', 'LU'], s: 'on', op: '==', n: 2 },
-      meter: { id: 'calm', label: L('Rauhallisuus', 'Calm'), up: 25, down: 25, max: 100, threshold: 60 },
-    }),
-    ch({
-      id: 'paiva', title: L('Aamun avaus', 'Morning opening'), target: 'paiva', startMode: null,
-      start: { ...ilta, KV: 'open', OR: 'closed' },
-      extra: { t: 'and', all: [{ t: 'same', a: 'OA', b: 'OB' }, { t: 'is', c: 'KV', s: 'closed' }] },
-    }),
+    ch({ id: 'sulku', title: L('Valmiustilasta sulkukäyttöön', 'From readiness to sealed operation'), target: 'sulku', startMode: 'valmius', start: { ...READY, ...REST },
+      hint: L('Sulje ilmatiet linjalla L1 ja vesi sekä viemäri linjalla L3.', 'Close the air paths on L1 and water and sewer on L3.') }),
+    ch({ id: 'ohitus', title: L('Sulkukäytöstä ohituskäyttöön', 'From sealed to bypass operation'), target: 'ohitus', startMode: 'sulku', start: { ...SEALED, ...REST },
+      extra: { t: 'is', c: 'GA1', s: 'high' }, hint: L('Mittarin on näytettävä korkeaa. Katso linjakortti L1.', 'The gauge must read high. See line card L1.') }),
+    ch({ id: 'sahkokatko', title: L('Suodatuskäyttö sähkökatkossa', 'Filtered operation in a blackout'), target: 'suodatus', startMode: 'ohitus', start: { ...BYPASS, ...REST },
+      extra: { t: 'is', c: 'PA1', s: 'b' }, blackoutAt: 12, hint: L('Sähkö katkeaa. Voimapaneeli PA1 kuuluu linjoille L2 ja L3.', 'Mains will fail. Panel PA1 belongs to lines L2 and L3.') }),
+    ch({ id: 'valmius', title: L('Suodatuskäytöstä valmiustilaan', 'From filtered operation to readiness'), target: 'valmius', startMode: 'suodatus', start: { ...FILTER, ...REST },
+      hint: L('Avaa vesi ja viemäri ja palauta kone hitaalle.', 'Reopen water and sewer and set the fan to low.') }),
   ],
 });
+export const school: Layout = { ...raw, controls: raw.controls.map((c) => (START[c.id] ? { ...c, initial: START[c.id] } : c)) };

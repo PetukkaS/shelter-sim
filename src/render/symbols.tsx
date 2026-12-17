@@ -3,7 +3,7 @@ import type { ControlKind, DecorKind, Lang, Mode } from '../engine/types';
 import { AMBER, INK, MONO, PAPER, SERIF, TEAL } from './palette';
 import { Box, ln, shadow, thin } from './art';
 import type { SymProps } from './art';
-import { Damper, Duct, ElCab, FanUnit, FilterUnit, FuelCan, Gauge, Generator, PDoor, PHatch, Panel, CableTray, PipeRun, Toilet, Valve, WaterTank } from './equipment';
+import { Damper, Duct, GDoor, PEsc, WValve, SValve, LinjaKaappi, ElCab, FanUnit, FilterUnit, FuelCan, Gauge, Generator, PDoor, PHatch, Panel, CableTray, PipeRun, Toilet, Valve, WaterTank } from './equipment';
 import { LineSymbol } from './linesym';
 
 export type { SymProps };
@@ -339,6 +339,7 @@ function Boards({ si, len = 200 }: SymProps) {
 const SYMBOLS: Record<ControlKind, (p: SymProps) => ReactElement> = {
   lamp: Lamp, desklamp: DeskLamp, reading: Reading, switch: Switch, divider: Divider, sign: Sign, selector: Selector,
   cupboard: Cupboard, bin: Bin, chairs: Chairs, hatch: Hatch, door: Door, vent: Vent, boards: Boards,
+  gdoor: GDoor, pesc: PEsc, wvalve: WValve, svalve: SValve, linjakaappi: LinjaKaappi,
   pdoor: PDoor, phatch: PHatch, fanunit: FanUnit, filter: FilterUnit, valve: Valve, damper: Damper, gauge: Gauge, panel: Panel, elcab: ElCab, generator: Generator, watertank: WaterTank, toilet: Toilet,
 };
 export function ControlSymbol(p: SymProps & { kind: ControlKind; view?: View }) {
@@ -525,7 +526,7 @@ export function DecorSymbol({ kind, w, h, modes, activeMode, settling, lang }: {
                 {lit && <circle cx={cx} cy={-2} r={16} fill="url(#glow)" />}
                 <circle cx={cx} cy={-3} r={5.6} fill={lit ? AMBER : '#4a463d'} stroke={PAPER} strokeWidth={0.9} className={settling && !lit ? 'blink' : undefined} />
                 {lit && <circle cx={cx - 1.5} cy={-4.6} r={1.6} fill="#FFF4D2" />}
-                <text x={cx} y={h / 2 - 5} textAnchor="middle" fontFamily={SERIF} fontSize={7.8} fill={PAPER} letterSpacing={0.4}>{(lang === 'en' ? m.name.en : m.name.fi).toUpperCase()}</text>
+                <text x={cx} y={h / 2 - 5} textAnchor="middle" fontFamily={SERIF} fontSize={Math.min(7.8, (gap - 5) / Math.max(6, (lang === 'en' ? m.name.en : m.name.fi).length * 0.66))} fill={PAPER} letterSpacing={0.2}>{(lang === 'en' ? m.name.en : m.name.fi).toUpperCase()}</text>
               </g>
             );
           })}

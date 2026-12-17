@@ -16,6 +16,7 @@ interface Props {
 export function Header(p: Props) {
   const { lang } = p;
   const [menu, setMenu] = useState(false);
+  const [about, setAbout] = useState(false);
   const [users, setUsers] = useState<UserEntry[]>([]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (menu) setUsers(listUser()); p.onMenu?.(menu); }, [menu]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -32,7 +33,7 @@ export function Header(p: Props) {
   );
   return (
     <header className="top" data-ui="1">
-      <div className="brand"><svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="26" height="26" fill="none" stroke="#F5EBD6" strokeWidth="2.4" /><rect x="8" y="8" width="16" height="16" fill="none" stroke="#F5EBD6" strokeWidth="1.2" /><circle cx="16" cy="16" r="4" fill="#D99A36" /></svg><strong>Suoja</strong><span className="sub">{tr(lang, 'subtitle')}</span></div>
+      <div className="brand"><svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="26" height="26" fill="none" stroke="#F5EBD6" strokeWidth="2.4" /><rect x="8" y="8" width="16" height="16" fill="none" stroke="#F5EBD6" strokeWidth="1.2" /><circle cx="16" cy="16" r="4" fill="#D99A36" /></svg><strong>Suoja</strong></div>
       <nav className="tabs" aria-label="Pelitilat">
         {seg('free', 'free')}{seg('challenge', 'challenge')}
         <div className="menuwrap" ref={ref}>
@@ -63,9 +64,18 @@ export function Header(p: Props) {
         {seg('edit', 'draw')}
       </nav>
       <div className="right">
-        {p.layout?.fictional !== false && <span className="fictpill" title={tr(lang, 'fictionalNote')}>{tr(lang, 'fictional')}</span>}
+        <button className="lang" onClick={() => setAbout(true)} aria-haspopup="dialog">{tr(lang, 'about')}</button>
         <button className="lang" onClick={() => p.setLang(lang === 'fi' ? 'en' : 'fi')} aria-label="Language">{tr(lang, 'language')}</button>
       </div>
+      {about && (
+        <div className="aboutdlg" role="dialog" aria-label={tr(lang, 'aboutTitle')} data-testid="about">
+          <h2>{tr(lang, 'aboutTitle')}</h2>
+          <p>{tr(lang, 'aboutScope')}</p>
+          <p>{tr(lang, 'aboutTerms')}</p>
+          <p><small>{tr(lang, 'fictionalNote')}</small></p>
+          <button onClick={() => setAbout(false)}>{tr(lang, 'close')}</button>
+        </div>
+      )}
     </header>
   );
 }

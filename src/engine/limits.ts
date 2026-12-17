@@ -6,7 +6,7 @@ export const LIMITS = {
   /** Identifiers (objects, states, modes, rooms ...). */
   id: 24,
   rooms: 60, walls: 200, openings: 200, decor: 300, groups: 20, controls: 200, modes: 12, challenges: 40, states: 8, pred: 60,
-  milestones: 8,
+  milestones: 8, lines: 12, lineMembers: 24, lights: 40, tag: 8,
   rules: 16,
   fileBytes: 2_000_000,
   /** Largest world edge and room edge, in drawing units. */

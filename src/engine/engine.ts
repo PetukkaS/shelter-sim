@@ -114,9 +114,24 @@ function refresh(l: Layout, run0: Run): Run {
   let next: Run = latched === run.latched ? run : { ...run, latched };
   if (next.activeMode) {
     const holds = ch && next.activeMode === ch.target ? goalHolds(l, next, ch) : modeMatches(l, next, next.activeMode);
-    if (!holds) next = { ...next, activeMode: null, broken: true };
+    if (!holds) next = { ...next, activeMode: null, broken: true, status: next.status === 'won' ? 'playing' : next.status };
   }
   return next;
+}
+
+/** Power is separate from shelter modes: normal, outage, or outage with the generator running (partial backup lighting). */
+export type PowerState = 'normal' | 'outage' | 'partial';
+export function powerState(l: Layout, run: Run): PowerState {
+  if (!run.outage) return 'normal';
+  const g = l.power?.generator;
+  return g && run.states[g] === 'run' ? 'partial' : 'outage';
+}
+export const setOutage = (run: Run, on: boolean): Run => (!!run.outage === on ? run : { ...run, outage: on });
+
+/** Printed tag of an object, e.g. "L1·3", from the first line that lists it. */
+export function lineTag(l: Layout, cid: string): string | null {
+  for (const ln of l.lines ?? []) { const m = ln.members.find((x) => x.c === cid); if (m) return `${ln.id}·${m.tag}`; }
+  return null;
 }
 
 export function setState(l: Layout, run: Run, cid: string, sid: string): Run {
@@ -148,6 +163,12 @@ export function meterMoving(l: Layout, run: Run): boolean {
   return goalHolds(l, run, ch) ? cur < ch.meter.max : cur > 0;
 }
 
+/** True when advancing time would change anything: a moving meter or a pending timed power interruption. */
+export function timeMoving(l: Layout, run: Run): boolean {
+  const ch = challengeOf(l, run);
+  return meterMoving(l, run) || (ch?.blackoutAt !== undefined && !run.latched.blackout);
+}
+
 export function tick(l: Layout, run: Run, dtMs: number): Run {
   const ch = challengeOf(l, run);
   let r = run;
@@ -166,7 +187,9 @@ export function tick(l: Layout, run: Run, dtMs: number): Run {
       r = { ...r, meters };
     }
   }
-  return refresh(l, { ...r, acc, simMs, meters });
+  let latched = r.latched; let outage = r.outage;
+  if (ch?.blackoutAt !== undefined && !latched.blackout && simMs >= ch.blackoutAt * 1000) { latched = { ...latched, blackout: true }; outage = true; }
+  return refresh(l, { ...r, acc, simMs, meters, latched, outage });
 }
 
 export interface ActivateResult { run: Run; ok: boolean }
@@ -191,7 +214,8 @@ export function activate(l: Layout, run: Run): ActivateResult {
           const c = ctl(l, x.c);
           if (!c) return { fi: x.c, en: x.c };
           const cur = stateLabel(c, x.current), want = stateLabel(c, x.required);
-          return { fi: `${c.name.fi} (${c.id}): nyt ${cur.fi}, pitäisi olla ${want.fi}`, en: `${c.name.en} (${c.id}): now ${cur.en}, should be ${want.en}` };
+          const tg = lineTag(l, c.id); const pre = tg ? `${tg} ` : '';
+          return { fi: `${pre}${c.name.fi} (${c.id}): nyt ${cur.fi}, pitäisi olla ${want.fi}`, en: `${pre}${c.name.en} (${c.id}): now ${cur.en}, should be ${want.en}` };
         }),
       });
     }

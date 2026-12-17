@@ -1,5 +1,5 @@
 import { startRun, evalPred, goalPred, solvedAtStart, withDerived } from './engine';
-import { isReadonlyKind } from './kinds';
+import { isInertKind, isReadonlyKind } from './kinds';
 import { LIMITS, ID_RE, textOk } from './limits';
 import type { Challenge, Layout, L10n, Pred } from './types';
 
@@ -151,8 +151,37 @@ export function validateLayout(l: Layout): Issue[] {
     if (Object.keys(m.requires).length && dup.has(key)) out.push(W(`mode:${m.id}`, `Tilat ${dup.get(key)} ja ${m.id} ovat identtiset.`, `Modes ${dup.get(key)} and ${m.id} are identical.`));
     dup.set(key, m.id);
   }
+  const lineIds = new Set<string>(); const tagOf = new Map<string, string>();
+  for (const ln of l.lines ?? []) {
+    const t = `line:${ln.id}`;
+    if (lineIds.has(ln.id)) out.push(E(t, `Linjan tunniste "${ln.id}" on kahdesti.`, `Line ID "${ln.id}" is duplicated.`));
+    lineIds.add(ln.id);
+    const cab = l.controls.find((x) => x.id === ln.cabinet);
+    if (!cab) out.push(E(t, `Linjan ${ln.id} kaappia "${ln.cabinet}" ei ole.`, `Line ${ln.id} cabinet "${ln.cabinet}" does not exist.`));
+    else if (!isInertKind(cab.kind)) out.push(E(t, `Linjan ${ln.id} kaapin ${ln.cabinet} pitää olla linjakaappi.`, `Line ${ln.id} cabinet ${ln.cabinet} must be a line cabinet.`));
+    const tags = new Set<string>(); const mem = new Set<string>();
+    for (const m of ln.members) {
+      const c = l.controls.find((x) => x.id === m.c);
+      if (!c) out.push(E(t, `Linja ${ln.id} viittaa puuttuvaan kohteeseen ${m.c}.`, `Line ${ln.id} refers to missing object ${m.c}.`));
+      else if (isInertKind(c.kind)) out.push(E(t, `Linjakaappi ${m.c} ei voi olla linjan jäsen.`, `Line cabinet ${m.c} cannot be a line member.`));
+      if (mem.has(m.c)) out.push(E(t, `Kohde ${m.c} on linjalla ${ln.id} kahdesti.`, `Object ${m.c} appears twice on line ${ln.id}.`));
+      mem.add(m.c);
+      if (!m.tag.trim()) out.push(E(t, `Linjan ${ln.id} kohteelta ${m.c} puuttuu numero.`, `Line ${ln.id} object ${m.c} has no number.`));
+      else if (tags.has(m.tag)) out.push(E(t, `Numero ${m.tag} toistuu linjalla ${ln.id}.`, `Number ${m.tag} repeats on line ${ln.id}.`));
+      tags.add(m.tag);
+      const prev = tagOf.get(m.c);
+      if (prev !== undefined && prev !== m.tag) out.push(E(t, `Kohteella ${m.c} on eri numerot (${prev} ja ${m.tag}) eri linjoilla.`, `Object ${m.c} has different numbers (${prev} and ${m.tag}) on different lines.`));
+      tagOf.set(m.c, m.tag);
+    }
+    for (const k of Object.keys(ln.pos ?? {})) if (!mem.has(k)) out.push(E(t, `Piirroksen sijainti viittaa ei-jäseneen ${k}.`, `Schematic position refers to non-member ${k}.`));
+  }
+  for (const c of l.controls) if (isInertKind(c.kind) && !(l.lines ?? []).some((ln) => ln.cabinet === c.id)) out.push(W(c.id, 'Linjakaapilla ei ole linjakorttia.', 'Line cabinet has no line card.'));
+  const lightIds = new Set<string>();
+  for (const li of l.lights ?? []) { if (lightIds.has(li.id)) out.push(E(`light:${li.id}`, `Valon tunniste "${li.id}" on kahdesti.`, `Light ID "${li.id}" is duplicated.`)); lightIds.add(li.id); }
+  if (l.power && !l.controls.some((c) => c.id === l.power!.generator)) out.push(E('', `Sähkön varavoimakonetta "${l.power.generator}" ei ole.`, `Power generator "${l.power.generator}" does not exist.`));
   const chIds = new Set<string>();
   for (const c of l.challenges) {
+    if (c.blackoutAt !== undefined && !(l.lights ?? []).length) out.push(W(`challenge:${c.id}`, 'Sähkökatko ilman valoja: pimeys ei näy.', 'Blackout without lights: the darkness has nothing to show.'));
     if (chIds.has(c.id)) out.push(E(`challenge:${c.id}`, 'Haasteen tunniste toistuu.', 'Challenge ID repeats.'));
     chIds.add(c.id);
     out.push(...validateChallenge(l, c));

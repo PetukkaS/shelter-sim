@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Lang, Layout } from '../engine/types';
 import { BUNDLED, DEFAULT_LAYOUT, bundledById } from '../data';
-import { delUser, getLang, getUser, setLangStore } from '../storage';
+import { delUser, getLang, getUser, userLoadError, setLangStore } from '../storage';
 import { Header } from './Header';
 import type { Tab } from './Header';
 import { Game } from './Game';
@@ -29,10 +29,15 @@ export default function App() {
 
   const layout: Layout = useMemo(() => {
     if (playCopy) return playCopy;
-    if (sel.kind === 'user') return getUser(sel.id) ?? DEFAULT_LAYOUT;
+    if (sel.kind === 'user') return getUser(sel.id) ?? DEFAULT_LAYOUT; // failure is reported by the effect below, never silent
     return bundledById(sel.id) ?? BUNDLED[0];
   }, [sel, playCopy, rev]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (playCopy || sel.kind !== 'user') return;
+    const err = userLoadError(sel.id);
+    if (err) setStoreErr(`${lang === 'fi' ? 'Tallennettua suojaa ei voitu avata. Alkuperäinen tieto on tallessa' : 'The saved shelter could not be opened. The original data is kept'}: ${err}`);
+  }, [sel, playCopy, rev, lang]);
   const canChallenge = layout.challenges.length > 0;
   // Free-only layouts never show a challenge tab, however the selection got there.
   useEffect(() => {

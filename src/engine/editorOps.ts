@@ -1,6 +1,6 @@
-import { CONTROL_KINDS, DECOR_KINDS } from './kinds';
+import { CONTROL_KINDS, DECOR_KINDS, isInertKind } from './kinds';
 import { LIMITS } from './limits';
-import type { Challenge, Control, ControlKind, DecorKind, Layout, Pred } from './types';
+import type { Challenge, Control, ControlKind, DecorKind, Layout, Light, Line, Pred } from './types';
 
 export const GRID = 10;
 export const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -8,6 +8,10 @@ export const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
 export function allIds(l: Layout): Set<string> {
   return new Set([...l.rooms, ...l.walls, ...l.openings, ...l.decor, ...l.controls].map((x) => x.id));
+}
+/** Append a suffix without exceeding the shared text limit. */
+export function suffixed(name: string, suffix: string): string {
+  return name.length + suffix.length <= LIMITS.text ? name + suffix : name.slice(0, LIMITS.text - suffix.length) + suffix;
 }
 export function uniqueId(l: Layout, prefix: string): string {
   const used = allIds(l);
@@ -18,7 +22,7 @@ export const newLayoutId = () => `u-${Date.now().toString(36)}${Math.floor(Math.
 
 export function blankLayout(): Layout {
   return {
-    schema: 2, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
+    schema: 3, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
     world: { w: 1200, h: 800 }, rooms: [], walls: [], openings: [],
     decor: [{ id: 'indikaattori', kind: 'indicator', x: 600, y: 50, rot: 0 }],
     groups: [{ id: 'ryhma1', name: { fi: 'Ryhmä 1', en: 'Group 1' } }], controls: [], modes: [], challenges: [],
@@ -30,7 +34,7 @@ export function editableCopy(src: Layout): Layout {
   const c = clone(src);
   delete c.bundled;
   c.id = newLayoutId();
-  c.name = { fi: `${src.name.fi} (kopio)`, en: `${src.name.en} (copy)` };
+  c.name = { fi: suffixed(src.name.fi, ' (kopio)'), en: suffixed(src.name.en, ' (copy)') };
   return c;
 }
 
@@ -79,8 +83,10 @@ export function renameControl(l: Layout, from: string, to: string): Layout {
   const rk = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [f(k), v]));
   return {
     ...l,
-    controls: l.controls.map((c) => (c.id === from ? { ...c, id: to } : c)),
+    controls: l.controls.map((c) => { const r = c.id === from ? { ...c, id: to } : c; return r.observe ? { ...r, observe: { ...r.observe, rules: r.observe.rules.map((q) => ({ ...q, when: rk(q.when) })) } } : r; }),
     modes: l.modes.map((m) => ({ ...m, requires: rk(m.requires) })),
+    ...(l.lines ? { lines: l.lines.map((ln) => ({ ...ln, cabinet: f(ln.cabinet), members: ln.members.map((m) => ({ ...m, c: f(m.c) })), ...(ln.pos ? { pos: Object.fromEntries(Object.entries(ln.pos).map(([k, v]) => [f(k), v])) } : {}) })) } : {}),
+    ...(l.power ? { power: { generator: f(l.power.generator) } } : {}),
     challenges: l.challenges.map((c) => ({
       ...c, start: rk(c.start),
       ...(c.extra ? { extra: mapPred(c.extra, f) } : {}),
@@ -98,15 +104,85 @@ export function deleteControl(l: Layout, id: string): Layout {
       : c)),
     modes: l.modes.map((m) => ({ ...m, requires: drop(m.requires) })),
     challenges: l.challenges.map((c) => ({ ...c, start: drop(c.start) })),
+    // A deleted cabinet takes its line card with it; a deleted member leaves its line.
+    ...(l.lines ? { lines: l.lines.filter((ln) => ln.cabinet !== id).map((ln) => ({ ...ln, members: ln.members.filter((m) => m.c !== id), ...(ln.pos ? { pos: Object.fromEntries(Object.entries(ln.pos).filter(([k]) => k !== id)) } : {}) })) } : {}),
+    ...(l.power && l.power.generator === id ? { power: undefined } : {}),
   };
 }
+
+/* ------------------------------------------------------------------ lines (linjakortit) */
+
+const mapLine = (l: Layout, id: string, f: (ln: Line) => Line): Layout => ({ ...l, lines: (l.lines ?? []).map((ln) => (ln.id === id ? f(ln) : ln)) });
+/** Printed tag for an object: the one it already has on another line (tags are shared), else the smallest number unused on any line. */
+function tagFor(l: Layout, ln: Line, cid: string): string {
+  const all = (l.lines ?? []).flatMap((x) => (x.id === ln.id ? ln : x).members);
+  const own = all.find((m) => m.c === cid)?.tag;
+  if (own !== undefined && !ln.members.some((m) => m.tag === own)) return own;
+  const used = new Set(all.map((m) => m.tag)); let n = 1; while (used.has(String(n))) n++; return String(n);
+}
+
+/** New empty line for a cabinet. The id is L1, L2 ... */
+export function addLine(l: Layout, cabinet: string): { layout: Layout; id: string } | null {
+  if (!l.controls.some((c) => c.id === cabinet && isInertKind(c.kind)) || (l.lines ?? []).length >= LIMITS.lines) return null;
+  const used = new Set((l.lines ?? []).map((x) => x.id));
+  let n = used.size + 1; while (used.has(`L${n}`)) n++;
+  const id = `L${n}`;
+  return { layout: { ...l, lines: [...(l.lines ?? []), { id, name: { fi: `Linja ${n}`, en: `Line ${n}` }, cabinet, members: [] }] }, id };
+}
+/** Seed a line from a group: its members in object order, tagged from 1. Groups only seed; lines stay independent afterwards. */
+export function seedLineFromGroup(l: Layout, lineId: string, groupId: string): Layout {
+  return mapLine(l, lineId, (ln) => {
+    const have = new Set(ln.members.map((m) => m.c));
+    const add = l.controls.filter((c) => c.group === groupId && !isInertKind(c.kind) && !have.has(c.id));
+    const members = [...ln.members];
+    for (const c of add) { if (members.length >= LIMITS.lineMembers) break; members.push({ c: c.id, tag: tagFor(l, { ...ln, members }, c.id) }); }
+    return { ...ln, members };
+  });
+}
+export const removeLine = (l: Layout, id: string): Layout => ({ ...l, lines: (l.lines ?? []).filter((x) => x.id !== id) });
+export function copyLine(l: Layout, id: string, cabinet: string): { layout: Layout; id: string } | null {
+  const src = (l.lines ?? []).find((x) => x.id === id);
+  const made = src ? addLine(l, cabinet) : null;
+  if (!src || !made) return null;
+  return { id: made.id, layout: mapLine(made.layout, made.id, (ln) => ({ ...ln, name: { fi: suffixed(src.name.fi, ' (kopio)'), en: suffixed(src.name.en, ' (copy)') }, members: src.members.map((m) => ({ ...m })), ...(src.pos ? { pos: { ...src.pos } } : {}) })) };
+}
+export function addMember(l: Layout, lineId: string, cid: string): Layout {
+  return mapLine(l, lineId, (ln) => (ln.members.some((m) => m.c === cid) || ln.members.length >= LIMITS.lineMembers ? ln : { ...ln, members: [...ln.members, { c: cid, tag: tagFor(l, ln, cid) }] }));
+}
+export const removeMember = (l: Layout, lineId: string, cid: string): Layout =>
+  mapLine(l, lineId, (ln) => ({ ...ln, members: ln.members.filter((m) => m.c !== cid), ...(ln.pos ? { pos: Object.fromEntries(Object.entries(ln.pos).filter(([k]) => k !== cid)) } : {}) }));
+export function moveMember(l: Layout, lineId: string, cid: string, dir: -1 | 1): Layout {
+  return mapLine(l, lineId, (ln) => {
+    const i = ln.members.findIndex((m) => m.c === cid), j = i + dir;
+    if (i < 0 || j < 0 || j >= ln.members.length) return ln;
+    const members = [...ln.members]; [members[i], members[j]] = [members[j], members[i]];
+    return { ...ln, members };
+  });
+}
+export const setTag = (l: Layout, lineId: string, cid: string, tag: string): Layout =>
+  mapLine(l, lineId, (ln) => ({ ...ln, members: ln.members.map((m) => (m.c === cid ? { ...m, tag: tag.slice(0, LIMITS.tag) } : m)) }));
+export const setPos = (l: Layout, lineId: string, cid: string, x: number, y: number): Layout =>
+  mapLine(l, lineId, (ln) => ({ ...ln, pos: { ...(ln.pos ?? {}), [cid]: { x: Math.min(100, Math.max(0, Math.round(x))), y: Math.min(100, Math.max(0, Math.round(y))) } } }));
+/** Back to the automatic drawing: drops authored positions. */
+export const defaultDrawing = (l: Layout, lineId: string): Layout => mapLine(l, lineId, ({ pos: _p, ...ln }) => { void _p; return ln; });
+export const setCabinet = (l: Layout, lineId: string, cabinet: string): Layout => mapLine(l, lineId, (ln) => ({ ...ln, cabinet }));
+export const renameLine = (l: Layout, lineId: string, name: string): Layout => mapLine(l, lineId, (ln) => ({ ...ln, name: { fi: name.slice(0, LIMITS.text), en: name.slice(0, LIMITS.text) } }));
+
+export function addLight(l: Layout, x: number, y: number, backup = false): Layout {
+  if ((l.lights ?? []).length >= LIMITS.lights) return l;
+  const used = new Set((l.lights ?? []).map((x2) => x2.id)); let n = used.size + 1; while (used.has(`V${n}`)) n++;
+  const li: Light = { id: `V${n}`, x, y, r: backup ? 100 : 70, ...(backup ? { backup: true } : {}) };
+  return { ...l, lights: [...(l.lights ?? []), li] };
+}
+export const updateLight = (l: Layout, id: string, p: Partial<Light>): Layout => ({ ...l, lights: (l.lights ?? []).map((x) => (x.id === id ? { ...x, ...p } : x)) });
+export const removeLight = (l: Layout, id: string): Layout => ({ ...l, lights: (l.lights ?? []).filter((x) => x.id !== id) });
 
 export function duplicateItem(l: Layout, type: 'room' | 'control' | 'decor', id: string): { layout: Layout; id: string } | null {
   const off = 30;
   if (type === 'room') {
     const r = l.rooms.find((x) => x.id === id); if (!r) return null;
     const nid = uniqueId(l, 'huone');
-    return { layout: { ...l, rooms: [...l.rooms, { ...clone(r), id: nid, x: r.x + off, y: r.y + off, name: { fi: `${r.name.fi} 2`, en: `${r.name.en} 2` } }] }, id: nid };
+    return { layout: { ...l, rooms: [...l.rooms, { ...clone(r), id: nid, x: r.x + off, y: r.y + off, name: { fi: suffixed(r.name.fi, ' 2'), en: suffixed(r.name.en, ' 2') } }] }, id: nid };
   }
   if (type === 'decor') {
     const d = l.decor.find((x) => x.id === id); if (!d || d.kind === 'indicator') return null;
@@ -115,7 +191,7 @@ export function duplicateItem(l: Layout, type: 'room' | 'control' | 'decor', id:
   }
   const c = l.controls.find((x) => x.id === id); if (!c) return null;
   const nid = uniqueId(l, CONTROL_KINDS[c.kind].code);
-  return { layout: { ...l, controls: [...l.controls, { ...clone(c), id: nid, x: c.x + off, y: c.y + off, name: { fi: `${c.name.fi} (kopio)`, en: `${c.name.en} (copy)` } }] }, id: nid };
+  return { layout: { ...l, controls: [...l.controls, { ...clone(c), id: nid, x: c.x + off, y: c.y + off, name: { fi: suffixed(c.name.fi, ' (kopio)'), en: suffixed(c.name.en, ' (copy)') } }] }, id: nid };
 }
 
 export const rotate90 = (r: 0 | 90 | 180 | 270): 0 | 90 | 180 | 270 => ((r + 90) % 360) as 0 | 90 | 180 | 270;

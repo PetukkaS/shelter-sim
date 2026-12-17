@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { apartment } from '../data/apartment';
-import { school } from '../data/school';
+import { school } from '../data/legacy/school';
 import { BUNDLED } from '../data';
 import { PROOFS } from '../data/proofs';
-import { activate, cycleState, deriveStates, matchingModes, meterMoving, play, requestMode, restartRun, setState, shuffleChallenges, solvedAtStart, startRun, tick, transitionOf } from './engine';
+import { LEGACY_PROOFS } from '../data/legacy/proofs';
+import { activate, cycleState, deriveStates, matchingModes, meterMoving, play, requestMode, restartRun, setState, shuffleChallenges, solvedAtStart, startRun, tick, transitionOf, powerState, setOutage } from './engine';
 import type { Action } from './types';
 
 const L = school;
@@ -72,7 +73,7 @@ describe('engine basics (school: meter and milestone challenge)', () => {
   });
 
   it('manual change breaks the active configuration immediately', () => {
-    let r = play(L, startRun(L, 'yo'), PROOFS.koulu.yo);
+    let r = play(L, startRun(L, 'yo'), LEGACY_PROOFS.koulu.yo);
     expect(r.activeMode).toBe('yo');
     r = setState(L, r, 'LA', 'on');
     expect(r.activeMode).toBeNull();
@@ -109,12 +110,11 @@ describe('apartment: equipment with observable instruments', () => {
   const AP = apartment;
   it('instruments follow the equipment, never the other way round', () => {
     let r = startRun(AP);
-    expect(r.states.GA1).toBe('low');
-    expect(r.states.PA1).toBe('idle');
-    r = setState(AP, r, 'IK1', 'low'); expect(r.states.GA1).toBe('mid');
-    r = setState(AP, r, 'IK1', 'high'); expect(r.states.GA1).toBe('mid');
-    r = setState(AP, r, 'PE1', 'open'); r = setState(AP, r, 'VA1', 'open'); expect(r.states.GA1).toBe('high');
-    r = setState(AP, r, 'SK1', 'mains'); expect(r.states.PA1).toBe('a');
+    expect(r.states.GA1).toBe('mid'); // readiness: fan low
+    expect(r.states.PA1).toBe('a'); // mains
+    r = setState(AP, r, 'IK1', 'off'); expect(r.states.GA1).toBe('low');
+    r = setState(AP, r, 'IK1', 'high'); expect(r.states.GA1).toBe('high');
+    r = setState(AP, r, 'PE1', 'closed'); expect(r.states.GA1).toBe('mid');
     r = setState(AP, r, 'SK1', 'backup'); expect(r.states.PA1).toBe('idle');
     r = setState(AP, r, 'VG1', 'run'); expect(r.states.PA1).toBe('b');
   });
@@ -129,14 +129,35 @@ describe('apartment: equipment with observable instruments', () => {
     expect(d.GA1).toBe('high');
     expect(deriveStates(AP, d)).toEqual(d);
   });
-  it('challenge B is solvable in two different orders and needs the instruments to agree', () => {
-    const one = play(AP, startRun(AP, 'b'), PROOFS.kerrostalo.b);
-    expect(one.status).toBe('won');
-    const two = play(AP, startRun(AP, 'b'), [...sets({ KA1: 'open', PV2: 'off', VS1: 'open', SU1: 'inline', IK1: 'high', VG1: 'run', SK1: 'backup' }).reverse(), { t: 'request', m: 'b' }, { t: 'activate' }]);
-    expect(two.status).toBe('won');
-    // A damper left half open fails the matrix and the gauge condition.
-    const bad = play(AP, startRun(AP, 'b'), [...PROOFS.kerrostalo.b.slice(0, -2), S('PE1', 'half'), { t: 'request', m: 'b' }, { t: 'activate' }]);
-    expect(bad.status).toBe('playing');
+  it('the blackout challenge is solvable in two orders and needs both lines', () => {
+    const pf = PROOFS.kerrostalo.sahkokatko;
+    const sets2 = pf.filter((a) => a.t === 'set');
+    const rest = pf.filter((a) => a.t !== 'set');
+    expect(play(AP, startRun(AP, 'sahkokatko'), pf).status).toBe('won');
+    expect(play(AP, startRun(AP, 'sahkokatko'), [...sets2.reverse(), ...rest]).status).toBe('won');
+    // near miss: backup power never started
+    const miss = pf.filter((a) => !(a.t === 'set' && a.c === 'VG1'));
+    expect(play(AP, startRun(AP, 'sahkokatko'), miss).status).toBe('playing');
+  });
+  it('every apartment challenge has a winning path and each needed step matters', () => {
+    for (const c of AP.challenges) {
+      const pf = PROOFS.kerrostalo[c.id];
+      expect(play(AP, startRun(AP, c.id), pf).status, c.id).toBe('won');
+      const need = pf.filter((a) => a.t === 'set' && startRun(AP, c.id).states[a.c] !== a.s);
+      for (const drop of need) {
+        const miss = pf.filter((a) => a !== drop);
+        expect(play(AP, startRun(AP, c.id), miss).status, `${c.id} without ${drop.t === 'set' ? drop.c : ''}`).toBe('playing');
+      }
+    }
+  });
+  it('the blackout starts at the authored time and survives reconcile', () => {
+    let r = startRun(AP, 'sahkokatko');
+    expect(r.outage).toBeFalsy();
+    r = tick(AP, r, 9000); expect(r.outage).toBeFalsy();
+    r = tick(AP, r, 1500); expect(r.outage).toBe(true);
+    expect(powerState(AP, r)).toBe('outage');
+    r = setState(AP, r, 'VG1', 'run'); expect(powerState(AP, r)).toBe('partial');
+    expect(powerState(AP, setOutage(r, false))).toBe('normal');
   });
 });
 
@@ -165,12 +186,41 @@ describe('bundled layouts', () => {
       });
     });
   }
-  it('control counts match the brief', () => {
-    expect(BUNDLED[0].controls.length).toBeGreaterThanOrEqual(12);
-    expect(BUNDLED[0].controls.length).toBeLessThanOrEqual(16);
-    expect(BUNDLED[1].controls.length).toBeGreaterThanOrEqual(12);
-    expect(BUNDLED[1].controls.length).toBeLessThanOrEqual(16);
-    expect(BUNDLED[2].controls.length).toBeGreaterThanOrEqual(20);
-    expect(BUNDLED[2].rooms.length).toBeGreaterThanOrEqual(7);
+  it('all bundled layouts: four ministry-named columns, lines, technical objectives, no lamp or furniture puzzles', () => {
+    for (const l of BUNDLED) {
+      expect(l.modes.map((m) => m.term)).toEqual(['valmiustila', 'ohituskaytto', 'sulkukaytto', 'suodatuskaytto']);
+      expect((l.lines ?? []).length, l.id).toBeGreaterThanOrEqual(2);
+      expect(l.challenges.length, l.id).toBeGreaterThanOrEqual(3);
+      for (const k of ['lamp', 'desklamp', 'reading', 'cupboard', 'chairs', 'sign', 'selector', 'bin', 'divider', 'boards']) expect(l.controls.some((c) => c.kind === k), `${l.id} ${k}`).toBe(false);
+      expect(l.challenges.some((c) => c.meter), l.id).toBe(false);
+      expect(l.challenges.some((c) => c.blackoutAt !== undefined), l.id).toBe(true);
+    }
+  });
+  it('line counts per example: apartment 2, school 3, rock shelter 5 cabinets', () => {
+    expect(BUNDLED.map((l) => l.lines!.length)).toEqual([2, 3, 5]);
+    for (const l of BUNDLED) for (const ln of l.lines!) expect(l.controls.find((c) => c.id === ln.cabinet)?.kind).toBe('linjakaappi');
+  });
+  it('school and rock shelter share objects between lines', () => {
+    for (const l of [BUNDLED[1], BUNDLED[2]]) {
+      const count = new Map<string, number>();
+      for (const ln of l.lines!) for (const m of ln.members) count.set(m.c, (count.get(m.c) ?? 0) + 1);
+      expect([...count.values()].some((n) => n > 1), l.id).toBe(true);
+    }
+  });
+  it('each bundled challenge needs every route step (a near miss never wins)', () => {
+    for (const l of BUNDLED) for (const c of l.challenges) {
+      const pf = PROOFS[l.id][c.id];
+      const need = pf.filter((a) => a.t === 'set' && startRun(l, c.id).states[a.c] !== a.s);
+      for (const drop of need) expect(play(l, startRun(l, c.id), pf.filter((a) => a !== drop)).status, `${l.id}/${c.id} without ${drop.t === 'set' ? drop.c : ''}`).toBe('playing');
+    }
+  });
+  it('multi-line challenge in every example: its conditions touch at least two lines', () => {
+    for (const l of BUNDLED) {
+      const ch = l.challenges.find((c) => c.id === 'sahkokatko')!;
+      const m = l.modes.find((x) => x.id === ch.target)!;
+      const ids = [...Object.keys(m.requires), 'SK1', 'VG1'];
+      const touched = new Set(l.lines!.filter((ln) => ln.members.some((mm) => ids.includes(mm.c))).map((ln) => ln.id));
+      expect(touched.size, l.id).toBeGreaterThanOrEqual(2);
+    }
   });
 });

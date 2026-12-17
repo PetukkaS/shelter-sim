@@ -7,7 +7,7 @@ import {
   newLayoutId, rotate90, snapVal, uniqueId,
 } from '../engine/editorOps';
 import { validateLayout } from '../engine/validate';
-import { exportJson, importJson } from '../engine/io';
+import { exportJson, importJson, roundTrips } from '../engine/io';
 import { Scene, controlBox } from '../render/Scene';
 import { ControlSymbol, DecorSymbol } from '../render/symbols';
 import { useCamera } from '../render/useCamera';
@@ -15,7 +15,7 @@ import { BUNDLED } from '../data';
 import { getUnreadableDraft, getUser, listUser, loadDraft, putUser, saveDraft } from '../storage';
 import { LIMITS, clampText, textOk } from '../engine/limits';
 import { AMBER, INK, TEAL } from '../render/palette';
-import { ChallengesPanel, CheckPanel, GroupsPanel, ModesPanel, PropsPanel, tt } from './EditorPanels';
+import { ChallengesPanel, CheckPanel, GroupsPanel, LinesPanel, ModesPanel, PropsPanel, tt } from './EditorPanels';
 import type { Sel, Tab } from './EditorPanels';
 
 type Tool = 'select' | 'room' | 'wall' | 'opening' | 'place';
@@ -45,7 +45,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const [tab, setTab] = useState<Tab>('props');
   const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string; action?: { label: string; run: () => void } } | null>(() => initial.current?.recovered
-    ? { kind: 'err', text: tt(lang)('Tallennettua luonnosta ei voitu lukea. Alkuperäinen teksti on säilytetty.', 'The stored draft could not be read. The original text has been kept.'), action: { label: tt(lang)('Lataa tiedostona', 'Download'), run: () => downloadText(getUnreadableDraft() ?? '', 'luonnos-palautus.json') } } : null);
+    ? { kind: 'err', text: tt(lang)('Tallennettua luonnosta ei voitu lukea. Alkuperäinen teksti on säilytetty.', 'The stored draft could not be read. The original text has been kept.'), action: { label: tt(lang)('Lataa tiedostona', 'Download'), run: () => downloadText(initial.current?.recovered ?? getUnreadableDraft() ?? '', 'luonnos-palautus.json') } } : null);
   const [dialog, setDialog] = useState<null | 'saveas' | 'new'>(null);
   const [showCat, setShowCat] = useState(false);
   const [saveName, setSaveName] = useState('');
@@ -80,7 +80,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   useEffect(() => { if (firstDraft.current) { firstDraft.current = false; return; } draftDirty.current = true; const h = window.setTimeout(flushDraft, 400); return () => window.clearTimeout(h); }, [draft, flushDraft]);
   useEffect(() => { window.addEventListener('pagehide', flushDraft); return () => { window.removeEventListener('pagehide', flushDraft); flushDraft(); }; }, [flushDraft]);
   // Duplicate seed from the Shelters menu
-  const lastSeed = useRef(seed.n);
+  const lastSeed = useRef(0); // 0, not seed.n: a duplicate requested before the editor first mounted must still apply
   useEffect(() => {
     if (seed.n !== lastSeed.current && seed.layout) {
       lastSeed.current = seed.n; setDraft(editableCopy(seed.layout)); setPast([]); setFuture([]); setSel(null); setMsg({ kind: 'ok', text: t('Kopio luotu. Alkuperäinen pysyy ennallaan.', 'Copy created. The original is untouched.') });
@@ -341,12 +341,14 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
 
   /* ------------------------------------- file ops ------------------------------------- */
   const doExport = () => {
+    const rt = roundTrips(draft);
+    if (!rt.ok) { setMsg({ kind: 'err', text: `${t('Vienti estettiin: tiedosto ei latautuisi takaisin samanlaisena', 'Export blocked: the file would not load back identically')}: ${rt.error}` }); return; }
     downloadText(exportJson(draft), `${(draft.name.fi || 'suoja').replace(/[^\wÅÄÖåäö-]+/g, '-')}.suoja.json`);
     setMsg({ kind: 'ok', text: t('Vietiin JSON-tiedostoon.', 'Exported to a JSON file.') });
   };
   const doImportText = (text: string) => {
     const r = importJson(text);
-    if (!r.ok) { setMsg({ kind: 'err', text: `${t('Tuonti hylättiin, luonnos säilyi ennallaan', 'Import rejected, your draft is unchanged')}: ${r.error}` }); return; }
+    if (!r.ok) { setMsg({ kind: 'err', text: `${t('Tuonti hylättiin, luonnos säilyi ennallaan', 'Import rejected, your draft is unchanged')}: ${lang === 'fi' ? r.error : `${r.error} (Finnish parser detail)`}` }); return; }
     const l = r.layout;
     const bundledIds = new Set(BUNDLED.map((b) => b.id));
     commit({ ...l, id: bundledIds.has(l.id) || l.id === draft.id ? newLayoutId() : l.id });
@@ -470,7 +472,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
         </div>
         <aside className="epanel" data-ui="1" data-scroll="1">
           <div className="ptabs" role="tablist">
-            {([['props', 'Kohde', 'Object'], ['groups', 'Ryhmät', 'Groups'], ['modes', 'Tilat', 'Modes'], ['challenges', 'Haasteet', 'Challenges'], ['check', 'Tarkistus', 'Check']] as const).map(([k, fi, en]) => (
+            {([['props', 'Kohde', 'Object'], ['groups', 'Ryhmät', 'Groups'], ['lines', 'Linjat', 'Lines'], ['modes', 'Tilat', 'Modes'], ['challenges', 'Haasteet', 'Challenges'], ['check', 'Tarkistus', 'Check']] as const).map(([k, fi, en]) => (
               <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t(fi, en)}{k === 'check' && issues.length > 0 && <b className={errors ? 'badge err' : 'badge'}>{issues.length}</b>}</button>
             ))}
           </div>
@@ -480,6 +482,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
             </label>
             {tab === 'props' && <PropsPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
             {tab === 'groups' && <GroupsPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
+            {tab === 'lines' && <LinesPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
             {tab === 'modes' && <ModesPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
             {tab === 'challenges' && <ChallengesPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} />}
             {tab === 'check' && <CheckPanel lang={lang} draft={draft} commit={commit} sel={sel} setSel={setSel} issues={issues} goMode={setTab} />}

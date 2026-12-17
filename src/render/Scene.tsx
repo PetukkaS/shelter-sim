@@ -1,7 +1,9 @@
 import { memo, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import type { Control, Lang, Layout, Run } from '../engine/types';
-import { CONTROL_KINDS, DECOR_KINDS, isReadonlyKind } from '../engine/kinds';
+import { Darkness } from './Darkness';
+import type { PowerState } from '../engine/engine';
+import { CONTROL_KINDS, DECOR_KINDS, isInertKind, isReadonlyKind } from '../engine/kinds';
 import { stateLabel, transitionOf } from '../engine/engine';
 import { Defs } from './Defs';
 import { ControlSymbol, DecorSymbol } from './symbols';
@@ -30,6 +32,24 @@ export function controlBox(c: Control) {
   const lcy = sw ? -(lh / 2 - 3) : 0; // door leaf swings toward -y
   const swap = c.rot === 90 || c.rot === 270;
   return { w: swap ? lh : lw, h: swap ? lw : lh, lw, lh, lcy };
+}
+
+/** Of all objects whose hit box contains the world point, the one with the nearest box centre. */
+export function nearestControl(cs: Control[], x: number, y: number, minBox: number): Control | null {
+  let best: Control | null = null; let bd = Infinity;
+  for (const c of cs) {
+    const b = controlBox(c);
+    const swap = c.rot === 90 || c.rot === 270;
+    const w = Math.max(swap ? b.lh : b.lw, minBox) + 10, h = Math.max(swap ? b.lw : b.lh, minBox) + 10;
+    // The swing box centre offset (lcy) rotates with the object.
+    const r = (c.rot * Math.PI) / 180;
+    const cx = c.x - Math.sin(r) * b.lcy, cy = c.y + Math.cos(r) * b.lcy;
+    const rw = w, rh = h;
+    if (Math.abs(x - cx) > rw / 2 || Math.abs(y - cy) > rh / 2) continue;
+    const d = Math.hypot((x - cx) / rw, (y - cy) / rh);
+    if (d < bd) { bd = d; best = c; }
+  }
+  return best;
 }
 
 function rockGeom(layout: Layout) {
@@ -168,6 +188,10 @@ export interface SceneProps {
   view?: View;
   selected?: string | null;
   onSelect?: (id: string | null) => void;
+  /** Mains failed: darkness layer above the scenery, below the objects. */
+  power?: PowerState; dark?: 'full' | 'reduced';
+  /** A line cabinet was activated (click, tap or Enter). */
+  onCabinet?: (id: string) => void;
   /** Draw the symbol legend (Selite). */
   legend?: boolean;
 }
@@ -183,6 +207,7 @@ export function Scene(p: SceneProps) {
   const indicator = layout.decor.find((d) => d.kind === 'indicator');
   const hov = p.hover ? layout.controls.find((c) => c.id === p.hover) : undefined;
   const s = 1 / z;
+  const tagOf = useMemo(() => { const m = new Map<string, string>(); for (const ln of layout.lines ?? []) for (const mm of ln.members) if (!m.has(mm.c)) m.set(mm.c, mm.tag); return m; }, [layout.lines]);
   // Room names keep a readable on-screen size (about 11 px) when the whole plan is fitted onto a phone.
   const view: View = p.view ?? 'kuva';
   const draw = view === 'piirustus';
@@ -194,6 +219,7 @@ export function Scene(p: SceneProps) {
       <rect width={size.w} height={size.h} fill={draw ? DRAW_BG : PAPER} onClick={() => { p.setOpen(null); p.onSelect?.(null); }} />
       <g transform={`translate(${tx} ${ty}) scale(${z})`}>
         <WorldArt layout={layout} lang={lang} labelK={labelK} view={view} />
+        {p.power && p.power !== 'normal' && (() => { const sc = p.selected ? layout.controls.find((c) => c.id === p.selected) : undefined; return <Darkness layout={layout} power={p.power} cam={cam} size={size} dark={p.dark ?? 'full'} selected={sc ? { x: sc.x, y: sc.y } : null} />; })()}
         {indicator && (
           <g transform={`translate(${indicator.x} ${indicator.y}) rotate(${indicator.rot})`}>
             <DecorSymbol kind="indicator" w={indicator.w ?? 150} h={indicator.h ?? 34} modes={layout.modes} activeMode={run?.activeMode ?? null} settling={settling} lang={lang} />
@@ -221,26 +247,38 @@ export function Scene(p: SceneProps) {
               onClick={(e) => {
                 if (!interactive || p.dragged.current) return;
                 e.stopPropagation();
-                p.onSelect?.(c.id);
-                if (ro) { p.setOpen(null); return; }
+                // Hit areas overlap at small scales. Act on the object whose visible centre is nearest the point.
+                const svg = (e.currentTarget as SVGGElement).ownerSVGElement;
+                const rect = svg?.getBoundingClientRect();
+                const t = rect ? nearestControl(layout.controls, ((e.clientX - rect.left) - tx) / z, ((e.clientY - rect.top) - ty) / z, 40 * s) ?? c : c;
+                p.onSelect?.(t.id);
+                if (isInertKind(t.kind)) { p.setOpen(null); p.onCabinet?.(t.id); return; }
+                if (isReadonlyKind(t.kind)) { p.setOpen(null); return; }
                 // On touch the first tap only inspects; a tap on the selected object operates it.
-                if ((e.nativeEvent as PointerEvent).pointerType === 'touch' && p.selected !== c.id) { p.setOpen(null); return; }
-                if (c.states.length > 2) p.setOpen(p.open === c.id ? null : c.id);
-                else { p.setOpen(null); p.onControl?.(c.id); }
+                if ((e.nativeEvent as PointerEvent).pointerType === 'touch' && p.selected !== t.id) { p.setOpen(null); return; }
+                if (t.states.length > 2) p.setOpen(p.open === t.id ? null : t.id);
+                else { p.setOpen(null); p.onControl?.(t.id); }
               }}
               onKeyDown={(e) => {
                 if (!interactive) return;
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault(); e.stopPropagation();
                   p.onSelect?.(c.id);
+                  if (isInertKind(c.kind)) { p.onCabinet?.(c.id); return; }
                   if (ro) return;
                   if (c.states.length > 2) p.setOpen(p.open === c.id ? null : c.id); else p.onControl?.(c.id);
                 } else if (e.key === 'Escape') p.setOpen(null);
               }}
               style={{ cursor: interactive ? 'pointer' : undefined, outline: 'none' }}>
               <g transform={c.flip ? 'scale(-1 1)' : undefined}>
-                <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} names={c.states.map((x) => x.label[lang])} view={view === 'kuva' ? 'kuva' : 'piirustus'} />
+                <ControlSymbol kind={c.kind} si={si} n={c.states.length} len={c.len ?? CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} names={c.states.map((x) => x.label[lang])} view={view === 'piirustus' ? 'piirustus' : 'kuva'} />
               </g>
+              {view === 'tunnukset' && (
+                <g transform={`translate(${-b.lw / 2 + 2} ${-b.lh / 2 + b.lcy + 2}) scale(${Math.max(0.42, 0.55 * s * 1.6)})`} style={{ pointerEvents: 'none' }}>
+                  <rect x={-16} y={-16} width={32} height={32} rx={4} fill="#FFFEFA" stroke={INK} strokeWidth={1} opacity={0.94} />
+                  <g transform="scale(0.5)"><ControlSymbol kind={c.kind} si={si} n={c.states.length} len={CONTROL_KINDS[c.kind].w} lang={lang} stateLabel={lab} view="piirustus" /></g>
+                </g>
+              )}
               <rect x={-Math.max(b.lw + 10, 40 * s) / 2} y={-Math.max(b.lh + 10, 40 * s) / 2 + b.lcy} width={Math.max(b.lw + 10, 40 * s)} height={Math.max(b.lh + 10, 40 * s)} fill="transparent" />
               {pulse > 0 && <circle key={pulse} className="pulse" r={Math.max(b.lw, b.lh) / 2 + 4} fill="none" stroke={AMBER} strokeWidth={2} />}
               {active && <rect x={-b.lw / 2 - 4} y={-b.lh / 2 - 4 + b.lcy} width={b.lw + 8} height={b.lh + 8} rx={5} fill="none" stroke={TEAL} strokeWidth={1.5} vectorEffect="non-scaling-stroke" style={{ pointerEvents: 'none' }} />}
@@ -253,6 +291,16 @@ export function Scene(p: SceneProps) {
             <text key={c.id} x={c.x} y={c.y + (CONTROL_KINDS[c.kind].swing ? 14 : b.h / 2) + 11 * s} textAnchor="middle" fontFamily={MONO} fontSize={10 * s} fill={INK} opacity={0.78} style={{ pointerEvents: 'none' }}>
               {c.id}{rel > 3 || (view === 'tunnukset' && rel > 1.2) ? ` · ${c.name[lang]}` : ''}
             </text>
+          );
+        })}
+        {tagOf.size > 0 && layout.controls.filter((c) => tagOf.has(c.id)).map((c) => {
+          const b = controlBox(c); const t = tagOf.get(c.id)!;
+          const bw = Math.max(12, 5.4 * t.length + 7) * Math.max(1, s * 0.9);
+          return (
+            <g key={'tg' + c.id} className="tagbadge" data-tag={t} data-for={c.id} transform={`translate(${c.x + b.w / 2 - 2 * s} ${c.y - b.h / 2 + 2 * s})`} style={{ pointerEvents: 'none' }}>
+              <rect x={-bw / 2} y={-6.5 * Math.max(1, s * 0.9)} width={bw} height={13 * Math.max(1, s * 0.9)} rx={6.5 * Math.max(1, s * 0.9)} fill={p.selected === c.id ? AMBER : '#FFFBEF'} stroke={INK} strokeWidth={1.1 * Math.max(1, s * 0.9)} />
+              <text textAnchor="middle" y={3.6 * Math.max(1, s * 0.9)} fontFamily={MONO} fontWeight={700} fontSize={9.5 * Math.max(1, s * 0.9)} fill={INK}>{t}</text>
+            </g>
           );
         })}
         {p.worldOverlay}

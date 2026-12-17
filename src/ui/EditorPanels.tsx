@@ -3,17 +3,17 @@ import { useMemo, useState } from 'react';
 import type { Observation, TermId } from '../engine/types';
 import type { ReactNode } from 'react';
 import type { Challenge, Control, Lang, Layout, Pred } from '../engine/types';
-import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, isReadonlyKind } from '../engine/kinds';
+import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, isInertKind, isReadonlyKind } from '../engine/kinds';
 import { TERMS, TERM_IDS } from '../engine/terminology';
 import { KindPreview } from './Catalogue';
-import { clone, deleteControl, duplicateItem, renameControl, rotate90, uniqueId } from '../engine/editorOps';
+import { addLight, addLine, addMember, clone, copyLine, defaultDrawing, deleteControl, duplicateItem, moveMember, removeLight, removeLine, removeMember, renameControl, renameLine, rotate90, seedLineFromGroup, setCabinet, setPos, setTag, uniqueId, updateLight } from '../engine/editorOps';
 import type { Issue } from '../engine/validate';
 import { validateChallenge } from '../engine/validate';
 import { solvedAtStart } from '../engine/engine';
 
 export type SelType = 'room' | 'control' | 'decor' | 'wall' | 'opening';
 export interface Sel { type: SelType; id: string }
-export type Tab = 'props' | 'groups' | 'modes' | 'challenges' | 'check';
+export type Tab = 'props' | 'groups' | 'lines' | 'modes' | 'challenges' | 'check';
 
 export interface PanelProps {
   lang: Lang; draft: Layout; commit: (next: Layout) => void; sel: Sel | null; setSel: (s: Sel | null) => void; issues: Issue[];
@@ -385,6 +385,9 @@ export function ChallengesPanel({ lang, draft, commit, issues }: PanelProps) {
       {ch && (
         <>
           <Field label={t('Otsikko', 'Title')}><TextIn v={ch.title.fi} on={(s) => up({ title: { fi: s, en: s } })} aria-label="challenge-title" /></Field>
+          <Field label={t('Sähkökatko (s, tyhjä = ei)', 'Blackout at (s, empty = none)')}>
+            <input type="number" min={1} max={3600} aria-label="challenge-blackout" value={ch.blackoutAt ?? ''} onChange={(e) => { const v = e.target.value; const { blackoutAt: _b, ...rest } = ch; void _b; commit({ ...draft, challenges: draft.challenges.map((c) => (c.id === ch.id ? (v === '' ? rest : { ...rest, blackoutAt: Math.min(3600, Math.max(1, Math.round(Number(v)))) }) : c)) }); }} />
+          </Field>
           <div className="grid2">
             <Field label={t('Tavoitetila', 'Target mode')}>
               <select value={ch.target} onChange={(e) => up({ target: e.target.value })} aria-label="target">
@@ -490,3 +493,97 @@ export function CheckPanel({ lang, issues, setSel, draft, goMode }: PanelProps &
 }
 
 export { clone };
+
+
+/* ---------------------------------------------------------------- lines (linjakortit) */
+export function LinesPanel({ lang, draft, commit, setSel }: PanelProps) {
+  const t = tt(lang);
+  const [cur, setCur] = useState<string | null>(null);
+  const lines = draft.lines ?? [];
+  const line = lines.find((l) => l.id === cur) ?? lines[0] ?? null;
+  const cabinets = draft.controls.filter((c) => isInertKind(c.kind));
+  const free = line ? draft.controls.filter((c) => !isInertKind(c.kind) && !line.members.some((m) => m.c === c.id)) : [];
+  const ctlName = (id: string) => draft.controls.find((c) => c.id === id)?.name[lang] ?? id;
+  const [grp, setGrp] = useState('');
+  return (
+    <div className="form wide" data-testid="lines-panel">
+      <h3>{t('Linjakortit', 'Line cards')}</h3>
+      {cabinets.length === 0 && <p className="muted">{t('Aseta ensin linjakaappi (Ovet ja luukut ... Linjakaappi) piirrokseen.', 'Place a line cabinet on the drawing first.')}</p>}
+      <div className="row2">
+        <select aria-label={t('Valitse linja', 'Select line')} value={line?.id ?? ''} onChange={(e) => setCur(e.target.value)}>
+          {lines.map((l) => <option key={l.id} value={l.id}>{l.id} {l.name.fi}</option>)}
+          {!lines.length && <option value="">{t('(ei linjoja)', '(no lines)')}</option>}
+        </select>
+        <button className="t" data-testid="line-add" disabled={!cabinets.length} onClick={() => { const r = addLine(draft, (cabinets.find((c) => !lines.some((l) => l.cabinet === c.id)) ?? cabinets[0]).id); if (r) { commit(r.layout); setCur(r.id); } }}>{t('+ Uusi linja', '+ New line')}</button>
+      </div>
+      {line && (
+        <>
+          <label className="fld"><span>{t('Linjan nimi', 'Line name')}</span>
+            <input type="text" aria-label="line-name" maxLength={LIMITS.text} value={line.name.fi} onChange={(e) => commit(renameLine(draft, line.id, e.target.value))} /></label>
+          <label className="fld"><span>{t('Linjakaappi', 'Line cabinet')}</span>
+            <select aria-label="line-cabinet" value={line.cabinet} onChange={(e) => commit(setCabinet(draft, line.id, e.target.value))}>
+              {!cabinets.some((c) => c.id === line.cabinet) && <option value={line.cabinet}>{line.cabinet} ?</option>}
+              {cabinets.map((c) => <option key={c.id} value={c.id}>{c.id} {c.name[lang]}</option>)}
+            </select></label>
+          <table className="mini" data-testid="line-members"><thead><tr><th>{t('Kohde', 'Object')}</th><th>{t('Nro', 'No.')}</th><th>x</th><th>y</th><th /></tr></thead><tbody>
+            {line.members.map((m, i) => (
+              <tr key={m.c}>
+                <th><button className="link" onClick={() => setSel({ type: 'control', id: m.c })}><span className="rid">{m.c}</span> {ctlName(m.c)}</button></th>
+                <td><input type="text" className="tagin" aria-label={`${t('Numero', 'Number')} ${m.c}`} maxLength={LIMITS.tag} value={m.tag} onChange={(e) => commit(setTag(draft, line.id, m.c, e.target.value))} /></td>
+                <td><NumIn v={line.pos?.[m.c]?.x ?? 0} min={0} max={100} step={5} on={(n) => commit(setPos(draft, line.id, m.c, n, line.pos?.[m.c]?.y ?? 50))} /></td>
+                <td><NumIn v={line.pos?.[m.c]?.y ?? 0} min={0} max={100} step={5} on={(n) => commit(setPos(draft, line.id, m.c, line.pos?.[m.c]?.x ?? 50, n))} /></td>
+                <td className="nowrap">
+                  <button className="t" aria-label={`${t('Ylös', 'Up')} ${m.c}`} disabled={i === 0} onClick={() => commit(moveMember(draft, line.id, m.c, -1))}>↑</button>
+                  <button className="t" aria-label={`${t('Alas', 'Down')} ${m.c}`} disabled={i === line.members.length - 1} onClick={() => commit(moveMember(draft, line.id, m.c, 1))}>↓</button>
+                  <button className="t danger" aria-label={`${t('Poista linjalta', 'Remove from line')} ${m.c}`} onClick={() => commit(removeMember(draft, line.id, m.c))}>✕</button>
+                </td>
+              </tr>
+            ))}
+          </tbody></table>
+          {line.members.length === 0 && <p className="muted">{t('Linja on tyhjä. Lisää kohteita tai kopioi ryhmästä.', 'The line is empty. Add objects or seed from a group.')}</p>}
+          <div className="row2">
+            <select aria-label={t('Lisää kohde linjalle', 'Add object to line')} value="" onChange={(e) => e.target.value && commit(addMember(draft, line.id, e.target.value))}>
+              <option value="">{t('+ Lisää kohde', '+ Add object')}</option>
+              {free.map((c) => <option key={c.id} value={c.id}>{c.id} {c.name[lang]}</option>)}
+            </select>
+          </div>
+          <div className="row2">
+            <select aria-label={t('Ryhmä', 'Group')} value={grp} onChange={(e) => setGrp(e.target.value)}>
+              <option value="">{t('Ryhmästä...', 'From group...')}</option>
+              {draft.groups.map((g) => <option key={g.id} value={g.id}>{g.name[lang]}</option>)}
+            </select>
+            <button className="t" data-testid="line-seed" disabled={!grp} onClick={() => commit(seedLineFromGroup(draft, line.id, grp))}>{t('Lisää ryhmän kohteet', 'Seed from group')}</button>
+          </div>
+          <div className="row2">
+            <button className="t" data-testid="line-default" disabled={!line.pos} onClick={() => commit(defaultDrawing(draft, line.id))}>{t('Oletuspiirros', 'Default drawing')}</button>
+            <button className="t" onClick={() => { const r = copyLine(draft, line.id, line.cabinet); if (r) { commit(r.layout); setCur(r.id); } }}>{t('Kopioi linja', 'Copy line')}</button>
+            <button className="t danger" data-testid="line-del" onClick={() => { commit(removeLine(draft, line.id)); setCur(null); }}>{t('Poista linja', 'Delete line')}</button>
+          </div>
+        </>
+      )}
+      <h3>{t('Sähkö ja valot', 'Power and lights')}</h3>
+      <label className="fld"><span>{t('Varavoimakone', 'Generator')}</span>
+        <select aria-label="power-generator" value={draft.power?.generator ?? ''} onChange={(e) => commit({ ...draft, power: e.target.value ? { generator: e.target.value } : undefined })}>
+          <option value="">{t('(ei valittu)', '(none)')}</option>
+          {draft.controls.filter((c) => c.kind === 'generator').map((c) => <option key={c.id} value={c.id}>{c.id} {c.name[lang]}</option>)}
+        </select></label>
+      <table className="mini" data-testid="lights"><tbody>
+        {(draft.lights ?? []).map((li) => (
+          <tr key={li.id}>
+            <th>{li.id}</th>
+            <td><NumIn v={li.x} on={(n) => commit(updateLight(draft, li.id, { x: n }))} /></td>
+            <td><NumIn v={li.y} on={(n) => commit(updateLight(draft, li.id, { y: n }))} /></td>
+            <td><NumIn v={li.r} min={8} max={400} on={(n) => commit(updateLight(draft, li.id, { r: n }))} /></td>
+            <td><label className="chk"><input type="checkbox" checked={!!li.backup} aria-label={`${t('Varavalo', 'Backup light')} ${li.id}`} onChange={(e) => commit(updateLight(draft, li.id, { backup: e.target.checked || undefined }))} /> {t('vara', 'backup')}</label></td>
+            <td><button className="t danger" aria-label={`${t('Poista valo', 'Delete light')} ${li.id}`} onClick={() => commit(removeLight(draft, li.id))}>✕</button></td>
+          </tr>
+        ))}
+      </tbody></table>
+      <div className="row2">
+        <button className="t" data-testid="light-add" onClick={() => commit(addLight(draft, Math.round(draft.world.w / 2), Math.round(draft.world.h / 2), false))}>{t('+ Hätävalo', '+ Emergency light')}</button>
+        <button className="t" onClick={() => commit(addLight(draft, Math.round(draft.world.w / 2), Math.round(draft.world.h / 2), true))}>{t('+ Varavalo', '+ Backup light')}</button>
+      </div>
+      <p className="muted">{t('Hätävalot palavat sähkökatkossa. Varavalot palavat vain, kun varavoimakone käy.', 'Emergency lights burn in a blackout. Backup lights burn only while the generator runs.')}</p>
+    </div>
+  );
+}
