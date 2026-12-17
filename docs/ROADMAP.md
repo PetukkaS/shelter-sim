@@ -18,7 +18,7 @@ sequence, each with a separate commit. No rewrite.
 | v0.7.1 Codex P0 fixes | done |
 | v0.8 one complete technical shelter | done |
 | v0.9 lines, editor, blackout | done |
-| v1.0 release candidate | built on a PR branch; not merged, tagged or published |
+| v1.0 | released from PR #1 |
 
 Open items: semantic zoom (Codex visual note), editor panel files are large, real-device touch testing, and the release decision itself.
 

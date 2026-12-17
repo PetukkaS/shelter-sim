@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0-rc.1 (2026-12-17, release candidate, not tagged or published)
+## 1.0.0 (2026-12-17)
 
 * Browser checks rewritten (28 checks), screenshot set `docs/screenshots/v1.0`, README, migration notes and roadmap updated.
 
