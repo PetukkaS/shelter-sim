@@ -217,3 +217,29 @@ describe('v1.3 M4 plumbing and sanitation', () => {
     expect(r.layout.controls.find((c) => c.id === fd)!.trap).toBe('ineffective');
   });
 });
+
+describe('v1.3 M5 bundled shelters', () => {
+  it('all bundled shelters validate without errors and carry schema 6', async () => {
+    const { BUNDLED } = await import('../data') as { BUNDLED?: Layout[] };
+    const list = BUNDLED ?? [];
+    expect(list.length).toBeGreaterThanOrEqual(3);
+    for (const l of list) { expect(l.schema).toBe(6); expect(validateLayout(l).filter((i) => i.sev === 'error')).toEqual([]); }
+  });
+  it('the basement wall vent has no duct and resolves to an exterior wall', async () => {
+    const { apartment } = await import('../data/apartment');
+    const wv = apartment.controls.find((c) => c.id === 'WV1')!;
+    expect(apartment.net!.edges.some((e) => JSON.stringify(e).includes('"WV1"'))).toBe(false);
+    expect(wallInfo(apartment, wv).exterior).toBe(true);
+  });
+  it('the school blower can be cranked with no power and still delivers air', async () => {
+    const { school } = await import('../data/school');
+    const { powerAvailable } = await import('./physics');
+    const { analyse } = await import('./network');
+    const run = startRun(school, null);
+    const states = { ...run.states, IK1: 'crank', VA1: 'open', PE1: 'closed', SU1: 'inline', PE2: 'half', VG1: 'off', SK1: 'off' };
+    const an = analyse(school, states, false);
+    expect(powerAvailable(school, { ...run, states, outage: true })).toBe(false);
+    expect(an.drivers.IK1.effective).toBe(true);
+    expect(analyse(school, { ...states, IK1: 'high' }, false).drivers.IK1.effective).toBe(false);
+  });
+});

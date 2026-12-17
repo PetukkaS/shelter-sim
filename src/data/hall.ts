@@ -1,4 +1,5 @@
 import { air, base, ch, ctrl, dec, junction, L, lineT, mode, mountOn, room, sewer, water } from './build';
+import { withDrive } from '../engine/drive';
 import type { Control, Layout } from '../engine/types';
 
 /**
@@ -76,7 +77,8 @@ let l: Layout = base({
     ctrl('WM1', 'wmain', '', 'Vesiliitäntä', 'Water inlet', 0, 0),
     ctrl('VV1', 'wvalve', '', 'Vesiventtiili', 'Supply-water valve', 880, 630, { rot: 90 }),
     ctrl('WT1', 'watertank', '', 'Vesisäiliö', 'Water container', 880, 560),
-    ctrl('TO1', 'toilet', '', 'Kuivakäymälä', 'Dry toilet', 1000, 560),
+    ctrl('TO1', 'drytoilet', '', 'Kuivakäymälä', 'Dry toilet', 1000, 560),
+    { ...ctrl('FD1', 'floordrain', '', 'Lattiakaivo', 'Floor drain', 940, 560), trap: 'unknown' },
     ctrl('VJ1', 'svalve', '', 'Viemäriventtiili', 'Sewer valve', 1000, 630, { rot: 90 }),
     ctrl('SO1', 'sout', '', 'Viemäriliitäntä', 'Sewer outlet', 0, 0),
     ctrl('LK1', 'linjakaappi', '', 'Linjakaappi 1', 'Line cabinet 1', 200, 110),
@@ -90,7 +92,7 @@ let l: Layout = base({
     lineT('A', 'Sisäänkäynti A', 'Entrance A', 'LK1', [['PO1', 'A1'], ['KO1', 'A2']]),
     lineT('B', 'Sisäänkäynti B ja luukku', 'Entrance B and hatch', 'LK2', [['PO2', 'B1'], ['KO2', 'B2'], ['PL1', 'B3']]),
     lineT('C', 'Ilmanvaihto', 'Ventilation', 'LK3', [['VA1', 'C1'], ['IK1', 'C2'], ['PE1', 'C3'], ['SU1', 'C4'], ['SU2', 'C5'], ['IK2', 'C6'], ['PE2', 'C7'], ['SK1', 'D1']]),
-    lineT('D', 'Sähkö, vesi ja viemäri', 'Power, water and sewer', 'LK4', [['SK1', 'D1'], ['VG1', 'D2'], ['VV1', 'D3'], ['VJ1', 'D4']]),
+    lineT('D', 'Sähkö, vesi ja viemäri', 'Power, water and sewer', 'LK4', [['SK1', 'D1'], ['VG1', 'D2'], ['VV1', 'D3'], ['VJ1', 'D4'], ['FD1', 'D5']]),
   ],
   lights: [
     { id: 'H1', x: 150, y: 190, r: 70 }, { id: 'H2', x: 150, y: 620, r: 70 }, { id: 'H3', x: 520, y: 360, r: 120 },
@@ -135,6 +137,6 @@ l = junction(l, 'j2', 'air', 800, 130);
 l = junction(l, 'j3', 'air', 700, 130);
 l = air(l, ['UO1.out', 'VA1.b'], ['VA1.a', 'IK1.b'], ['IK1.a', 'j1'], ['j1', 'PE1.b'], ['j1', 'SU1.b'], ['SU1.a', 'SU2.b'], ['PE1.a', 'j2'], ['SU2.a', 'j2'], ['j2', 'j3'], ['j3', 'TP1.in'], ['j3', 'TP2.in'], ['EX1.out', 'IK2.b'], ['IK2.a', 'PE2.b'], ['PE2.a', 'UL1.in']);
 l = water(l, ['WM1.out', 'VV1.a'], ['VV1.b', 'WT1.in']);
-l = sewer(l, ['TO1.out', 'VJ1.a'], ['VJ1.b', 'SO1.in']);
+l = sewer(l, ['FD1.d', 'VJ1.a'], ['VJ1.b', 'SO1.in']);
 
-export const hall: Layout = { ...l, controls: l.controls.map((c) => (START[c.id] ? { ...c, initial: START[c.id] } : c)) };
+export const hall: Layout = { ...l, controls: l.controls.map((c) => { const d = c.id === 'IK1' || c.id === 'IK2' ? withDrive(c, { electric: true, manual: true, speeds: 2 }) : c; return START[c.id] ? { ...d, initial: START[c.id] } : d; }) };

@@ -1,4 +1,5 @@
 import { air, base, ch, ctrl, dec, junction, L, line, mode, mountOn, room, sewer, water } from './build';
+import { withDrive } from '../engine/drive';
 import type { Control, Layout } from '../engine/types';
 
 /**
@@ -75,7 +76,8 @@ let l: Layout = base({
     ctrl('WM1', 'wmain', '', 'Vesiliitäntä', 'Water inlet', 0, 0),
     ctrl('VV1', 'wvalve', '', 'Vesiventtiili', 'Supply-water valve', 320, 440, { rot: 90 }),
     ctrl('WT1', 'watertank', '', 'Vesisäiliö', 'Water container', 320, 380),
-    ctrl('TO1', 'toilet', '', 'Kuivakäymälä', 'Dry toilet', 440, 380),
+    ctrl('TO1', 'wc', '', 'Vesi-WC', 'Water closet', 450, 385),
+    ctrl('PS1', 'sink', '', 'Pesuallas', 'Sink', 385, 395),
     ctrl('VJ1', 'svalve', '', 'Viemäriventtiili', 'Sewer valve', 440, 450, { rot: 90 }),
     ctrl('SO1', 'sout', '', 'Viemäriliitäntä', 'Sewer outlet', 0, 0),
     ctrl('SK1', 'elcab', '', 'Sähkökaappi', 'Electrical cabinet', 620, 380),
@@ -89,7 +91,7 @@ let l: Layout = base({
   lines: [
     line('A', 'Sisäänkäynti', 'Entrance', 'LK1', ['PO1', 'KO1', 'PL1']),
     line('B', 'Ilmanvaihto ja suodatus', 'Ventilation and filtering', 'LK2', ['VA1', 'IK1', 'PE1', 'SU1', 'PE2']),
-    line('C', 'Sähkö, vesi ja viemäri', 'Power, water and sewer', 'LK3', ['SK1', 'VG1', 'VV1', 'VJ1']),
+    line('C', 'Sähkö, vesi ja viemäri', 'Power, water and sewer', 'LK3', ['SK1', 'VG1', 'VV1', 'VJ1', 'PS1']),
   ],
   lights: [
     { id: 'H1', x: 390, y: 170, r: 90 }, { id: 'H2', x: 140, y: 150, r: 60 }, { id: 'H3', x: 390, y: 430, r: 70 },
@@ -127,7 +129,9 @@ l = junction(l, 'j1', 'air', 715, 150);
 l = junction(l, 'j2', 'air', 635, 150);
 l = junction(l, 'j3', 'air', 590, 150);
 l = air(l, ['UO1.out', 'VA1.b'], ['VA1.a', 'IK1.b'], ['IK1.a', 'j1'], ['j1', 'PE1.b'], ['j1', 'SU1.b'], ['PE1.a', 'j2'], ['SU1.a', 'j2'], ['j2', 'j3'], ['j3', 'TP1.in'], ['j3', 'TP2.in'], ['EX1.out', 'PE2.a'], ['PE2.b', 'UL1.in']);
-l = water(l, ['WM1.out', 'VV1.a'], ['VV1.b', 'WT1.in']);
-l = sewer(l, ['TO1.out', 'VJ1.a'], ['VJ1.b', 'SO1.in']);
+l = junction(l, 'jw', 'water', 385, 340);
+l = junction(l, 'js', 'sewer', 420, 432);
+l = water(l, ['WM1.out', 'VV1.a'], ['VV1.b', 'jw'], ['jw', 'WT1.in'], ['jw', 'PS1.w'], ['jw', 'TO1.w']);
+l = sewer(l, ['TO1.d', 'js'], ['PS1.d', 'js'], ['js', 'VJ1.a'], ['VJ1.b', 'SO1.in']);
 
-export const school: Layout = { ...l, controls: l.controls.map((c) => (START[c.id] ? { ...c, initial: START[c.id] } : c)) };
+export const school: Layout = { ...l, controls: l.controls.map((c) => { const d = c.id === 'IK1' ? withDrive(c, { electric: true, manual: true, speeds: 3 }) : c; return START[c.id] ? { ...d, initial: START[c.id] } : d; }) };

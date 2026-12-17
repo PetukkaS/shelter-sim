@@ -78,3 +78,10 @@ Run saves are stored per layout under `shelter-sim:v1:save:<layoutId>`. The key 
 ## The bundled apartment
 
 `kerrostalo` kept its ID but was rebuilt in v0.7 around the new equipment. Saves made against the old lamp-and-divider version have different object IDs, so their states are dropped on load and the apartment starts fresh. The school and the hall are unchanged.
+
+## Schema 5 to 6 (v1.3)
+
+* Wall-device kinds (relief, backflow, reliefclosure) gain `conn`. Migration sets `'duct'` when a duct touches them or they have no wall anchor, else `'wall'`. Nothing is rewired.
+* New optional fields: `sides`, `flow`, `drive`, `steps`, `trap`. All are optional; old layouts load unchanged.
+* New kinds: `wallvent`, `sink`, `wc`, `drytoilet`, `floordrain`. The legacy `toilet` is kept and labelled as legacy; it is not converted because dry toilet and water closet cannot be told apart.
+* Behaviour change: water and sewer connections no longer add illustrative air leakage by themselves. Saves whose rules fingerprint changes are reported as having dropped progress.

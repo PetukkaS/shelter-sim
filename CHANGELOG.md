@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0 (2026-12-17) Equipment and flow corrections (schema 6)
+
+* Wall-mounted devices (ylipaineventtiili, takaiskuventtiili, ylipaine- ja sulkupelti, new Seinäpelti) work without any duct: they act on the wall they sit in, between the two spaces it separates. Ducted use stays available (`conn: 'duct'`).
+* Blower drive: one blower, one state at a time. Electric speeds (1, 2 or 3 steps), hand crank (`manual`, `crank`) that needs no power. Power loss never starts cranking, and a restored session never resumes cranking. Buttons read "Aloita veivaus" / "Lopeta veivaus".
+* Graduated damper (3 or 5 steps) with visible blade angle and a non-linear game curve.
+* Equipment dictionary (FI/EN) behind a hover detail panel on every control; the air shut-off is now "Sulkupelti".
+* Sink, water closet, dry toilet and floor drain. Water, drainage and air are separate: air leakage exists only for an explicitly ineffective trap with a continuous drain route to the sewer boundary. The old "water or sewer pipe leaks air" rule is removed. The old `toilet` kind stays as "Käymälä (vanha malli)"; its type is not guessed.
+* All three bundled shelters updated (wall vent, floor drain, dry toilet, sink, water closet, hand-cranked blowers).
+* 255 unit tests, 18 browser checks. See `docs/equipment-sources.md` for the source and assumption table.
+
 ## 1.2.0 (2026-12-17)
 
 * Connection-based editor and simulation (schema 5). Drawn ducts, water pipes and sewers decide what each object does: reachability, flow, filtering and pressure come from the network, not from role lists. Ports, junctions (T-branches), crossings that never connect, medium checks.

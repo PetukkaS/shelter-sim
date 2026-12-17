@@ -1,4 +1,5 @@
 import { air, base, ch, ctrl, dec, junction, L, line, mode, mountOn, room, sewer, water } from './build';
+import { withDrive } from '../engine/drive';
 import type { Control, Layout } from '../engine/types';
 
 /**
@@ -83,7 +84,9 @@ let l: Layout = base({
     ctrl('WM1', 'wmain', '', 'Vesiliitäntä', 'Water inlet', 0, 0),
     ctrl('VV1', 'wvalve', '', 'Vesiventtiili', 'Supply-water valve', 645, 165, { rot: 90 }),
     ctrl('WT1', 'watertank', '', 'Vesisäiliö', 'Water container', 645, 240),
-    ctrl('TO1', 'toilet', '', 'Kuivakäymälä', 'Dry toilet', 110, 330),
+    ctrl('TO1', 'drytoilet', '', 'Kuivakäymälä', 'Dry toilet', 200, 330),
+    { ...ctrl('FD1', 'floordrain', '', 'Lattiakaivo', 'Floor drain', 110, 335), trap: 'intact' },
+    ctrl('WV1', 'wallvent', '', 'Seinäpelti (ei kanavaa)', 'Wall vent damper (no duct)', 0, 0, { initial: 'closed' }),
     ctrl('VJ1', 'svalve', '', 'Viemäriventtiili', 'Sewer valve', 110, 400, { rot: 90 }),
     ctrl('SO1', 'sout', '', 'Viemäriliitäntä', 'Sewer outlet', 0, 0),
     ctrl('SK1', 'elcab', '', 'Sähkökaappi', 'Electrical cabinet', 545, 100),
@@ -93,7 +96,7 @@ let l: Layout = base({
     panel,
   ],
   lines: [
-    line('A', 'Suojan laitteet', 'Shelter equipment', 'LK1', ['PO1', 'KO1', 'PL1', 'VA1', 'IK1', 'PE1', 'SU1', 'PE2', 'SK1', 'VG1', 'VV1', 'VJ1']),
+    line('A', 'Suojan laitteet', 'Shelter equipment', 'LK1', ['PO1', 'KO1', 'PL1', 'VA1', 'IK1', 'PE1', 'SU1', 'PE2', 'SK1', 'VG1', 'VV1', 'VJ1', 'FD1', 'WV1']),
   ],
   lights: [
     { id: 'H1', x: 380, y: 160, r: 70 },
@@ -138,12 +141,14 @@ l = mountOn(l, 'UO1', 'huolto', 's', 320, true);
 l = mountOn(l, 'UL1', 'suoja', 'n', 232, true);
 l = mountOn(l, 'WM1', 'vesi', 'e', 40, true);
 l = mountOn(l, 'SO1', 'sisaan', 's', 150, true);
+// A standalone wall vent: no duct is drawn to it. It works because it sits in the wall.
+l = mountOn(l, 'WV1', 'suoja', 'n', 60, true);
 // The drawn network decides what each object does. Outside air -> valve -> unit -> (bypass | filter) -> terminal; extract -> damper -> outlet.
 l = junction(l, 'j1', 'air', 362, 420);
 l = junction(l, 'j2', 'air', 270, 405);
 l = air(l, ['UO1.out', 'VA1.b'], ['VA1.a', 'IK1.b'], ['IK1.a', 'j1'], ['j1', 'PE1.b'], ['j1', 'SU1.b'], ['PE1.a', 'j2'], ['SU1.a', 'j2'], ['j2', 'TP1.in'], ['EX1.out', 'PE2.a'], ['PE2.b', 'UL1.in']);
 l = water(l, ['WM1.out', 'VV1.a'], ['VV1.b', 'WT1.in']);
-l = sewer(l, ['TO1.out', 'VJ1.a'], ['VJ1.b', 'SO1.in']);
+l = sewer(l, ['FD1.d', 'VJ1.a'], ['VJ1.b', 'SO1.in']);
 
 /** Free play starts in readiness: every object begins in the Valmiustila position. */
-export const apartment: Layout = { ...l, controls: l.controls.map((c) => (START[c.id] ? { ...c, initial: START[c.id] } : c)) };
+export const apartment: Layout = { ...l, controls: l.controls.map((c) => { const d = c.id === 'IK1' ? withDrive(c, { electric: true, manual: true, speeds: 2 }) : c; return START[c.id] ? { ...d, initial: START[c.id] } : d; }) };
