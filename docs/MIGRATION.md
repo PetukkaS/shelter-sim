@@ -1,5 +1,11 @@
 # Migration notes
 
+## Schema 6 to 7 (v1.4)
+
+* New optional `closable: true` on `relief` and `reliefclosure` controls. A closable control has exactly the states `auto` (Automaattinen) and `closed` (Suljettu). Validation rejects `closable` on other kinds. Schema 6 files load unchanged and come out as `schema: 7`; files with `version` above 7 are rejected.
+* Closed means no passage and no relief, so a closable valve that is closed removes itself from the pressure sinks. A fixed relief valve beside it is not affected.
+* Saves: unchanged. New browser keys `names` (Nimet preference) and `guide:progress` / `guide:invite` (guide state). The guide never writes a layout save.
+
 ## v1.1 to v1.2 (schema 5)
 
 Files with `schema` 1 to 5 import; the app writes schema 5. Nothing is converted silently.

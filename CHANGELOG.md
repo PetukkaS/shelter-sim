@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0 (2026-12-19) Guided mode and equipment clarity (schema 7)
+
+* Opastus: an optional eight-stage guided mode (explore, equipment, line cabinet, line card, operating states, instruments, blackout, try it yourself). It runs on a private copy of the apartment shelter with the real object IDs, never touches your saves, and is replayable (Tietoja, "Nollaa opastus"). The scenario is declarative data in `src/engine/guide.ts` (stable step and target IDs, typed predicates, hints, checkpoints); there is no eval and no click-coordinate script. A first-visit invitation offers "Aloita opastus" or "Ohita"; the choice is remembered.
+* Nimet selector: Ei nimiä, Tunnukset, Lyhyet nimet, Täydet nimet. Labels are placed without overlaps and with leader lines. The guide shows full names and the previous preference returns when it ends.
+* Dictionary: FI/EN short and full names and a one-line description per equipment kind (`src/engine/names.ts`). Clearer kind names: Huoneovi, Huoltoluukku, Pieni puhallin, Seinäpelti (ilma-aukko), Mittari (analoginen).
+* Manual closure for relief valves (`closable` on `relief` and `reliefclosure`, states `auto` and `closed`, presets "closable"). The inspector keeps the manual setting, the automatic position and the effective passage apart. Fixed variants are unchanged. Layout schema is 7; schema 6 files load unchanged.
+* New storage keys: `names`, `guide:progress`, `guide:invite`.
+
 ## 1.3.0 (2026-12-17) Equipment and flow corrections (schema 6)
 
 * Wall-mounted devices (ylipaineventtiili, takaiskuventtiili, ylipaine- ja sulkupelti, new Seinäpelti) work without any duct: they act on the wall they sit in, between the two spaces it separates. Ducted use stays available (`conn: 'duct'`).

@@ -16,7 +16,7 @@
  *   readings   -> read by the instruments from `run.env`
  */
 import { CONTROL_KINDS } from './kinds';
-import { EV_GAIN, G_DEV, deviceState, eventPending, eventTime, hasClosure, hasRelief, paramsOf } from './devices';
+import { EV_GAIN, G_DEV, deviceState, eventPending, eventTime, hasClosure, hasRelief, manualClosed, paramsOf } from './devices';
 import { analyse } from './network';
 import { damperFactor, speedOf } from './drive';
 import { airPathLeak } from './airpaths';
@@ -182,7 +182,9 @@ export function graphLeakage(l: Layout, run: EqRun, p: number, dir: 1 | 0 | -1 =
       if (ev && f > 0 && allowIn) ingress += EV_GAIN * G_DEV * path * f;
       continue;
     }
-    const ds = deviceState(c, p, run.simMs ?? 0, run.reverseAt);
+    const ds = deviceState(c, p, run.simMs ?? 0, run.reverseAt, manualClosed(c, states));
+    // A manual closure (Suljettu) is an idealised game closure: no passage, no residual and no relief at all.
+    if (ds.manual) continue;
     // closed (or residual) conductance always counts; the part above it counts only while the device passes air
     g += G_DEV * path * (hasRelief(c.kind) ? q.residual : ds.fraction);
     if (hasRelief(c.kind) && p >= q.threshold) { open += G_DEV * path * (1 - q.residual); }
@@ -202,7 +204,7 @@ function graphEquilibrium(l: Layout, run: EqRun, powered: boolean): EnvState {
   let p = clamp((net / base.total) * P_GAIN, P_MIN, P_MAX);
   if (net > 0) {
     // relief devices open one by one, lowest threshold first, and hold the pressure at their threshold
-    const sinks = deviceTerms(l, an).filter((s) => hasRelief(s.c.kind)).map((s) => ({ s, c: s.c, th: paramsOf(s.c).threshold })).sort((a, b) => a.th - b.th);
+    const sinks = deviceTerms(l, an).filter((s) => hasRelief(s.c.kind) && !manualClosed(s.c, run.states)).map((s) => ({ s, c: s.c, th: paramsOf(s.c).threshold })).sort((a, b) => a.th - b.th);
     let g = base.total;
     for (const d of sinks) {
       const q = paramsOf(d.c);

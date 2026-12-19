@@ -5,12 +5,14 @@ import { listUser } from '../storage';
 import type { UserEntry } from '../storage';
 import { lt, tr } from '../i18n';
 
-export type Tab = 'free' | 'challenge' | 'edit';
+export type Tab = 'free' | 'challenge' | 'edit' | 'guide';
 interface Props {
   lang: Lang; setLang: (l: Lang) => void; tab: Tab; layout: Layout | null;
   onTab: (t: Tab) => void; onOpenBundled: (id: string) => void; onOpenUser: (id: string) => void;
   onDuplicate: (id: string, bundled: boolean) => void; onDeleteUser: (id: string) => void;
   onMenu?: (open: boolean) => void; canChallenge?: boolean;
+  /** Forget guide progress and show the first-visit invitation again. */
+  onResetGuide?: () => void;
 }
 
 export function Header(p: Props) {
@@ -27,7 +29,7 @@ export function Header(p: Props) {
     document.addEventListener('pointerdown', h); document.addEventListener('keydown', k);
     return () => { document.removeEventListener('pointerdown', h); document.removeEventListener('keydown', k); };
   }, [menu]);
-  const seg = (t: Tab, key: 'free' | 'challenge' | 'draw') => (
+  const seg = (t: Tab, key: 'free' | 'challenge' | 'draw' | 'guide') => (
     <button className={`seg ${p.tab === t ? 'on' : ''}`} aria-pressed={p.tab === t} onClick={() => p.onTab(t)}
       disabled={t === 'challenge' && p.canChallenge === false} title={t === 'challenge' && p.canChallenge === false ? tr(lang, 'noChallenges') : undefined}>{tr(lang, key)}</button>
   );
@@ -35,7 +37,7 @@ export function Header(p: Props) {
     <header className="top" data-ui="1">
       <div className="brand"><svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="26" height="26" fill="none" stroke="#F5EBD6" strokeWidth="2.4" /><rect x="8" y="8" width="16" height="16" fill="none" stroke="#F5EBD6" strokeWidth="1.2" /><circle cx="16" cy="16" r="4" fill="#D99A36" /></svg><strong>Suoja</strong></div>
       <nav className="tabs" aria-label="Pelitilat">
-        {seg('free', 'free')}{seg('challenge', 'challenge')}
+        {seg('free', 'free')}{seg('challenge', 'challenge')}{seg('guide', 'guide')}
         <div className="menuwrap" ref={ref}>
           <button className={`seg ${menu ? 'on' : ''}`} aria-haspopup="true" aria-expanded={menu} onClick={() => setMenu(!menu)}>{tr(lang, 'shelters')} ▾</button>
           {menu && (
@@ -69,6 +71,7 @@ export function Header(p: Props) {
           {about && (
             <div className="menu about" role="dialog" aria-label={lang === 'fi' ? 'Tietoja' : 'About'} onKeyDown={(e) => { if (e.key === 'Escape') setAbout(false); }}>
               <p>{lang === 'fi' ? 'Suoja on selaimessa toimiva suojasimulaattori ja karttaeditori.' : 'Suoja is a browser shelter simulator and map editor.'}</p>
+              {p.onResetGuide && <button className="link" data-testid="guide-reset" onClick={() => { p.onResetGuide?.(); setAbout(false); }}>{lang === 'fi' ? 'Nollaa opastus' : 'Reset the guide'}</button>}
               <a href="https://github.com/PetukkaS/shelter-sim/blob/main/docs/equipment-sources.md" target="_blank" rel="noreferrer">{lang === 'fi' ? 'Lähteet ja mallin rajat' : 'Sources and model limits'}</a>
             </div>
           )}

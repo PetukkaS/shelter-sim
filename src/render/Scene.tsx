@@ -23,6 +23,9 @@ import { powerAvailable } from '../engine/physics';
 import { PHASE_LABEL, deviceState, isDevice } from '../engine/devices';
 import { connOf, isWallDevKind } from '../engine/kinds';
 import { passOf } from '../engine/wallconn';
+import { accessibleName, labelFor } from '../engine/names';
+import type { NamesMode } from '../engine/names';
+import { placeLabels } from './labelPlace';
 
 const T = 8; // wall thickness
 const DRAW_BG = '#FBF7EA';
@@ -211,6 +214,10 @@ export interface SceneProps {
   /** Highlight this network only (edge id of an edge in it) and dim the rest. */
   netEdge?: string | null;
   reducedMotion?: boolean;
+  /** Equipment names (Nimet): none, ids, short or full. Default ids. */
+  names?: NamesMode;
+  /** Objects that must keep a readable label (selected, guided). */
+  keepLabels?: Set<string>;
 }
 
 /** Fields of the run that change what the scene draws. The environment (pressure, temperature) is not one of them. */
@@ -256,6 +263,23 @@ function SceneImpl(p: SceneProps) {
   }, [net, layout, p.netEdge, sel]);
   const flow = useMemo(() => (net && run ? analyse(layout, run.states, powerAvailable(layout, run)).flowEdges : undefined), [net, layout, run?.states, run?.outage]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickable = layout.controls.filter((c) => visible(c.id));
+  const namesMode: NamesMode = p.names ?? 'ids';
+  const labels = useMemo(() => {
+    const showAll = namesMode === 'short' || namesMode === 'full' ? rel >= 0.9 : namesMode === 'ids' ? rel > 1.7 || view !== 'kuva' : false;
+    const items = layout.controls.filter((c) => visible(c.id)).flatMap((c) => {
+      const kept = p.selected === c.id || p.hover === c.id || !!p.keepLabels?.has(c.id);
+      if (namesMode === 'none') return [];
+      if (!showAll && !kept) return [];
+      const text = labelFor(c, namesMode === 'ids' && (view === 'tunnukset' && rel > 1.2 || rel > 3) ? 'short' : namesMode, lang);
+      if (!text) return [];
+      const b = controlBox(c);
+      return [{ id: c.id, x: 0, y: 0, hw: (b.w * z) / 2, hh: (b.h * z) / 2, text, priority: p.selected === c.id ? 0 : p.hover === c.id || p.keepLabels?.has(c.id) ? 0 : CONTROL_KINDS[c.kind].inert ? 2 : isReadonlyKind(c.kind) ? 4 : 3, wx: c.x, wy: c.y }];
+    });
+    // positions in screen px relative to the camera so the placer can test overlaps between neighbours
+    const tb = contentBounds(layout);
+    const placed = placeLabels(items.map((i) => ({ ...i, x: i.wx * z, y: i.wy * z })), { x0: tb.x * z, y0: tb.y * z, x1: (tb.x + tb.w) * z, y1: (tb.y + tb.h) * z });
+    return placed;
+  }, [layout.controls, namesMode, rel, z, view, lang, p.selected, p.hover, p.keepLabels, p.lit, dark]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <svg width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`} role="group" aria-label={layout.name[lang]} style={{ display: 'block', touchAction: 'none', userSelect: 'none' }}>
@@ -305,12 +329,15 @@ function SceneImpl(p: SceneProps) {
               </g>
             );
           })}
-          {(rel > 1.7 || view !== 'kuva') && layout.controls.map((c) => {
-            const b = controlBox(c);
+          {labels.map((l) => {
+            const c = layout.controls.find((x) => x.id === l.id)!;
+            const kept = p.selected === c.id || p.hover === c.id || p.keepLabels?.has(c.id);
             return (
-              <text key={c.id} x={c.x} y={c.y + (CONTROL_KINDS[c.kind].swing ? 14 : b.h / 2) + 11 * s} textAnchor="middle" fontFamily={MONO} fontSize={10 * s} fill={INK} opacity={0.78}>
-                {c.id}{rel > 3 || (view === 'tunnukset' && rel > 1.2) ? ` · ${c.name[lang]}` : ''}
-              </text>
+              <g key={'lb' + l.id} data-label={l.id} transform={`translate(${c.x} ${c.y}) scale(${s})`} style={{ pointerEvents: 'none' }}>
+                {l.leader && <line x1={0} y1={0} x2={l.dx} y2={l.dy} stroke={INK} strokeWidth={0.8} opacity={0.6} />}
+                <rect x={l.dx - l.w / 2} y={l.dy - l.h / 2} width={l.w} height={l.h} rx={2} fill={PAPER} fillOpacity={kept ? 0.96 : 0.82} stroke={kept ? TEAL : 'none'} strokeWidth={1} />
+                <text x={l.dx} y={l.dy + 3.6} textAnchor="middle" fontFamily={MONO} fontSize={10} fill={INK} fontWeight={kept ? 700 : 400}>{l.text}</text>
+              </g>
             );
           })}
           {tagOf.size > 0 && layout.controls.filter((c) => tagOf.has(c.id)).map((c) => {
@@ -346,7 +373,7 @@ function SceneImpl(p: SceneProps) {
                 <g key={c.id} transform={`translate(${c.x} ${c.y}) rotate(${c.rot})`}
                   data-cid={c.id} data-state={sid} data-selected={p.selected === c.id ? '1' : undefined} className="ctl"
                   tabIndex={0} role={ro ? 'img' : 'button'}
-                  aria-label={`${c.id} ${c.name[lang]}: ${stateLabel(c, sid)[lang]}`}
+                  aria-label={`${accessibleName(c, lang)}: ${stateLabel(c, sid)[lang]}`}
                   onPointerEnter={(e) => { if (e.pointerType === 'mouse') p.setHover(c.id); }}
                   onPointerLeave={(e) => { if (e.pointerType === 'mouse') p.setHover(null); }}
                   onFocus={() => p.setHover(c.id)}

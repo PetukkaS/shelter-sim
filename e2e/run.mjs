@@ -575,6 +575,8 @@ await check('v1.3 real clock: a change is saved by itself and a reload restores 
   assert.equal(await stateOf(p, 'PO1'), 'open', 'door state restored from the autosave');
 }, { real: true });
 
+await (await import('./checks14.mjs')).default({ check, assert, fs, base, stage, ctl, stateOf, goTo, setTo, request, adv, run, activateBtn, saveOf, KEY, PROOFS: JSON.parse(fs.readFileSync('e2e/out/proofs.json', 'utf8')), FIXTURES: JSON.parse(fs.readFileSync('e2e/out/fixtures.json', 'utf8')), seedUser, noOverflow, out });
+
 await browser.close();
 for (const r of results) console.log(r.join('  '));
 console.log(`${passed}/${results.length} browser checks passed`);

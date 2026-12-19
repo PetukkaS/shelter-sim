@@ -14,7 +14,7 @@ import type { Issue } from '../engine/validate';
 import { validateChallenge } from '../engine/validate';
 import { solvedAtStart } from '../engine/engine';
 import { isDoorLike } from '../engine/physics';
-import { DEFAULT_PARAMS, PARAM_RANGE, PROVENANCE, hasClosure, hasRelief, isDevice, paramIssues, paramsOf } from '../engine/devices';
+import { DEFAULT_PARAMS, PARAM_RANGE, PROVENANCE, closableKind, hasClosure, hasRelief, isClosable, isDevice, paramIssues, paramsOf, withClosable } from '../engine/devices';
 import { envRoleOf, setEnvRole } from '../engine/editorOps';
 import type { DeviceParams } from '../engine/types';
 import { assignLine, bestSuggestion, suggestLines } from '../engine/editorOps';
@@ -687,6 +687,13 @@ function DeviceParamsEditor({ c, lang, up }: { c: Control; lang: Lang; up: (p: P
     <details data-testid="device-params">
       <summary>{t('Pelin ominaisuudet', 'Game properties')}</summary>
       <p className="muted">{PROVENANCE[lang]}</p>
+      {closableKind(c.kind) && (
+        <label className="chk" data-testid="closable-toggle">
+          <input type="checkbox" checked={isClosable(c)} onChange={(e) => { const n = withClosable(c, e.target.checked); up({ closable: n.closable, states: n.states, initial: n.initial }); }} />
+          {t('Suljettava: Automaattinen / Suljettu', 'Closable: Automatic / Closed')}
+          <small className="muted"> {t('Suljettu poistaa aukon pelin idealisoidussa mallissa. Ei lupaa fyysistä tiiviyttä.', 'Closed removes the passage in the idealised game model. It promises no physical airtightness.')}</small>
+        </label>
+      )}
       {hasRelief(c.kind) && row('threshold', 'Avautumiskynnys', 'Response threshold')}
       {hasClosure(c.kind) && <>
         {row('delay', 'Sulkeutumisviive', 'Closure delay')}

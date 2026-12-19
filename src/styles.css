@@ -358,3 +358,38 @@ button.infotoggle[aria-pressed=true] { background: var(--amber); }
 @keyframes tipin { from { opacity: 0 } to { opacity: 1 } }
 
 fieldset[data-testid=drive-panel] label { display: block; margin: 4px 0; }
+
+/* Opastus: compact, non-modal guide panel at the bottom of the workspace */
+.guidepanel { flex: none; background: var(--paper2); border-top: 2px solid var(--ink); padding: 6px 12px 8px; z-index: 45; position: relative; box-shadow: 0 -2px 0 rgba(48,47,43,.12); }
+.gp-body { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 4px; }
+.gp-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.gp-stage { font-family: var(--mono); font-weight: 700; background: var(--ink); color: var(--paper); border-radius: 99px; padding: 0 8px; font-size: 11.5px; }
+.gp-title { font-size: 14.5px; }
+.gp-bar { display: inline-flex; gap: 3px; margin-left: auto; }
+.gp-bar i { width: 18px; height: 5px; border: 1px solid var(--ink); border-radius: 3px; background: transparent; }
+.gp-bar i.d { background: var(--teal); } .gp-bar i.c { background: var(--amber); }
+.gp-text, .gp-hint, .gp-ok { margin: 0; font-size: 14px; line-height: 1.35; }
+.gp-hint { font-style: italic; color: #5a4a22; } .gp-ok { color: var(--teal); font-weight: 700; }
+.gp-btns, .gp-cmp { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.gp-btns button, .gp-cmp button { background: var(--paper); border: 1.2px solid var(--ink); border-radius: 3px; padding: 3px 10px; font-size: 13px; min-height: 30px; }
+.gp-btns button.primary { background: var(--amber); font-weight: 700; } .gp-btns button:disabled { opacity: .45; cursor: not-allowed; }
+.gp-btns button[aria-pressed=true] { background: var(--amber); }
+.workspace .doc { bottom: var(--guide-h, 0px); }
+.guide-target { outline: 3px solid var(--amber) !important; outline-offset: 2px; animation: guidepulse 1.6s ease-in-out infinite; }
+tr.guide-target { outline-offset: -3px; }
+@keyframes guidepulse { 50% { outline-color: rgba(217, 154, 54, .35); } }
+@media (prefers-reduced-motion: reduce) { .guide-target { animation: none; } }
+.guideinvite { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 20; background: var(--paper2); border: 1.5px solid var(--ink); border-radius: 4px; padding: 8px 12px; display: flex; gap: 10px; align-items: center; box-shadow: 2px 3px 0 rgba(48,47,43,.25); max-width: calc(100% - 20px); flex-wrap: wrap; }
+.guideinvite span { font-size: 13.5px; } .guideinvite button { background: var(--paper); border: 1.2px solid var(--ink); border-radius: 3px; padding: 3px 10px; min-height: 30px; font-size: 13px; } .guideinvite button.primary { background: var(--amber); font-weight: 700; }
+.namesel { position: absolute; top: 46px; right: 10px; z-index: 5; display: flex; align-items: center; gap: 4px; background: var(--paper2); border: 1.2px solid var(--ink); border-radius: 3px; padding: 0 4px 0 7px; font-size: 12px; box-shadow: 1.5px 2px 0 rgba(48,47,43,.25); min-height: 28px; }
+.namesel select { background: transparent; border: 0; font: inherit; font-size: 12px; padding: 3px 2px; }
+@media (max-width: 820px) {
+  .guidepanel { padding: 4px 8px 6px; } .gp-title { font-size: 13px; } .gp-text, .gp-hint { font-size: 12.5px; line-height: 1.28; }
+  .gp-btns button, .gp-cmp button { min-height: 28px; padding: 2px 7px; font-size: 12px; } .gp-bar i { width: 12px; }
+  .namesel { top: 44px; }
+}
+.menu.about button.link { display: block; background: none; border: 0; padding: 4px 0; text-decoration: underline; font-size: 13px; color: var(--teal); }
+@media (max-width: 480px) {
+  .top { gap: 4px; padding: 0 6px; } .brand { gap: 0; } .tabs { gap: 0; } .seg { padding: 5px 5px; font-size: 12px; white-space: nowrap; }
+  .right { gap: 4px; } .lang, .about-btn { padding: 3px 6px; font-size: 12px; }
+}

@@ -28,7 +28,7 @@ export function ModeBar(p: Props) {
   const t = transitionOf(layout, run);
   const fails = run.failures;
   return (
-    <section className="modebar" data-ui="1" data-testid="modebar" aria-label={tr(lang, p.mode === 'challenge' ? 'challenge' : 'free')}>
+    <section className="modebar" data-ui="1" data-guide="modebar" data-testid="modebar" aria-label={tr(lang, p.mode === 'challenge' ? 'challenge' : 'free')}>
       <div className="mb-row">
         {p.mode === 'challenge' && ch && (
           <div className="mb-cell mb-title">

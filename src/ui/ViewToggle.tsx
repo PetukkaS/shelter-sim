@@ -9,7 +9,7 @@ const VIEWS: { v: ViewPref; k: 'viewKuva' | 'viewTunnukset' | 'viewPiirustus' }[
 /** Kuva / Tunnukset / Piirustus switch. The same network is drawn in every view. */
 export function ViewToggle({ lang, view, onChange }: { lang: Lang; view: ViewPref; onChange: (v: ViewPref) => void }) {
   return (
-    <div className="viewtoggle" data-ui="1" role="group" aria-label={lang === 'fi' ? 'Esitystapa' : 'View'}>
+    <div className="viewtoggle" data-ui="1" data-guide="view" role="group" aria-label={lang === 'fi' ? 'Esitystapa' : 'View'}>
       {VIEWS.map(({ v, k }) => (
         <button key={v} className={view === v ? 'on' : ''} aria-pressed={view === v} data-view={v} onClick={() => onChange(v)}>{tr(lang, k)}</button>
       ))}

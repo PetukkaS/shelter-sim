@@ -10,7 +10,7 @@
  * rating, a blast threshold, a leakage rate or a real performance claim. The reverse event is a synthetic fixture
  * that exercises the closure behaviour. Blast propagation is deliberately not modelled.
  */
-import type { Control, ControlKind, DeviceParams, L10n } from './types';
+import type { Control, ControlKind, DeviceParams, L10n, StateDef } from './types';
 
 export const DEVICE_KINDS: ControlKind[] = ['relief', 'backflow', 'reliefclosure'];
 export const hasRelief = (k: ControlKind) => k === 'relief' || k === 'reliefclosure';
@@ -18,6 +18,31 @@ export const hasClosure = (k: ControlKind) => k === 'backflow' || k === 'reliefc
 export const isDevice = (k: ControlKind) => DEVICE_KINDS.includes(k);
 /** Takes part in the synthetic reverse event: the three devices and the plain wall vent. */
 export const hasEventResponse = (k: ControlKind) => isDevice(k) || k === 'wallvent';
+
+/**
+ * Manual closure (v1.4). Three things are kept apart: the manual setting (the control state `auto` or `closed`), the
+ * automatic position (what the device would do on its own from the current conditions) and the effective passage
+ * (the automatic position unless the manual setting is `closed`, which gives no passage at all). Residual leakage is
+ * deliberately not modelled for a manual closure: it is an idealised game closure, not a claim of physical airtightness.
+ * Returning to `auto` simply recomputes the automatic position from the current conditions.
+ */
+export const CLOSABLE_KINDS: ControlKind[] = ['relief', 'reliefclosure'];
+export const closableKind = (k: ControlKind) => CLOSABLE_KINDS.includes(k);
+export const isClosable = (c: Control): boolean => c.closable === true && closableKind(c.kind);
+export const CLOSABLE_STATES: StateDef[] = [
+  { id: 'auto', label: { fi: 'Automaattinen', en: 'Automatic' } },
+  { id: 'closed', label: { fi: 'Suljettu', en: 'Closed' } },
+];
+export const FIXED_STATES: StateDef[] = [{ id: 'armed', label: { fi: 'Valmis', en: 'Armed' } }];
+/** The manual setting is `closed`. Never true for a fixed automatic variant, whatever its state. */
+export const manualClosed = (c: Control, states: Record<string, string> | undefined): boolean => isClosable(c) && states?.[c.id] === 'closed';
+/** Switch a supported device between the closable and the fixed automatic variant. Other objects are returned unchanged. */
+export function withClosable(c: Control, on: boolean): Control {
+  if (!closableKind(c.kind)) return c;
+  if (on) { const { closable: _c, ...r } = c; void _c; return { ...r, closable: true, states: CLOSABLE_STATES, initial: 'auto' }; }
+  const { closable: _c, ...r } = c; void _c;
+  return { ...r, states: FIXED_STATES, initial: 'armed' };
+}
 
 /** Length of the synthetic reverse event, simulated seconds. Fixture value, not a real event model. */
 export const EVENT_S = 12;
@@ -62,6 +87,10 @@ export interface DeviceState {
   /** 'outward' only when the model knows it; the synthetic event reads 'event'; otherwise 'unknown'. Never inferred from absence of overpressure. */
   direction: 'outward' | 'event' | 'unknown';
   eventActive: boolean;
+  /** Manual setting is Suljettu: the effective passage is zero. */
+  manual?: boolean;
+  /** What the automatic position would be without the manual setting. */
+  autoFraction?: number;
 }
 
 /** Seconds since the event began, or null when there is no event or it has fully played out. */
@@ -84,7 +113,13 @@ export function eventPending(controls: Control[], simMs: number, reverseAt: numb
  * Pure function of the device, the relative pressure and the simulated time. `relieving` is the pressure condition
  * for relief: p at or above the threshold.
  */
-export function deviceState(c: Control, p: number, simMs: number, reverseAt: number | null | undefined): DeviceState {
+export function deviceState(c: Control, p: number, simMs: number, reverseAt: number | null | undefined, manual = false): DeviceState {
+  const auto = autoState(c, p, simMs, reverseAt);
+  if (!manual) return { ...auto, manual: false, autoFraction: auto.fraction };
+  return { phase: 'closed', fraction: 0, progress: 1, direction: 'unknown', eventActive: auto.eventActive, manual: true, autoFraction: auto.fraction };
+}
+
+function autoState(c: Control, p: number, simMs: number, reverseAt: number | null | undefined): DeviceState {
   const q = paramsOf(c);
   const relieving = hasRelief(c.kind) && p >= q.threshold;
   // Normal (no event) passage

@@ -9,7 +9,7 @@ import { previewBox } from './Catalogue';
 import { tr } from '../i18n';
 import { analyse } from '../engine/network';
 import { powerAvailable } from '../engine/physics';
-import { DIRECTION_LABEL, PHASE_LABEL, deviceState, isDevice, paramsOf } from '../engine/devices';
+import { DIRECTION_LABEL, PHASE_LABEL, deviceState, isClosable, isDevice, manualClosed, paramsOf } from '../engine/devices';
 import { reasonText } from './status';
 
 interface Props {
@@ -65,13 +65,15 @@ function Status({ layout, run, c, lang }: { layout: Layout; run: Run; c: Control
   const d = an.drivers[c.id];
   const reason = an.reason[c.id];
   if (isDevice(c.kind)) {
-    const ds = deviceState(c, run.env?.p ?? 0, run.simMs, run.reverseAt);
+    const ds = deviceState(c, run.env?.p ?? 0, run.simMs, run.reverseAt, manualClosed(c, run.states));
     const p = paramsOf(c);
     return (
       <div className="insp-status" data-testid="insp-device">
         <div><span>{L(lang, 'Tila', 'Phase')}</span> <b data-testid="insp-phase">{PHASE_LABEL[ds.phase][lang]}</b></div>
         <div><span>{L(lang, 'Suunta', 'Direction')}</span> <b>{DIRECTION_LABEL[ds.direction][lang]}</b></div>
-        <div><span>{L(lang, 'Aukko', 'Passage')}</span> <b>{Math.round(ds.fraction * 100)} %</b> <small>({L(lang, 'peli, ei mitattu arvo', 'game value, not a measurement')})</small></div>
+        {isClosable(c) && <div><span>{L(lang, 'Käsiasetus', 'Manual setting')}</span> <b data-testid="insp-manual">{run.states[c.id] === 'closed' ? L(lang, 'Suljettu', 'Closed') : L(lang, 'Automaattinen', 'Automatic')}</b></div>}
+        {isClosable(c) && <div><span>{L(lang, 'Automaattinen asento', 'Automatic position')}</span> <b data-testid="insp-autopos">{Math.round((ds.autoFraction ?? ds.fraction) * 100)} %</b></div>}
+        <div><span>{L(lang, 'Todellinen aukko', 'Effective passage')}</span> <b data-testid="insp-passage">{Math.round(ds.fraction * 100)} %</b> <small>({L(lang, 'peli, ei mitattu arvo', 'game value, not a measurement')})</small></div>
         {ds.phase === 'closing' && <progress max={1} value={ds.progress} aria-label={L(lang, 'Sulkeutumisen eteneminen', 'Closing progress')} />}
         <small>{L(lang, 'Kynnys', 'Threshold')} {p.threshold} · {L(lang, 'viive', 'delay')} {p.delay} s ({L(lang, 'pelin yksikköjä', 'game units')})</small>
       </div>
@@ -102,7 +104,8 @@ function WallStatus({ layout, run, c, lang }: { layout: Layout; run: Run; c: Con
     <div className="insp-status" data-testid="insp-wall">
       <div><span>{L(lang, 'Yhdistää', 'Joins')}</span> <b data-testid="wall-joins">{nm(o.info.sides.front)} ⇄ {nm(o.info.sides.back)}</b></div>
       {o.setting !== null && <div><span>{L(lang, 'Asetus', 'Setting')}</span> <b data-testid="wall-setting">{stateLabel(c, o.setting)[lang]}</b></div>}
-      {o.auto && <div><span>{L(lang, 'Automaattinen asento', 'Automatic position')}</span> <b data-testid="wall-auto">{PHASE_LABEL[o.auto.phase][lang]}</b> <small>({Math.round(o.fraction * 100)} %, {L(lang, 'peliarvo', 'game value')})</small></div>}
+      {o.auto && <div><span>{L(lang, 'Automaattinen asento', 'Automatic position')}</span> <b data-testid="wall-auto">{o.auto.manual ? `${Math.round((o.auto.autoFraction ?? 0) * 100)} %` : PHASE_LABEL[o.auto.phase][lang]}</b> <small>({o.auto.manual ? '' : `${Math.round(o.fraction * 100)} %, `}{L(lang, 'peliarvo', 'game value')})</small></div>}
+      <div><span>{L(lang, 'Todellinen aukko', 'Effective passage')}</span> <b data-testid="wall-passage">{Math.round(o.fraction * 100)} %</b> <small>({L(lang, 'peliarvo', 'game value')})</small></div>
       <div><span>{L(lang, 'Havaittu virtaus', 'Observed flow')}</span> <b data-testid="wall-flow-obs">{FLOW_TEXT[o.flow][lang === 'fi' ? 0 : 1]}</b></div>
     </div>
   );

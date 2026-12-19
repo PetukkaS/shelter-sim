@@ -78,11 +78,12 @@ export const damperFactor = (sid: string | undefined): number => (sid ? DAMPER_F
 export const bladeAngle = (sid: string | undefined): number => (({ closed: 0, quarter: 22, half: 45, threeq: 67, open: 90 } as Record<string, number>)[sid ?? ''] ?? 0);
 
 /* ------------------------------------------------------------------ presets */
-export interface Preset { id: string; kind: Control['kind']; name: L10n; desc: L10n; patch: Pick<Control, 'states' | 'initial'> & Partial<Pick<Control, 'drive' | 'steps' | 'name'>> }
+export interface Preset { id: string; kind: Control['kind']; name: L10n; desc: L10n; patch: Pick<Control, 'states' | 'initial'> & Partial<Pick<Control, 'drive' | 'steps' | 'name' | 'closable'>> }
 const blower = (d: DriveCfg, id: string, fi: string, en: string, dfi: string, den: string): Preset => ({
   id, kind: 'fanunit', name: { fi, en }, desc: { fi: dfi, en: den }, patch: { drive: d, states: blowerStates(d), initial: 'off', name: { fi, en } },
 });
 const NOTE_FI = ' Pelin oletus, ei valmistajan malli.', NOTE_EN = ' A game assumption, not a manufacturer model.';
+import { CLOSABLE_STATES } from './devices';
 export const PRESETS: Preset[] = [
   blower({ electric: true, manual: true, speeds: 3 }, 'blower-dual', 'Suojapuhallin (sähkö ja veivi)', 'Shelter blower (electric and crank)',
     'Yksi puhallin, kolme sähkönopeutta ja käsiveivi. Käsikäyttö toimii ilman sähköä.' + NOTE_FI, 'One blower with three electric speeds and a hand crank. Manual drive works without power.' + NOTE_EN),
@@ -92,6 +93,16 @@ export const PRESETS: Preset[] = [
     id: 'damper-graduated', kind: 'damper', name: { fi: 'Säätöpelti (viisiportainen)', en: 'Adjustable damper (five steps)' },
     desc: { fi: 'Läppäpelti, jonka terän kulma säädetään viiteen asentoon. Läpäisy ei ole suoraan verrannollinen kulmaan.' + NOTE_FI, en: 'Butterfly damper with the blade set in five steps. Passage is not proportional to the angle.' + NOTE_EN },
     patch: { steps: 5, states: damperStates(5), initial: 'open', name: { fi: 'Säätöpelti', en: 'Adjustable damper' } },
+  },
+  {
+    id: 'relief-closable', kind: 'relief', name: { fi: 'Ylipainepelti (suljettava)', en: 'Pressure relief device (closable)' },
+    desc: { fi: 'Avautuu paineesta itse. Asetukset Automaattinen ja Suljettu; Suljettu poistaa aukon pelin idealisoidussa mallissa.' + NOTE_FI, en: 'Opens on pressure by itself. Settings Automatic and Closed; Closed removes the passage in the idealised game model.' + NOTE_EN },
+    patch: { closable: true, states: CLOSABLE_STATES, initial: 'auto', name: { fi: 'Ylipainepelti (suljettava)', en: 'Relief device (closable)' } },
+  },
+  {
+    id: 'reliefclosure-closable', kind: 'reliefclosure', name: { fi: 'Ylipaine- ja sulkupelti (suljettava)', en: 'Relief and closure device (closable)' },
+    desc: { fi: 'Ylipainetoiminto ja takaisinvirtauksen sulku. Käsiasetus Suljettu sulkee aukon kokonaan pelissä.' + NOTE_FI, en: 'Pressure relief and reverse closure. The manual setting Closed shuts the passage completely in the game.' + NOTE_EN },
+    patch: { closable: true, states: CLOSABLE_STATES, initial: 'auto', name: { fi: 'Ylipaine- ja sulkupelti (suljettava)', en: 'Relief and closure device (closable)' } },
   },
 ];
 export const presetById = (id: string): Preset | undefined => PRESETS.find((p) => p.id === id);

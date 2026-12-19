@@ -107,6 +107,12 @@ export interface Control {
   steps?: 3 | 5;
   /** Allowed direction of a wall device: 'out' = from the protected side towards the other side, 'in' = reverse, 'both'. */
   flow?: 'out' | 'in' | 'both';
+  /**
+   * Manual closure capability (schema 7). Only relief devices that are marked closable carry two states: `auto`
+   * (Automaattinen: the device responds to pressure on its own) and `closed` (Suljettu: no passage in the idealised
+   * game model). Fixed automatic variants omit it. The state itself is the manual setting.
+   */
+  closable?: boolean;
   /** Mirror the symbol (door handing, valve side). A generic visual variant. */
   flip?: boolean;
   /** Only for read-only kinds (gauge, panel). */
@@ -207,7 +213,7 @@ export interface SimDef {
 }
 
 export interface Layout {
-  schema: 2 | 3 | 4 | 5 | 6;
+  schema: 2 | 3 | 4 | 5 | 6 | 7;
   id: string; name: L10n; fictional: boolean; bundled?: boolean;
   blurb?: L10n;
   world: { w: number; h: number };
