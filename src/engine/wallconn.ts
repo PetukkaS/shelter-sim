@@ -8,7 +8,7 @@
  * values are illustrative game responses, not engineering results.
  */
 import { connOf, isWallDevKind } from './kinds';
-import { EVENT_S, deviceState, eventTime, hasRelief, paramsOf } from './devices';
+import { EVENT_S, deviceState, eventTime, hasRelief, isClosable, manualClosed, paramsOf } from './devices';
 import type { DeviceState } from './devices';
 import { WALL_T, anchorPos } from './walls';
 import type { Control, Layout, Room } from './types';
@@ -63,7 +63,7 @@ export interface WallInfo {
   problem: null | 'no-wall' | 'ambiguous' | 'same-space' | 'internal' | 'ducted';
 }
 
-export const defaultFlow = (k: Control['kind']): NonNullable<Control['flow']> => (k === 'wallvent' ? 'both' : 'out');
+export const defaultFlow = (k: Control['kind']): NonNullable<Control['flow']> => (k === 'wallvent' || k === 'transfer' || k === 'transferdamper' ? 'both' : 'out');
 
 export function wallInfo(l: Layout, c: Control): WallInfo {
   const sides = wallSides(l, c);
@@ -82,14 +82,16 @@ export function wallInfo(l: Layout, c: Control): WallInfo {
 /** Standalone wall devices that count once as an exterior opening. */
 export const exteriorWallDevices = (l: Layout): { c: Control; info: WallInfo }[] => {
   const out: { c: Control; info: WallInfo }[] = [];
-  for (const c of l.controls) { if (!isWallDevKind(c.kind) || connOf(c) !== 'wall') continue; const info = wallInfo(l, c); if (info.counted) out.push({ c, info }); }
+  // Transfer devices never enter the shelter-level pressure model (they are only air zone links).
+  for (const c of l.controls) { if (!isWallDevKind(c.kind) || connOf(c) !== 'wall' || c.kind === 'transfer' || c.kind === 'transferdamper') continue; const info = wallInfo(l, c); if (info.counted) out.push({ c, info }); }
   return out;
 };
 
 /** Passage of a standalone wall device as a fraction of fully open. Keeps the user setting apart from the automatic position. */
 export function wallFraction(c: Control, sid: string | undefined, p: number, simMs: number, reverseAt: number | null | undefined): { fraction: number; auto: DeviceState | null } {
-  if (c.kind === 'wallvent') return { fraction: sid === 'open' ? 1 : 0, auto: null };
-  const auto = deviceState(c, p, simMs, reverseAt);
+  if (c.kind === 'wallvent' || c.kind === 'transferdamper') return { fraction: sid === 'open' ? 1 : 0, auto: null };
+  if (c.kind === 'transfer') return { fraction: 1, auto: null };
+  const auto = deviceState(c, p, simMs, reverseAt, manualClosed(c, sid === undefined ? undefined : { [c.id]: sid }));
   return { fraction: auto.fraction, auto };
 }
 
@@ -115,7 +117,7 @@ export function observeWall(l: Layout, c: Control, run: WallRun): WallObs {
   const info = wallInfo(l, c);
   const p = run.env?.p ?? 0;
   const { fraction, auto } = wallFraction(c, run.states[c.id], p, run.simMs, run.reverseAt);
-  const setting = c.kind === 'wallvent' ? run.states[c.id] ?? c.initial : null;
+  const setting = c.kind === 'wallvent' || c.kind === 'transferdamper' || isClosable(c) ? run.states[c.id] ?? c.initial : null;
   const mk = (flow: WallFlow, event = false): WallObs => ({ info, setting, auto, fraction, flow, event });
   if (info.problem === 'no-wall' || info.problem === 'ambiguous' || info.problem === 'same-space' || info.problem === 'ducted') return mk('unresolved');
   if (!info.exterior) return mk('internal');

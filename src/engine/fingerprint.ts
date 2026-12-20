@@ -28,7 +28,8 @@ export function hash53(s: string): string {
  */
 function rules(l: Layout) {
   const base = {
-    controls: l.controls.map((c) => ({ id: c.id, initial: c.initial, states: c.states.map((s) => s.id), observe: c.observe })).sort((a, b) => a.id.localeCompare(b.id)),
+    // Transfer devices are air-zone links only (v1.6): they never change the rules, so old saves keep their progress.
+    controls: l.controls.filter((c) => c.kind !== 'transfer' && c.kind !== 'transferdamper').map((c) => ({ id: c.id, initial: c.initial, states: c.states.map((s) => s.id), observe: c.observe })).sort((a, b) => a.id.localeCompare(b.id)),
     modes: l.modes.map((m) => ({ id: m.id, requires: m.requires })),
   };
   // The drawn network decides the simulated response, so it is part of the rules. Legacy layouts keep their old fingerprint.

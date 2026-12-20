@@ -14,11 +14,12 @@ import type { Issue } from '../engine/validate';
 import { validateChallenge } from '../engine/validate';
 import { solvedAtStart } from '../engine/engine';
 import { isDoorLike } from '../engine/physics';
-import { DEFAULT_PARAMS, PARAM_RANGE, PROVENANCE, hasClosure, hasRelief, isDevice, paramIssues, paramsOf } from '../engine/devices';
+import { DEFAULT_PARAMS, PARAM_RANGE, PROVENANCE, closableKind, hasClosure, hasRelief, isClosable, isDevice, paramIssues, paramsOf, withClosable } from '../engine/devices';
 import { envRoleOf, setEnvRole } from '../engine/editorOps';
 import type { DeviceParams } from '../engine/types';
 import { assignLine, bestSuggestion, suggestLines } from '../engine/editorOps';
-import { removeShared, restoreShared, sharedBoundaries, sharedCut } from '../engine/walls';
+import { sharedBoundaries, sharedCut } from '../engine/walls';
+import { conflictsOf, fmtArea, fmtLen, fmtNum, fmtVolume, fullyCut, isCalibrated, lengthM, mergeRooms, parseDecimal, removeWall, restoreWall, roomDims, spaceDims, spaceOf, splitSpace } from '../engine/plan';
 import { detachControl, dissolveJunction, mediumName, removeEdge, removeJunction } from '../engine/netOps';
 import { edgeFault } from '../engine/network';
 import type { Endpoint } from '../engine/types';
@@ -41,6 +42,16 @@ function Field({ label, children, err }: { label: string; children: ReactNode; e
 }
 function NumIn({ v, on, min = -5000, max = LIMITS.world, step = 10 }: { v: number; on: (n: number) => void; min?: number; max?: number; step?: number }) {
   return <input type="number" value={Math.round(v)} min={min} max={max} step={step} onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n)) on(Math.min(max, Math.max(min, n))); }} />;
+}
+/** Metre input: accepts a Finnish decimal comma, shows the value with the language's separator, commits on blur or Enter. */
+function DecIn({ v, on, lang, min = 0, max = 100, ...rest }: { v: number | undefined; on: (n: number | undefined) => void; lang: Lang; min?: number; max?: number } & Record<string, unknown>) {
+  const [local, setLocal] = useState<string | null>(null);
+  const shown = local ?? (v === undefined ? '' : fmtNum(v, lang, 2));
+  const parsed = local === null ? null : local.trim() === '' ? undefined : parseDecimal(local);
+  const bad = local !== null && parsed === null;
+  const done = () => { if (local !== null && !bad && parsed !== null) { if (parsed === undefined) on(undefined); else if (parsed >= min && parsed <= max) on(parsed); } setLocal(null); };
+  return <input {...rest} type="text" inputMode="decimal" value={shown} aria-invalid={bad} className={bad ? 'bad' : undefined} onChange={(e) => setLocal(e.target.value)} onBlur={done}
+    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setLocal(null); }} />;
 }
 /** Text input that commits on blur/enter so undo steps stay meaningful. */
 function TextIn({ v, on, pattern, ...rest }: { v: string; on: (s: string) => void; pattern?: RegExp } & Record<string, unknown>) {
@@ -118,7 +129,16 @@ const IssueList = ({ issues, lang }: { issues: Issue[]; lang: Lang }) => (
 export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelProps) {
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const t = tt(lang);
-  if (!sel) return <p className="muted">{t('Valitse kohde piirrosta tai lisää palettista. Huone piirretään vetämällä Huone-työkalulla.', 'Select an object on the drawing or add one from the palette. Draw a room by dragging with the Room tool.')}</p>;
+  if (!sel) return (
+    <>
+      <p className="muted">{t('Valitse kohde piirrosta tai lisää palettista. Huone piirretään vetämällä Huone-työkalulla.', 'Select an object on the drawing or add one from the palette. Draw a room by dragging with the Room tool.')}</p>
+      <div className="form" data-testid="layout-dims"><h3>{t('Mitat', 'Dimensions')}</h3>
+        <p className="muted" data-testid="scale-note">{isCalibrated(draft) ? t(`Mittakaava ${fmtNum(draft.scale as number, lang, 4)} m / yksikkö.`, `Scale ${fmtNum(draft.scale as number, lang, 4)} m per unit.`) : t('Ei kalibroitu: mittoja ei näytetä. Käytä Kalibroi-työkalua.', 'Not calibrated: no dimensions are shown. Use the Calibrate tool.')}</p>
+        <Field label={t('Oletuskorkeus (m)', 'Default height (m)')}><DecIn v={draft.height} lang={lang} min={0.5} max={50} data-testid="layout-height" on={(n) => commit({ ...draft, height: n })} /></Field>
+        {isCalibrated(draft) && <div className="btnrow"><button className="t" data-testid="clear-scale" onClick={() => commit({ ...draft, scale: undefined })}>{t('Poista kalibrointi', 'Clear calibration')}</button></div>}
+      </div>
+    </>
+  );
   const mine = issues.filter((i) => i.target === sel.id);
   const dupBtn = (type: 'room' | 'control' | 'decor') => (
     <button className="t" onClick={() => { const r = duplicateItem(draft, type, sel.id); if (r) { commit(r.layout); setSel({ type, id: r.id }); } }}>{t('Kopioi', 'Duplicate')}</button>
@@ -150,6 +170,14 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
           <Field label="x"><NumIn v={r.x} on={(n) => up({ x: n })} /></Field><Field label="y"><NumIn v={r.y} on={(n) => up({ y: n })} /></Field>
           <Field label={t('leveys', 'width')}><NumIn v={r.w} min={40} max={LIMITS.world} on={(n) => up({ w: n })} /></Field><Field label={t('korkeus', 'height')}><NumIn v={r.h} min={40} max={LIMITS.world} on={(n) => up({ h: n })} /></Field>
         </div>
+        {isCalibrated(draft) && (() => {
+          const d = roomDims(draft, r); const sp = spaceOf(draft, r.id); const sd = sp ? spaceDims(draft, sp) : null;
+          return (
+            <p className="muted" data-testid="room-dims">{fmtLen(lengthM(draft, r.w) as number, lang)} × {fmtLen(lengthM(draft, r.h) as number, lang)} · {d.area !== null && fmtArea(d.area, lang)}{d.volume !== null && ` · ${fmtVolume(d.volume, lang)}`}
+              {sp && sd && <><br />{sp.name[lang]}: {sd.area !== null && fmtArea(sd.area, lang)}{sd.volume !== null && ` · ${fmtVolume(sd.volume, lang)}`}</>}</p>
+          );
+        })()}
+        <Field label={t('Korkeus (m)', 'Height (m)')}><DecIn v={r.height} lang={lang} min={0.5} max={50} data-testid="room-height" on={(n) => up({ height: n })} /></Field>
         <div className="btnrow">{dupBtn('room')}<button className="t danger" onClick={() => { commit({ ...draft, rooms: draft.rooms.filter((x) => x.id !== r.id) }); setSel(null); }}>{t('Poista', 'Delete')}</button></div>
         <IssueList issues={mine} lang={lang} />
       </div>
@@ -167,6 +195,7 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
     return (
       <div className="form">
         <h3>{k.name[lang]} <small className="muted">{FAMILIES[k.family].name[lang]}{isReadonlyKind(c.kind) ? ` · ${t('vain lukema', 'read only')}` : ''}</small></h3>
+        {k.wall && <Field label={t('Asennuskorkeus (m)', 'Installation height (m)')}><DecIn v={c.mountH} lang={lang} min={0} max={20} data-testid="mount-height" on={(n) => commit({ ...draft, controls: draft.controls.map((x) => { if (x.id !== c.id) return x; const { mountH: _m, ...r } = x; void _m; return n === undefined ? r : { ...r, mountH: n }; }) })} /></Field>}
         <div className="preview" data-testid="symbol-preview">
           <KindPreview kind={c.kind} si={Math.max(0, c.states.findIndex((s) => s.id === c.initial))} lang={lang} />
           <KindPreview kind={c.kind} si={Math.max(0, c.states.findIndex((s) => s.id === c.initial))} lang={lang} view="piirustus" />
@@ -253,15 +282,26 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
   if (sel.type === 'boundary') {
     const s = sharedBoundaries(draft).find((x) => x.key === sel.id); if (!s) return null;
     const cut = sharedCut(draft, s.key);
+    const joined = fullyCut(draft, s);
     const nameOf = (id: string) => draft.rooms.find((r) => r.id === id)?.name[lang] ?? id;
+    const sp = spaceOf(draft, s.rooms[0]);
+    const together = !!sp && sp === spaceOf(draft, s.rooms[1]) && joined;
+    const len = lengthM(draft, s.b - s.a);
+    const after = removeWall(draft, s.key);
+    const lost = cut ? [] : conflictsOf(draft, after).orphans;
     return (
       <div className="form" data-testid="boundary-panel"><h3>{t('Jaettu väliseinä', 'Shared wall')}</h3>
-        <p className="muted">{nameOf(s.rooms[0])} | {nameOf(s.rooms[1])} · {Math.round(s.b - s.a)} {t('yksikköä', 'units')}</p>
-        <p className="muted">{cut ? t('Seinä on poistettu tältä väliltä. Huoneet, nimet ja pinta-alat säilyvät.', 'The wall is removed here. Both rooms, names and areas stay.') : t('Kahden huoneen yhteinen seinä on yksi muokattava raja.', 'The wall shared by two rooms is one editable boundary.')}</p>
+        <p className="muted">{nameOf(s.rooms[0])} | {nameOf(s.rooms[1])} · {len === null ? `${Math.round(s.b - s.a)} ${t('yksikköä', 'units')}` : fmtLen(len, lang)}</p>
+        <p className="muted">{cut ? t('Seinä on poistettu tältä väliltä. Huoneet, nimet ja pinta-alat säilyvät.', 'The wall is removed here. Both rooms, names and areas stay.') : t('Kahden huoneen yhteinen seinä on yksi muokattava raja. Vedä keskikahvaa siirtääksesi sitä: molemmat huoneet muuttuvat.', 'The wall shared by two rooms is one editable boundary. Drag the middle handle to move it: both rooms resize.')}</p>
+        {lost.length > 0 && <p className="warn" data-testid="boundary-conflict">{t('Seinällä on kiinnitettyjä kohteita:', 'Objects are mounted on this wall:')} <b>{lost.join(', ')}</b></p>}
+        {together && sp && <p className="muted" data-testid="space-dims">{sp.name[lang]}: {(() => { const d = spaceDims(draft, sp); return `${d.area === null ? '' : fmtArea(d.area, lang)}${d.volume === null ? '' : ` · ${fmtVolume(d.volume, lang)}`}`; })()}</p>}
         <div className="btnrow">
-          {!cut && <button className="t danger" data-testid="remove-shared" onClick={() => { commit(removeShared(draft, s.key, `leikkaus${(draft.cuts ?? []).reduce((m, c) => Math.max(m, Number(c.id.replace(/\D/g, '')) || 0), 0) + 1}`)); }}>{t('Poista väliseinä', 'Remove shared wall')}</button>}
-          {cut && <button className="t" data-testid="restore-shared" onClick={() => commit(restoreShared(draft, s.key))}>{t('Palauta väliseinä', 'Restore wall')}</button>}
+          {!cut && <button className="t danger" data-testid="remove-shared" onClick={() => commit(after)}>{t('Poista väliseinä', 'Remove shared wall')}</button>}
+          {cut && <button className="t" data-testid="restore-shared" onClick={() => commit(restoreWall(draft, s.key))}>{t('Palauta väliseinä', 'Restore wall')}</button>}
+          {!together && <button className="t" data-testid="merge-rooms" onClick={() => { const r = mergeRooms(draft, s.rooms[0], s.rooms[1]); if (r.ok) commit(r.layout); }}>{t('Yhdistä huoneet', 'Merge rooms')}</button>}
+          {together && sp && <button className="t" data-testid="split-rooms" onClick={() => commit(splitSpace(draft, sp.id))}>{t('Erota huoneet', 'Split rooms')}</button>}
         </div>
+        {together && sp && <Field label={t('Yhdistetyn huoneen nimi', 'Merged room name')}><TextIn v={sp.name.fi} aria-label="space-name" on={(n) => commit({ ...draft, spaces: (draft.spaces ?? []).map((x) => (x.id === sp.id ? { ...x, name: { fi: n, en: n } } : x)) })} /></Field>}
       </div>
     );
   }
@@ -295,6 +335,9 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
     <div className="form"><h3>{t('Aukko', 'Opening')}</h3>
       {idField((to) => ({ ...draft, openings: draft.openings.map((x) => (x.id === o.id ? { ...x, id: to } : x)) }))}
       <Field label={t('Leveys', 'Width')}><NumIn v={o.len} min={20} max={400} on={(n) => commit({ ...draft, openings: draft.openings.map((x) => (x.id === o.id ? { ...x, len: n } : x)) })} /></Field>
+      {isCalibrated(draft) && <p className="muted" data-testid="opening-width">{fmtLen(lengthM(draft, o.len) as number, lang)}</p>}
+      <Field label={t('Korkeus (m)', 'Height (m)')}><DecIn v={o.h} lang={lang} min={0.1} max={50} data-testid="opening-height" on={(n) => commit({ ...draft, openings: draft.openings.map((x) => { if (x.id !== o.id) return x; const { h: _h, ...r } = x; void _h; return n === undefined ? r : { ...r, h: n }; }) })} /></Field>
+      <Field label={t('Kynnyksen korkeus (m)', 'Sill height (m)')}><DecIn v={o.sill} lang={lang} min={0} max={50} data-testid="opening-sill" on={(n) => commit({ ...draft, openings: draft.openings.map((x) => { if (x.id !== o.id) return x; const { sill: _s, ...r } = x; void _s; return n === undefined ? r : { ...r, sill: n }; }) })} /></Field>
       <div className="btnrow"><button className="t danger" onClick={() => { commit({ ...draft, openings: draft.openings.filter((x) => x.id !== o.id) }); setSel(null); }}>{t('Poista', 'Delete')}</button></div>
     </div>
   );
@@ -687,6 +730,13 @@ function DeviceParamsEditor({ c, lang, up }: { c: Control; lang: Lang; up: (p: P
     <details data-testid="device-params">
       <summary>{t('Pelin ominaisuudet', 'Game properties')}</summary>
       <p className="muted">{PROVENANCE[lang]}</p>
+      {closableKind(c.kind) && (
+        <label className="chk" data-testid="closable-toggle">
+          <input type="checkbox" checked={isClosable(c)} onChange={(e) => { const n = withClosable(c, e.target.checked); up({ closable: n.closable, states: n.states, initial: n.initial }); }} />
+          {t('Suljettava: Automaattinen / Suljettu', 'Closable: Automatic / Closed')}
+          <small className="muted"> {t('Suljettu poistaa aukon pelin idealisoidussa mallissa. Ei lupaa fyysistä tiiviyttä.', 'Closed removes the passage in the idealised game model. It promises no physical airtightness.')}</small>
+        </label>
+      )}
       {hasRelief(c.kind) && row('threshold', 'Avautumiskynnys', 'Response threshold')}
       {hasClosure(c.kind) && <>
         {row('delay', 'Sulkeutumisviive', 'Closure delay')}
@@ -756,7 +806,7 @@ function WallPanel({ c, draft, commit, lang }: { c: Control; draft: Layout; comm
   return (
     <details open data-testid="wall-panel">
       <summary>{t('Seinäliitäntä', 'Wall connection')}</summary>
-      {c.kind !== 'wallvent' && (
+      {c.kind !== 'wallvent' && c.kind !== 'transfer' && c.kind !== 'transferdamper' && (
         <Field label={t('Liitäntätapa', 'Connection type')}>
           <select value={conn} data-testid="wall-conn" onChange={(e) => setConn(e.target.value as 'wall' | 'duct')}>
             <option value="wall">{t('Pelkkä seinä (ei kanavaa)', 'The wall itself (no duct)')}</option>

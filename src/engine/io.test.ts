@@ -33,7 +33,7 @@ describe('safe rejection of invalid input', () => {
   const cases: [string, string][] = [
     ['not json', 'nope'],
     ['wrong format', JSON.stringify({ format: 'other', version: 1, layout: {} })],
-    ['future version', mut((x) => { x.version = 7; })],
+    ['future version', mut((x) => { x.version = 9; })],
     ['unknown control kind', mut((x) => { x.layout.controls[0].kind = 'script'; })],
     ['bad id characters', mut((x) => { x.layout.controls[0].id = '<img onerror=1>'; })],
     ['non-finite coordinates', mut((x) => { x.layout.controls[0].x = 'NaN'; })],

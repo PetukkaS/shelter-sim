@@ -17,6 +17,7 @@ export const UI = {
   catalogue: { fi: 'Katalogi', en: 'Catalogue' },
   instruments: { fi: 'Mittarit', en: 'Instruments' },
   free: { fi: 'Vapaa', en: 'Free' },
+  guide: { fi: 'Opastus', en: 'Guide' },
   challenge: { fi: 'Haaste', en: 'Challenge' },
   shelters: { fi: 'Suojat', en: 'Shelters' },
   draw: { fi: 'Piirrä', en: 'Draw' },

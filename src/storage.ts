@@ -1,3 +1,4 @@
+import type { NamesMode } from './engine/names';
 import { importJson, exportJson, roundTrips } from './engine/io';
 import { challengeFingerprint, layoutFingerprint } from './engine/fingerprint';
 import { activeModeHolds, startRun, withDerived } from './engine/engine';
@@ -108,7 +109,8 @@ export function loadSave(layout: Layout): LoadedSave | null {
 
 export function writeSave(layout: Layout, b: SaveBlob): StoreResult {
   const chDef = b.ch?.challengeId ? layout.challenges.find((c) => c.id === b.ch!.challengeId) : undefined;
-  const stored: StoredSave = { ...b, v: SAVE_VERSION, layoutId: layout.id, fp: layoutFingerprint(layout), chFp: chDef ? challengeFingerprint(layout, chDef) : null, savedAt: Date.now() };
+  const noMarker = (r: Run): Run => { const { marker: _m, ...x } = r; void _m; return x; };
+  const stored: StoredSave = { ...b, free: noMarker(b.free), ch: b.ch ? noMarker(b.ch) : null, v: SAVE_VERSION, layoutId: layout.id, fp: layoutFingerprint(layout), chFp: chDef ? challengeFingerprint(layout, chDef) : null, savedAt: Date.now() };
   return set('save:' + layout.id, JSON.stringify(stored));
 }
 export const clearSave = (layoutId: string) => del('save:' + layoutId);
@@ -197,3 +199,23 @@ export function saveView(v: ViewPref): void { set('view', v); }
 export type DarkPref = 'full' | 'reduced';
 export function loadDark(): DarkPref { return get('dark') === 'reduced' ? 'reduced' : 'full'; }
 export function saveDark(v: DarkPref): void { set('dark', v); }
+
+/** Equipment name display (Nimet). Kept apart from the drawing-layer selector and from run saves. */
+export function loadNames(): NamesMode { const v = get('names'); return v === 'none' || v === 'short' || v === 'full' ? v : 'ids'; }
+export function saveNames(v: NamesMode): void { set('names', v); }
+
+/* ------------------------------------------------------------------------------- Opastus
+ * Guide progress and the first-visit invitation live under their own keys. They never touch run saves, custom layouts
+ * or the draft. */
+export interface GuideProgress { v: 1; fp: string; step: string; done: string[]; skipped: string[] }
+export function loadGuide(): GuideProgress | null {
+  const t = get('guide:progress'); if (!t) return null;
+  try { const g = JSON.parse(t) as GuideProgress; return g && g.v === 1 && typeof g.fp === 'string' && typeof g.step === 'string' && Array.isArray(g.done) && Array.isArray(g.skipped) ? g : null; } catch { return null; }
+}
+export function saveGuide(g: GuideProgress): void { set('guide:progress', JSON.stringify(g)); }
+export const clearGuide = (): void => del('guide:progress');
+/** 'dismissed' = the player pressed Ohita, 'started' = guide begun. Missing = never seen. */
+export type InviteState = 'dismissed' | 'started' | null;
+export function loadInvite(): InviteState { const v = get('guide:invite'); return v === 'dismissed' || v === 'started' ? v : null; }
+export function saveInvite(v: Exclude<InviteState, null>): void { set('guide:invite', v); }
+export const clearInvite = (): void => del('guide:invite');

@@ -8,6 +8,8 @@ interface Props {
   /** The cabinet that was opened. Only its line is shown, with a way to see the index of all lines. */
   cabinet?: string;
   layout: Layout; lang: Lang; refCol: string | null; setRefCol: (m: string | null) => void; onClose: () => void;
+  /** Opastus: a row or a symbol was selected. One id, so row and drawing refer to the same object. */
+  onLocate?: (id: string) => void;
 }
 
 /**
@@ -15,7 +17,7 @@ interface Props {
  * derived from the layout alone. This component is never given a run, so it cannot show a live state, a match or a
  * count, and it has no way to operate anything. Selection and highlighting are purely spatial identification.
  */
-export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, onClose }: Props) {
+export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, onClose, onLocate }: Props) {
   const [all, setAll] = useState(false);
   const own = useMemo(() => (full.lines ?? []).filter((ln) => ln.cabinet === cabinet), [full.lines, cabinet]);
   const filtered = !!cabinet && !all && own.length > 0;
@@ -35,7 +37,8 @@ export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, on
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); return; }
       if (e.key === 'Tab' && root0) {
-        const f = [...root0.querySelectorAll<HTMLElement>('button,[tabindex="0"],a[href]')].filter((x) => !x.hasAttribute('disabled') && x.offsetParent !== null);
+        // The guide panel is part of the tab ring, so the card never traps a player who is following the guide.
+        const f = [...root0.querySelectorAll<HTMLElement>('button,[tabindex="0"],a[href]'), ...document.querySelectorAll<HTMLElement>('.guidepanel button')].filter((x) => !x.hasAttribute('disabled') && x.offsetParent !== null);
         if (!f.length) return;
         const first = f[0], last = f[f.length - 1];
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
@@ -49,6 +52,7 @@ export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, on
   const select = (id: string | null, from: 'plan' | 'row') => {
     setSel(id);
     if (!id) return;
+    onLocate?.(id);
     if (from === 'plan') rows.current[id]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     else {
       const el = root.current?.querySelector<SVGGElement>(`.psym[data-cid="${id}"]`);
@@ -65,7 +69,7 @@ export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, on
     <div className="doc" ref={root} role="dialog" aria-modal="true" aria-label={tr(lang, 'card')} data-testid="linecard" data-ui="1" data-scroll="1">
       <header className="doc-head">
         <h2>{tr(lang, 'card')} <small>{lt(lang, layout.name)}</small></h2>
-        <div className="doc-ref" role="group" aria-label={tr(lang, 'highlightCol')}>
+        <div className="doc-ref" role="group" data-guide="refcol" aria-label={tr(lang, 'highlightCol')}>
           <span className="k">{tr(lang, 'highlightCol')}</span>
           {layout.modes.map((m) => (
             <button key={m.id} data-mode={m.id} className={`col ${m.id === refCol ? 'on' : ''}`} aria-pressed={m.id === refCol} onClick={() => setRefCol(m.id === refCol ? null : m.id)}>{m.name[lang]}</button>
@@ -112,7 +116,7 @@ export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, on
                 <tbody key={ml.line.id} data-line={ml.line.id}>
                   <tr className="linehead"><th colSpan={3 + layout.modes.length} scope="rowgroup"><span className="lid">{ml.line.id}</span> {ml.title[lang]}{ml.line.name[lang] ? ` · ${ml.line.name[lang]}` : ''}</th></tr>
                   {ml.rows.map((r) => (
-                    <tr key={r.id} ref={(el) => { rows.current[r.id] = el; }} className={`row ${sel === r.id ? 'sel' : ''} ${on(r.id) ? 'hot' : ''}`} data-cid={r.id} data-tag={r.tag} tabIndex={0} aria-selected={sel === r.id}
+                    <tr key={r.id} data-guide={`row:${r.id}`} ref={(el) => { rows.current[r.id] = el; }} className={`row ${sel === r.id ? 'sel' : ''} ${on(r.id) ? 'hot' : ''}`} data-cid={r.id} data-tag={r.tag} tabIndex={0} aria-selected={sel === r.id}
                       onPointerEnter={() => setHover(r.id)} onPointerLeave={() => setHover(null)} onFocus={() => setHover(r.id)} onBlur={() => setHover(null)}
                       onClick={() => select(sel === r.id ? null : r.id, 'row')} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(sel === r.id ? null : r.id, 'row'); } }}>
                       <th scope="row" className="c-tag"><span className="tagn">{r.tag}</span></th>

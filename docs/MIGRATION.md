@@ -1,5 +1,23 @@
 # Migration notes
 
+## v1.5 to v1.6 (still schema 8)
+
+* New control kinds `transfer` and `transferdamper`. A file that uses them is read by v1.6 only; older versions reject the unknown kind. No schema number change: the fields of schema 8 are unchanged.
+* Transfer devices are excluded from the rules fingerprint and from the shelter-level pressure model. The bundled school gained TD1 and the hall gained TS1 and TD2; saves of those shelters are kept.
+* The marker lives in the run in memory only and is stripped when a save is written.
+
+## Schema 7 to 8 (v1.5)
+
+* New optional fields: `Layout.scale` (metres per world unit, above 0), `Layout.height`, `Layout.spaces` (`{id, name, cells[]}`), `Room.height`, `Opening.h`, `Opening.sill`, `Control.mountH`. Schema 7 files load unchanged and come out as `schema: 8`; `version` above 8 is rejected.
+* A layout without `scale` is uncalibrated: no metric values are shown. Bundled maps gained `scale: 0.02` and `height: 2.5` (hall 4). Their rules fingerprint is unchanged, so saves are kept.
+* A space is valid only while its cells stay joined by removed walls; otherwise validation warns and the editor drops or reduces it.
+
+## Schema 6 to 7 (v1.4)
+
+* New optional `closable: true` on `relief` and `reliefclosure` controls. A closable control has exactly the states `auto` (Automaattinen) and `closed` (Suljettu). Validation rejects `closable` on other kinds. Schema 6 files load unchanged and come out as `schema: 7`; files with `version` above 7 are rejected.
+* Closed means no passage and no relief, so a closable valve that is closed removes itself from the pressure sinks. A fixed relief valve beside it is not affected.
+* Saves: unchanged. New browser keys `names` (Nimet preference) and `guide:progress` / `guide:invite` (guide state). The guide never writes a layout save.
+
 ## v1.1 to v1.2 (schema 5)
 
 Files with `schema` 1 to 5 import; the app writes schema 5. Nothing is converted silently.

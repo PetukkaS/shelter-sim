@@ -14,7 +14,9 @@ export type ControlKind =
   /* v1.2 connected equipment: ports, media and roles are defined in kinds.ts */
   | 'ivunit' | 'diverter' | 'intake' | 'diffuser' | 'exhin' | 'outlet' | 'relief' | 'backflow' | 'reliefclosure' | 'wmain' | 'sout'
   /* v1.3: plain wall vent (standalone wall opening) */
-  | 'wallvent';
+  | 'wallvent'
+  /* v1.6: transfer air devices between two rooms */
+  | 'transfer' | 'transferdamper';
 
 export type DecorKind =
   | 'table' | 'shelf' | 'bench' | 'lockers' | 'pillar' | 'goal' | 'court' | 'crates'
@@ -27,7 +29,14 @@ export interface StateDef { id: string; label: L10n }
 
 export interface Room {
   id: string; name: L10n; x: number; y: number; w: number; h: number; floor: FloorKind;
+  /** Ceiling height in metres (schema 8). Missing = the layout default `height`. */
+  height?: number;
 }
+/**
+ * A logical room (schema 8): a named union of rectangular cells whose shared boundaries are removed. Merging changes only
+ * `cuts` and `spaces`; splitting restores the wall. The cells keep their ids, names and geometry.
+ */
+export interface Space { id: string; name: L10n; cells: string[] }
 /** Edge of a room rectangle. */
 export type Edge = 'n' | 'e' | 's' | 'w';
 /**
@@ -64,7 +73,7 @@ export interface DeviceParams {
 /** Axis-aligned extra wall segment. */
 export interface Wall { id: string; x1: number; y1: number; x2: number; y2: number }
 /** Gap cut through walls, axis-aligned. (x,y) is the start, len along `dir`. `owner` is the object whose aperture it is (schema 5). */
-export interface Opening { id: string; x: number; y: number; len: number; dir: 'h' | 'v'; owner?: string }
+export interface Opening { id: string; x: number; y: number; len: number; dir: 'h' | 'v'; owner?: string; /** Height of the opening in metres (schema 8). */ h?: number; /** Sill height above the floor in metres (schema 8). */ sill?: number }
 /**
  * Persistent removal of part of the boundary shared by two rooms (schema 5). `a`..`b` is the removed range along the
  * wall axis in world units. Both room ids, names and floor areas stay untouched; the override simply stops the wall
@@ -107,6 +116,14 @@ export interface Control {
   steps?: 3 | 5;
   /** Allowed direction of a wall device: 'out' = from the protected side towards the other side, 'in' = reverse, 'both'. */
   flow?: 'out' | 'in' | 'both';
+  /**
+   * Manual closure capability (schema 7). Only relief devices that are marked closable carry two states: `auto`
+   * (Automaattinen: the device responds to pressure on its own) and `closed` (Suljettu: no passage in the idealised
+   * game model). Fixed automatic variants omit it. The state itself is the manual setting.
+   */
+  closable?: boolean;
+  /** Installation height above the floor in metres (schema 8). Informational: it does not change the simulation. */
+  mountH?: number;
   /** Mirror the symbol (door handing, valve side). A generic visual variant. */
   flip?: boolean;
   /** Only for read-only kinds (gauge, panel). */
@@ -207,7 +224,7 @@ export interface SimDef {
 }
 
 export interface Layout {
-  schema: 2 | 3 | 4 | 5 | 6;
+  schema: 2 | 3 | 4 | 5 | 6 | 7 | 8;
   id: string; name: L10n; fictional: boolean; bundled?: boolean;
   blurb?: L10n;
   world: { w: number; h: number };
@@ -219,6 +236,12 @@ export interface Layout {
   net?: Network;
   /** Persistent removals of shared room boundaries (schema 5). */
   cuts?: BoundaryCut[];
+  /** Metres per world unit (schema 8). Missing = uncalibrated: no metric values are shown or used. */
+  scale?: number;
+  /** Default ceiling height in metres (schema 8). */
+  height?: number;
+  /** Logical rooms made of merged cells (schema 8). */
+  spaces?: Space[];
 }
 
 /** Illustrative environment: p is relative differential pressure (0 = equalised with outside), T is an illustrative temperature in degrees C. */
@@ -245,6 +268,8 @@ export interface Run {
   attempts: number;
   /** Simulated time (ms) at which the synthetic reverse event was started, or null. Fixture only: not a real event model. */
   reverseAt?: number | null;
+  /** Virtual marker (v1.6), session only: never saved. See zones.ts. */
+  marker?: import('./zones').MarkerState;
 }
 
 export interface Failure { code: 'no-target' | 'mode' | 'goal' | 'milestone' | 'meter'; text: L10n; detail: L10n[] }

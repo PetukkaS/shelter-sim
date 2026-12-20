@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Lang, Layout } from '../engine/types';
 import { BUNDLED, DEFAULT_LAYOUT, bundledById } from '../data';
-import { delUser, getLang, getUser, userLoadError, setLangStore } from '../storage';
+import { clearGuide, clearInvite, delUser, getLang, getUser, loadInvite, saveInvite, userLoadError, setLangStore } from '../storage';
+import { apartment } from '../data/apartment';
+import { guideLayoutOf } from '../engine/guide';
 import { Header } from './Header';
 import type { Tab } from './Header';
 import { Game } from './Game';
@@ -23,6 +25,10 @@ export default function App() {
   const [rev, setRev] = useState(0);
   const [storeErr, setStoreErr] = useState<string | null>(null);
   const [editorSeen, setEditorSeen] = useState(false);
+  // Opastus: the tab we came from, so leaving the guide returns to the same session untouched.
+  const [prevTab, setPrevTab] = useState<Tab>('free');
+  const [invite, setInvite] = useState(() => loadInvite() === null && !catalogueOnly);
+  const guideLayout = useMemo(() => guideLayoutOf(apartment), []);
   useEffect(() => { if (tab === 'edit') setEditorSeen(true); }, [tab]);
 
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
@@ -46,7 +52,12 @@ export default function App() {
     if (mode === 'challenge') setMode('free');
   }, [canChallenge, tab, mode]);
 
-  const onTab = (t: Tab) => { if (t === 'challenge' && !canChallenge) return; setTab(t); if (t !== 'edit') setMode(t); };
+  const onTab = (t: Tab) => {
+    if (t === 'guide') { if (tab !== 'guide') setPrevTab(tab); setInvite(false); saveInvite('started'); setTab('guide'); return; }
+    if (t === 'challenge' && !canChallenge) return;
+    setTab(t); if (t !== 'edit') setMode(t);
+  };
+  const exitGuide = () => setTab(prevTab === 'guide' ? 'free' : prevTab);
   const open = (kind: 'bundled' | 'user', id: string) => { setPlayCopy(null); setSel({ kind, id }); setTab(mode); };
   const duplicate = (id: string, bundled: boolean) => {
     const src = bundled ? bundledById(id) : getUser(id);
@@ -59,24 +70,34 @@ export default function App() {
   const playDraft = (l: Layout) => { setPlayCopy(l); setMode('free'); setTab('free'); };
 
   if (catalogueOnly) return <div className="app"><div className="cat-page"><Catalogue lang={lang} standalone /></div></div>;
+  const showInvite = invite && tab !== 'guide' && tab !== 'edit';
   return (
     <div className="app">
       <Header lang={lang} setLang={setLang} tab={tab} layout={tab === 'edit' ? null : layout} onTab={onTab} canChallenge={canChallenge}
         onOpenBundled={(id) => open('bundled', id)} onOpenUser={(id) => open('user', id)}
         onDuplicate={duplicate} onDeleteUser={(id) => { delUser(id); if (sel.kind === 'user' && sel.id === id) open('bundled', DEFAULT_LAYOUT.id); setRev((r) => r + 1); }}
-        onMenu={setMenuOpen} />
+        onMenu={setMenuOpen}
+        onResetGuide={() => { clearGuide(); clearInvite(); setInvite(true); }} />
       {storeErr && <div className="storebar" role="alert" data-ui="1">{tr(lang, 'storageFail')} <small>{storeErr}</small> <button onClick={() => setStoreErr(null)} aria-label={tr(lang, 'close')}>✕</button></div>}
       {(tab === 'edit' || editorSeen) && (
         <div className="editor-host" style={{ display: tab === 'edit' ? 'flex' : 'none' }}>
           <Editor lang={lang} active={tab === 'edit'} seed={editSeed} onPlay={playDraft} onSaved={() => setRev((r) => r + 1)} />
         </div>
       )}
-      {tab !== 'edit' && (
+      {tab === 'guide' && <Game key="guide" layout={guideLayout} lang={lang} persist={false} paused={menuOpen} mode="free" onModeChange={() => {}} guide={{ onExit: exitGuide }} />}
+      {tab !== 'edit' && tab !== 'guide' && (
         <Game key={`${layout.id}:${playCopy ? 'draft' : 'live'}:${rev}`} layout={layout} lang={lang} persist={!playCopy} paused={menuOpen}
           mode={mode} onModeChange={onModeChange} onStorageError={setStoreErr}
           banner={playCopy ? (
             <div className="banner" data-ui="1"><span>{tr(lang, 'playDraft')}: <b>{layout.name[lang]}</b></span><button onClick={onBackToEdit}>{tr(lang, 'backToEdit')}</button></div>
           ) : undefined} />
+      )}
+      {showInvite && (
+        <div className="guideinvite" role="region" aria-label={lang === 'fi' ? 'Opastuksen kutsu' : 'Guide invitation'} data-ui="1" data-testid="guide-invite">
+          <span>{lang === 'fi' ? 'Uusi täällä? Lyhyt opastus kestää 3–5 minuuttia.' : 'New here? A short guide takes 3–5 minutes.'}</span>
+          <button className="primary" data-testid="guide-start" onClick={() => onTab('guide')}>{lang === 'fi' ? 'Aloita opastus' : 'Start the guide'}</button>
+          <button data-testid="guide-dismiss" onClick={() => { saveInvite('dismissed'); setInvite(false); }}>{lang === 'fi' ? 'Ohita' : 'Skip'}</button>
+        </div>
       )}
     </div>
   );

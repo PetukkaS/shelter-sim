@@ -62,12 +62,13 @@ let l: Layout = base({
     ctrl('PO1', 'pdoor', '', 'Paineovi', 'Blast door', 0, 0),
     ctrl('KO1', 'gdoor', '', 'Kaasutiivis ovi', 'Gas-tight door', 0, 0),
     ctrl('PL1', 'pesc', '', 'Varapoistumisluukku', 'Escape hatch', 0, 0),
-    ctrl('O1', 'door', '', 'Ovi 1', 'Door 1', 0, 0),
-    ctrl('O2', 'door', '', 'Ovi 2', 'Door 2', 0, 0),
-    ctrl('O3', 'door', '', 'Ovi 3', 'Door 3', 0, 0),
-    ctrl('O4', 'door', '', 'Ovi 4', 'Door 4', 0, 0),
-    ctrl('O5', 'door', '', 'Ovi 5', 'Door 5', 0, 0),
-    ctrl('O6', 'door', '', 'Ovi 6', 'Door 6', 0, 0),
+    ctrl('O1', 'door', '', 'Huoneovi 1', 'Room door 1', 0, 0),
+    ctrl('O2', 'door', '', 'Huoneovi 2', 'Room door 2', 0, 0),
+    ctrl('O3', 'door', '', 'Huoneovi 3', 'Room door 3', 0, 0),
+    ctrl('O4', 'door', '', 'Huoneovi 4', 'Room door 4', 0, 0),
+    ctrl('O5', 'door', '', 'Huoneovi 5', 'Room door 5', 0, 0),
+    ctrl('O6', 'door', '', 'Huoneovi 6', 'Room door 6', 0, 0),
+    ctrl('TD1', 'transferdamper', '', 'Siirtoilmapelti 1', 'Transfer damper 1', 0, 0, { initial: 'closed' }),
     ctrl('UO1', 'intake', '', 'Ulkoilman otto', 'Outside-air intake', 0, 0),
     ctrl('VA1', 'valve', '', 'Ulkoilmaventtiili', 'Outside-air valve', 1020, 95),
     ctrl('IK1', 'fanunit', '', 'Ilmanvaihtokone', 'Ventilation unit', 940, 95),
@@ -135,6 +136,7 @@ l = mountOn(l, 'O3', 'ilma', 's', 120, false);
 l = mountOn(l, 'O4', 'valine', 'n', 150, true);
 l = mountOn(l, 'O5', 'pesu', 'n', 150, true);
 l = mountOn(l, 'O6', 'wc', 'n', 120, true);
+l = mountOn(l, 'TD1', 'pukuA', 'e', 130, true);
 l = mountOn(l, 'UO1', 'ilma', 'e', 35, true);
 l = mountOn(l, 'UL1', 'ilma', 'e', 150, true);
 l = mountOn(l, 'WM1', 'pesu', 's', 80, true);

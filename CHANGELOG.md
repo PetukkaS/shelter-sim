@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.6.0 (2026-12-20) Separate air zones and visible exchange between rooms
+
+* Air zones: a zone is a set of cells joined by fully removed walls (a merged room is one zone). Zones are linked through open doors, open transfer devices, wall vents, free openings and partly removed walls, plus an explicit exterior node. Intact walls and closed doors are impermeable.
+* New equipment: **Siirtoilmasäleikkö** (`transfer`, fixed, always open) and **Siirtoilmapelti** (`transferdamper`, closed or open). They snap to a wall, show both room names in the inspector, and are bidirectional unless a direction is set (then the layer draws one arrow only in the allowed direction). They never enter the shelter pressure and temperature model and are excluded from the rules fingerprint, so old saves keep their progress.
+* **Ilman liike** layer with a legend. It draws connection marks (connectivity), marker tint and numbers per room (mixing) and arrows for the calculated marker transfer. It does not draw pressure-driven airflow, because the game does not compute any.
+* **Merkkiaine** (virtual marker): pulse in a chosen room, pause, reset, and a deterministic closed versus open comparison for any controllable device. Well-mixed rooms, conservative exchange `g (ci - cj)` with `g = 1 m/s x opening area`, substepped and bounded to 0..1. The tint scale is fixed and the number is shown in every room. It needs a calibrated plan and is session-only (never saved).
+* Examples: the school has a controllable transfer damper between Pukuhuone A and B; the rock hall has two transfer devices between its power, ventilation and facilities rooms (several zones).
+* Tests: 20 zone tests (sealed A/B, alternate path, exterior boundary, conservation, nonnegativity, unequal volumes, one-way, deterministic replay, separation from the pressure model) and three browser checks. Screenshots: `docs/screenshots/v1.6/`.
+
+## 1.5.0 (2026-12-20) Spatial editor and physical dimensions (schema 8)
+
+* Rooms stay rectangular cells. Neighbouring cells share a derived wall. **Poista väliseinä** removes it (both rooms stay). **Yhdistä huoneet** also groups the cells into one logical room (`spaces`) with a combined name, area and volume; **Erota huoneet** restores the wall. Undo restores either step.
+* Drawing a room next to another shows a live "Shared wall" preview with its length and flags overlaps. The new **Väliseinä** tool splits a room with a partition that runs right across it (click or drag, R switches direction), with a preview; wall-mounted objects, side corrections and removed walls follow the part they belong to.
+* Dragging the middle handle of a shared wall resizes every cell on both sides in one undo step. A conflict preview names wall-mounted objects that would lose their wall; the existing detach dialog decides.
+* Dimensions: `scale` (m per unit), default and per-room `height`, opening `h` and `sill`, installation height `mountH`. Finnish decimal comma input, m² and m³ labels, a **Mitat** toggle, a scale bar only for calibrated plans, and a **Kalibroi** tool (two points and a real length). Bundled maps carry documented game dimensions: 0.02 m per unit, 2.5 m high (hall 4 m).
+* Dimensions are informational in this release. The pressure and temperature model does not read them.
+* Tests: plan engine (acceptance fixture of two 4 x 3 m rooms, L-shape, T-junction, unequal heights, obstructed deletion, door relocation, JSON round trip) and four browser checks. Screenshots: `docs/screenshots/v1.5/`.
+
+## 1.4.0 (2026-12-19) Guided mode and equipment clarity (schema 7)
+
+* Opastus: an optional eight-stage guided mode (explore, equipment, line cabinet, line card, operating states, instruments, blackout, try it yourself). It runs on a private copy of the apartment shelter with the real object IDs, never touches your saves, and is replayable (Tietoja, "Nollaa opastus"). The scenario is declarative data in `src/engine/guide.ts` (stable step and target IDs, typed predicates, hints, checkpoints); there is no eval and no click-coordinate script. A first-visit invitation offers "Aloita opastus" or "Ohita"; the choice is remembered.
+* Nimet selector: Ei nimiä, Tunnukset, Lyhyet nimet, Täydet nimet. Labels are placed without overlaps and with leader lines. The guide shows full names and the previous preference returns when it ends.
+* Dictionary: FI/EN short and full names and a one-line description per equipment kind (`src/engine/names.ts`). Clearer kind names: Huoneovi, Huoltoluukku, Pieni puhallin, Seinäpelti (ilma-aukko), Mittari (analoginen).
+* Manual closure for relief valves (`closable` on `relief` and `reliefclosure`, states `auto` and `closed`, presets "closable"). The inspector keeps the manual setting, the automatic position and the effective passage apart. Fixed variants are unchanged. Layout schema is 7; schema 6 files load unchanged.
+* New storage keys: `names`, `guide:progress`, `guide:invite`.
+
 ## 1.3.0 (2026-12-17) Equipment and flow corrections (schema 6)
 
 * Wall-mounted devices (ylipaineventtiili, takaiskuventtiili, ylipaine- ja sulkupelti, new Seinäpelti) work without any duct: they act on the wall they sit in, between the two spaces it separates. Ducted use stays available (`conn: 'duct'`).

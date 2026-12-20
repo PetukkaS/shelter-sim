@@ -1,6 +1,7 @@
 import { startRun, evalPred, goalPred, solvedAtStart, withDerived } from './engine';
 import { isFixedKind, isInertKind, isReadonlyKind } from './kinds';
 import { LIMITS, ID_RE, textOk } from './limits';
+import { syncSpaces } from './plan';
 import { bodyRect } from './geometry';
 import { isDoorLike } from './physics';
 import { edgeFault } from './network';
@@ -8,7 +9,7 @@ import { isFreeEnd, isPortEnd } from './netgeo';
 import { edgeAtPort } from './netOps';
 import { CONTROL_KINDS, connOf, isWallDevKind, portsFor } from './kinds';
 import { wallInfo } from './wallconn';
-import { isDevice, paramIssues, paramsOf } from './devices';
+import { closableKind, isDevice, paramIssues, paramsOf } from './devices';
 import type { Challenge, Control, Layout, L10n, Pred } from './types';
 
 /** 'unverified' means the checker gave up (search budget) and could not decide. It never blocks playing. */
@@ -126,6 +127,18 @@ export function validateLayout(l: Layout): Issue[] {
   l.decor.forEach((d) => reg(d.id, 'sisustus'));
   l.walls.forEach((w) => reg(w.id, 'seinä'));
   l.openings.forEach((o) => reg(o.id, 'aukko'));
+  // Logical rooms (schema 8): every cell exists, no cell is in two rooms, and the cells are joined by removed walls.
+  { const seenCell = new Map<string, string>();
+    for (const sp of l.spaces ?? []) {
+      reg(sp.id, 'tila');
+      for (const cid of sp.cells) {
+        if (!l.rooms.some((r) => r.id === cid)) out.push(E(sp.id, `Tila "${sp.id}" viittaa puuttuvaan huoneeseen ${cid}.`, `Room "${sp.id}" refers to a missing cell ${cid}.`));
+        if (seenCell.has(cid)) out.push(E(sp.id, `Huone ${cid} kuuluu kahteen tilaan.`, `Cell ${cid} belongs to two rooms.`)); else seenCell.set(cid, sp.id);
+      }
+    }
+    if (l.spaces?.length && syncSpaces(l) !== l) out.push(W('', 'Yhdistetyn huoneen osia ei enää yhdistä poistettu seinä.', 'The parts of a merged room are no longer joined by a removed wall.'));
+    if (l.scale !== undefined && !(l.scale > 0)) out.push(E('', 'Mittakaavan on oltava positiivinen.', 'The scale must be positive.'));
+  }
   const modeIds = new Set<string>(); const groupIds = new Set<string>();
   for (const g of l.groups) { if (groupIds.has(g.id)) out.push(E(`group:${g.id}`, `Ryhmän tunniste "${g.id}" on kahdesti.`, `Group ID "${g.id}" is duplicated.`)); groupIds.add(g.id); }
   for (const m of l.modes) { if (modeIds.has(m.id)) out.push(E(`mode:${m.id}`, `Tilan tunniste "${m.id}" on kahdesti.`, `Mode ID "${m.id}" is duplicated.`)); modeIds.add(m.id); }
@@ -209,7 +222,7 @@ export function validateLayout(l: Layout): Issue[] {
     // Ordinary doors and loose fixtures (water container, toilets) are used by hand and belong to no line.
     const loose = (c: Control) => (c.kind === 'door' && !wired.has(c.id)) || c.kind === 'watertank' || c.kind === 'wc' || c.kind === 'drytoilet';
     for (const c of l.controls) {
-      if (loose(c) || isInertKind(c.kind) || (!!l.net && (isFixedKind(c.kind) || c.states.length < 2)) || isReadonlyKind(c.kind) || inLine.has(c.id)) continue;
+      if (loose(c) || isInertKind(c.kind) || (!!l.net && ((isFixedKind(c.kind) && !c.closable) || c.states.length < 2)) || isReadonlyKind(c.kind) || inLine.has(c.id)) continue;
       out.push(W(c.id, 'Ohjattava kohde ei kuulu mihinkään linjaan: se puuttuu linjakortin matriisista.', 'Controllable object is on no line: it is missing from the line card matrix.'));
     }
     for (const m of l.modes) for (const cid of Object.keys(m.requires)) if (!inLine.has(cid) && l.controls.some((c) => c.id === cid)) out.push(W(`mode:${m.id}`, `Tilan ${m.name.fi} vaatima ${cid} ei ole millään linjalla.`, `${cid}, required by ${m.name.en}, is on no line.`));
@@ -270,6 +283,7 @@ export function validateNet(l: Layout): Issue[] {
   }
   for (const c of l.controls) {
     const spec = CONTROL_KINDS[c.kind];
+    if (c.closable && (!closableKind(c.kind) || c.states.map((x) => x.id).join() !== 'auto,closed')) out.push(E(c.id, `${c.id}: suljettava laite tarvitsee tilat auto ja closed.`, `${c.id}: a closable device needs the states auto and closed.`));
     if (isDevice(c.kind)) for (const p of paramIssues(paramsOf(c))) out.push(E(c.id, `${c.id}: ${p.fi}`, `${c.id}: ${p.en}`));
     if (c.unresolved) out.push(W(c.id, `${c.id}: seinäkiinnitys on ratkaisematta.`, `${c.id}: wall anchor is unresolved.`));
     const ports = portsFor(c);
