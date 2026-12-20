@@ -1,11 +1,11 @@
 import { CONTROL_KINDS, DECOR_KINDS } from './kinds';
 import { ID_RE, LIMITS } from './limits';
 import { canon } from './fingerprint';
-import type { Anchor, BoundaryCut, DeviceParams, Endpoint, Junction, Medium, NetEdge, Network, SimDef, Line, Light, Observation, TermId, Challenge, Control, Decor, Group, L10n, Layout, MeterDef, Milestone, Mode, Opening, Pred, Room, StateDef, Wall } from './types';
+import type { Anchor, BoundaryCut, DeviceParams, Endpoint, Junction, Medium, NetEdge, Network, SimDef, Line, Light, Observation, TermId, Challenge, Control, Decor, Group, L10n, Layout, MeterDef, Milestone, Mode, Opening, Pred, Room, Space, StateDef, Wall } from './types';
 
 export const FORMAT = 'suojasim-layout';
 /** Version 5 adds the functional network (`net`), typed ports, wall anchors, boundary cuts, device parameters and optional groups. Version 4 adds the illustrative environment wiring (`sim`), line links and the `env` condition. Version 3 adds lines (linjakaappi cards), lights and the blackout timer; all optional. Version 2 adds read-only instruments, flip, mode terminology and the equipment kinds. Version 1 files still import (see docs/MIGRATION.md). */
-export const FORMAT_VERSION = 7;
+export const FORMAT_VERSION = 8;
 
 const MAX = LIMITS;
 const TERMS: string[] = ['valmiustila', 'ohituskaytto', 'sulkukaytto', 'suodatuskaytto'];
@@ -91,15 +91,15 @@ function network(x: unknown): Network {
 export function parseLayout(raw: unknown): Layout {
   if (!isObj(raw)) return bad('Tiedosto ei ole suojamääritys');
   // Migration: schemas 1 to 4 are strict subsets of schema 5, so they are read as is and written back as 5. Nothing is converted: old links stay reference-only and a layout without `net` keeps its legacy simulation.
-  if (raw.schema !== undefined && raw.schema !== 1 && raw.schema !== 2 && raw.schema !== 3 && raw.schema !== 4 && raw.schema !== 5 && raw.schema !== 6 && raw.schema !== 7) bad(`Tuntematon skeema ${String(raw.schema)}`);
+  if (raw.schema !== undefined && raw.schema !== 1 && raw.schema !== 2 && raw.schema !== 3 && raw.schema !== 4 && raw.schema !== 5 && raw.schema !== 6 && raw.schema !== 7 && raw.schema !== 8) bad(`Tuntematon skeema ${String(raw.schema)}`);
   const world = isObj(raw.world) ? { w: num(raw.world.w, 'maailma', 200, 6000), h: num(raw.world.h, 'maailma', 200, 6000) } : bad('maailma puuttuu');
   const rooms: Room[] = arr(raw.rooms, 'huoneet', MAX.rooms).map((r) => {
     const o = isObj(r) ? r : bad('huone');
     const floor = o.floor;
-    return { id: id(o.id, 'huone'), name: l10n(o.name, 'huone'), x: num(o.x, 'huone'), y: num(o.y, 'huone'), w: num(o.w, 'huone', 10, 6000), h: num(o.h, 'huone', 10, 6000), floor: floor === 'wood' || floor === 'tile' || floor === 'court' ? floor : 'concrete' };
+    return { id: id(o.id, 'huone'), name: l10n(o.name, 'huone'), x: num(o.x, 'huone'), y: num(o.y, 'huone'), w: num(o.w, 'huone', 10, 6000), h: num(o.h, 'huone', 10, 6000), floor: floor === 'wood' || floor === 'tile' || floor === 'court' ? floor : 'concrete', ...(o.height !== undefined ? { height: num(o.height, 'huonekorkeus', 0.5, 50) } : {}) };
   });
   const walls: Wall[] = arr(raw.walls ?? [], 'seinät', MAX.walls).map((r) => { const o = isObj(r) ? r : bad('seinä'); return { id: id(o.id, 'seinä'), x1: num(o.x1, 'seinä'), y1: num(o.y1, 'seinä'), x2: num(o.x2, 'seinä'), y2: num(o.y2, 'seinä') }; });
-  const openings: Opening[] = arr(raw.openings ?? [], 'aukot', MAX.openings).map((r) => { const o = isObj(r) ? r : bad('aukko'); return { id: id(o.id, 'aukko'), x: num(o.x, 'aukko'), y: num(o.y, 'aukko'), len: num(o.len, 'aukko', 10, 400), dir: o.dir === 'v' ? 'v' : 'h', ...(typeof o.owner === 'string' ? { owner: id(o.owner, 'aukko') } : {}) }; });
+  const openings: Opening[] = arr(raw.openings ?? [], 'aukot', MAX.openings).map((r) => { const o = isObj(r) ? r : bad('aukko'); return { id: id(o.id, 'aukko'), x: num(o.x, 'aukko'), y: num(o.y, 'aukko'), len: num(o.len, 'aukko', 10, 400), dir: o.dir === 'v' ? 'v' : 'h', ...(typeof o.owner === 'string' ? { owner: id(o.owner, 'aukko') } : {}), ...(o.h !== undefined ? { h: num(o.h, 'aukon korkeus', 0.1, 50) } : {}), ...(o.sill !== undefined ? { sill: num(o.sill, 'aukon kynnys', 0, 50) } : {}) }; });
   const decor: Decor[] = arr(raw.decor ?? [], 'sisustus', MAX.decor).map((r) => {
     const o = isObj(r) ? r : bad('sisustus');
     const kind = o.kind as Decor['kind'];
@@ -128,6 +128,7 @@ export function parseLayout(raw: unknown): Layout {
       ...(isObj(o.drive) ? { drive: { electric: o.drive.electric !== false, manual: o.drive.manual === true, speeds: o.drive.speeds === 1 || o.drive.speeds === 3 ? o.drive.speeds : 2 } } : {}),
       ...(o.steps === 3 || o.steps === 5 ? { steps: o.steps } : {}),
       ...(o.trap === 'intact' || o.trap === 'ineffective' || o.trap === 'unknown' ? { trap: o.trap } : {}),
+      ...(o.mountH !== undefined ? { mountH: num(o.mountH, 'asennuskorkeus', 0, 20) } : {}),
       ...(o.closable === true && (o.kind === 'relief' || o.kind === 'reliefclosure') ? { closable: true } : {}),
       ...(o.flip === true ? { flip: true } : {}), ...(o.len !== undefined ? { len: num(o.len, 'ohjain', 20, 1200) } : {}),
       ...(isObj(o.note) ? { note: l10n(o.note, 'huomautus') } : {}), ...(observe ? { observe } : {}), states, initial: id(o.initial, 'ohjain'),
@@ -187,18 +188,22 @@ export function parseLayout(raw: unknown): Layout {
     const ducted = !!net?.edges.some((e) => ('c' in e.a && e.a.c === c.id) || ('c' in e.b && e.b.c === c.id));
     return { ...c, conn: (ducted || !c.anchor ? 'duct' : 'wall') as 'wall' | 'duct' };
   }) : controls;
+  const spaces: Space[] = arr(raw.spaces ?? [], 'tilat', MAX.rooms).map((r) => { const q = isObj(r) ? r : bad('tila'); return { id: id(q.id, 'tila'), name: l10n(q.name, 'tila'), cells: arr(q.cells, 'tila', MAX.rooms).map((c) => id(c, 'tila')) }; });
+  const scale = raw.scale !== undefined ? num(raw.scale, 'mittakaava', 0.0001, 10) : undefined;
+  const height = raw.height !== undefined ? num(raw.height, 'korkeus', 0.5, 50) : undefined;
   return {
-    schema: 7, id: id(raw.id, 'suoja'), name: l10n(raw.name, 'suoja'), fictional: true,
+    schema: 8, id: id(raw.id, 'suoja'), name: l10n(raw.name, 'suoja'), fictional: true,
     ...(isObj(raw.blurb) ? { blurb: l10n(raw.blurb, 'kuvaus') } : {}), world, ...(raw.rock === true ? { rock: true } : {}), ...(raw.overview === true ? { overview: true } : {}),
     rooms, walls, openings, decor, groups, controls: withConn, modes, challenges,
     ...(lines.length ? { lines } : {}), ...(lights.length ? { lights } : {}), ...(power ? { power } : {}), ...(sim ? { sim } : {}), ...(net ? { net } : {}), ...(cuts.length ? { cuts } : {}),
+    ...(spaces.length ? { spaces } : {}), ...(scale !== undefined ? { scale } : {}), ...(height !== undefined ? { height } : {}),
   };
 }
 
 export function exportJson(layout: Layout): string {
   const { bundled: _b, ...rest } = layout;
   void _b;
-  return JSON.stringify({ format: FORMAT, version: FORMAT_VERSION, layout: { ...rest, schema: 7 } }, null, 2);
+  return JSON.stringify({ format: FORMAT, version: FORMAT_VERSION, layout: { ...rest, schema: 8 } }, null, 2);
 }
 
 export type ImportResult = { ok: true; layout: Layout } | { ok: false; error: string };

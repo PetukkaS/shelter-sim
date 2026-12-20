@@ -19,6 +19,9 @@ import { AMBER, INK, TEAL } from '../render/palette';
 import { canJoin, followNet, insertBend, insertInline, moveBend, moveJunction, moveSegment, reattach, removeBend, removeEdge, removeJunction, runAt, targetsOf } from '../engine/netOps';
 import { edgePoints, endpointPos } from '../engine/netgeo';
 import { apertureClash, detach, mount, orphans, rotFor, sharedBoundaries, sharedCut, snapToWall, syncAnchors } from '../engine/walls';
+import { DimLabels, ScaleBar } from './PlanOverlay';
+import { calibrate, fmtLen, lengthM, moveSharedWall, overlappingRooms, parseDecimal, partitionAt, sharedWith, splitRoom, syncSpaces, wallRange } from '../engine/plan';
+import type { Partition } from '../engine/plan';
 import type { WallSnap } from '../engine/walls';
 import { SNAP_PX, useWiring } from './useWiring';
 import { ViewToggle } from './ViewToggle';
@@ -27,11 +30,11 @@ import type { ViewPref } from '../storage';
 import { ChallengesPanel, CheckPanel, GroupsPanel, LinesPanel, ModesPanel, PropsPanel, tt } from './EditorPanels';
 import type { Sel, Tab } from './EditorPanels';
 
-type Tool = 'select' | 'room' | 'wall' | 'opening' | 'place' | 'duct' | 'water' | 'sewer';
+type Tool = 'select' | 'room' | 'wall' | 'partition' | 'calibrate' | 'opening' | 'place' | 'duct' | 'water' | 'sewer';
 const WIRE_MEDIUM: Partial<Record<Tool, Medium>> = { duct: 'air', water: 'water', sewer: 'sewer' };
 type Place = { type: 'control'; kind: ControlKind; preset?: string } | { type: 'decor'; kind: DecorKind };
 interface Drag {
-  mode: 'move' | 'resize' | 'room' | 'wall' | 'handle'; start: { x: number; y: number }; base: Layout; sel: Sel | null; handle?: string;
+  mode: 'move' | 'resize' | 'room' | 'wall' | 'partition' | 'handle'; start: { x: number; y: number }; base: Layout; sel: Sel | null; handle?: string;
   cur: Layout | null; pid: number;
 }
 
@@ -57,6 +60,12 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const [wallGhost, setWallGhost] = useState<{ snap: WallSnap | null; ok: boolean; why: string } | null>(null);
   const [touchPlace, setTouchPlace] = useState(false);
   const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);
+  const [dims, setDims] = useState(true);
+  const [pdir, setPdir] = useState<'h' | 'v'>('v');
+  const [partPrev, setPartPrev] = useState<{ part: Partition | null; dir: 'h' | 'v' } | null>(null);
+  const [calPts, setCalPts] = useState<{ x: number; y: number }[]>([]);
+  const [calDlg, setCalDlg] = useState<{ a: { x: number; y: number }; b: { x: number; y: number } } | null>(null);
+  const [calText, setCalText] = useState('');
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string; action?: { label: string; run: () => void } } | null>(() => initial.current?.recovered
     ? { kind: 'err', text: tt(lang)('Tallennettua luonnosta ei voitu lukea. Alkuperäinen teksti on säilytetty.', 'The stored draft could not be read. The original text has been kept.'), action: { label: tt(lang)('Lataa tiedostona', 'Download'), run: () => downloadText(initial.current?.recovered ?? getUnreadableDraft() ?? '', 'luonnos-palautus.json') } } : null);
   const [dialog, setDialog] = useState<null | 'saveas' | 'new'>(null);
@@ -76,7 +85,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const apply = useCallback((next: Layout) => {
     setPast((p) => [...p.slice(-79), draft]);
     setFuture([]);
-    setDraft(growWorld(syncAnchors(followNet(draft, next))));
+    setDraft(growWorld(syncSpaces(syncAnchors(followNet(draft, next)))));
   }, [draft]);
   /** Every edit goes through here. Wall-mounted objects that would lose their wall stop the edit until the user decides. */
   const commit = useCallback((next: Layout) => {
@@ -126,7 +135,8 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
       if (wiring.key(e)) { e.preventDefault(); return; }
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
       else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
-      else if (e.key === 'Escape') { setTool('select'); setPlace(null); setGhost(null); drag.current = null; setLive(null); wiring.cancel(); }
+      else if (e.key === 'Escape') { setTool('select'); setPlace(null); setGhost(null); drag.current = null; setLive(null); setPartPrev(null); setCalPts([]); wiring.cancel(); }
+      else if (tool === 'partition' && e.key.toLowerCase() === 'r' && !mod) { setPdir((q) => (q === 'h' ? 'v' : 'h')); }
       else if (sel && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); remove(); }
       else if (placingWall && e.key.toLowerCase() === 'r' && !mod) { e.preventDefault(); if (e.shiftKey) setPose((q) => ({ ...q, rev: !q.rev })); else setPose((q) => ({ ...q, axis: q.axis === 'h' ? 'v' : 'h' })); }
       else if (placingWall && e.key.toLowerCase() === 'm' && !mod) setPose((q) => ({ ...q, mirror: !q.mirror }));
@@ -213,6 +223,12 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
         setSel(s); setTab('props');
         drag.current = { mode: 'move', start: p, base: draft, sel: s, cur: null, pid: e.pointerId };
       } else setSel(null);
+    } else if (tool === 'partition') {
+      drag.current = { mode: 'partition', start: p, base: draft, sel: null, cur: null, pid: e.pointerId };
+    } else if (tool === 'calibrate') {
+      const s = snapPt(p);
+      if (calPts.length === 0) setCalPts([s]);
+      else if (Math.hypot(s.x - calPts[0].x, s.y - calPts[0].y) >= 10) { setCalDlg({ a: calPts[0], b: s }); setCalText(''); setCalPts([]); }
     } else if (tool === 'room' || tool === 'wall') {
       const s = snapPt(p);
       drag.current = { mode: tool, start: s, base: draft, sel: null, cur: null, pid: e.pointerId };
@@ -262,10 +278,17 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
     if (wireMedium) { wiring.move(p, { x: e.clientX, y: e.clientY }); return; }
     const d = drag.current;
     if (!d && placingWall && place?.type === 'control') { setWallGhost(wallSnapFor(place.kind, p)); return; }
+    if (!d && tool === 'partition') { setPartPrev({ part: partitionAt(draft, p, pdir), dir: pdir }); return; }
     if (!d) { if (tool !== 'select') setGhost(tool === 'place' ? snapPt(p, undefined, GRID / 2) : snapPt(p)); return; }
     if (e.pointerId !== d.pid) return;
     if ((e.target as HTMLElement).closest?.('[data-ui]') && d.mode !== 'move' && d.mode !== 'handle') return;
     const b = d.base;
+    if (d.mode === 'partition') {
+      const dx = p.x - d.start.x, dy = p.y - d.start.y;
+      const dir = Math.hypot(dx, dy) * cam.cam.z < 8 ? pdir : Math.abs(dx) >= Math.abs(dy) ? 'h' : 'v';
+      setPartPrev({ part: partitionAt(b, d.start, dir), dir });
+      d.cur = b; return;
+    }
     if (d.mode === 'room') {
       const s = snapPt(p);
       const x = Math.min(d.start.x, s.x), y = Math.min(d.start.y, s.y), w = Math.abs(s.x - d.start.x), h = Math.abs(s.y - d.start.y);
@@ -351,6 +374,14 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
       if (h.includes('s')) y2 = Math.max(sy, y1 + 40);
       return { ...b, rooms: b.rooms.map((x) => (x.id === r.id ? { ...x, x: x1, y: y1, w: x2 - x1, h: y2 - y1 } : x)) };
     }
+    if (s.type === 'boundary' && h === 'bwall') {
+      const sb = sharedBoundaries(b).find((x) => x.key === s.id); const rg = wallRange(b, s.id);
+      if (!sb || !rg) return b;
+      const raw = snapG(sb.dir === 'v' ? p.x : p.y, sb.dir === 'v' ? 'x' : 'y');
+      const pos = Math.min(rg.max, Math.max(rg.min, raw));
+      const r = moveSharedWall(b, s.id, pos);
+      return r.ok ? r.layout : b;
+    }
     if (s.type === 'wall') {
       return { ...b, walls: b.walls.map((w) => {
         if (w.id !== s.id) return w;
@@ -393,6 +424,15 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
     drag.current = null;
     const cur = d.cur;
     setLive(null);
+    if (d.mode === 'partition') {
+      const pp = partPrev; setPartPrev(null);
+      if (pp?.part) {
+        const r = splitRoom(draft, pp.part);
+        if (r.ok) { commit(r.layout); setSel({ type: 'room', id: r.newId }); setMsg({ kind: 'ok', text: t('Huone jaettu väliseinällä. Kumoa palauttaa sen.', 'Room split by a partition. Undo restores it.') }); }
+        else setMsg({ kind: 'err', text: t('Väliseinä jättäisi liian pienen huoneen.', 'The partition would leave a room that is too small.') });
+      } else setMsg({ kind: 'err', text: t('Väliseinän on kuljettava huoneen läpi, eikä osia saa jäädä alle 40 yksikön.', 'A partition runs right across a room, and neither part may be under 40 units.') });
+      return;
+    }
     if (!cur) return;
     if (d.mode === 'room') {
       const r = cur.rooms.find((x) => x.id === '_new');
@@ -463,7 +503,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
         );
       })()}
       {tool === 'select' && sharedBoundaries(shown).map((sb) => (
-        <line key={sb.key} data-hit="boundary" data-id={sb.key} x1={sb.dir === 'v' ? sb.c : sb.a} y1={sb.dir === 'v' ? sb.a : sb.c} x2={sb.dir === 'v' ? sb.c : sb.b} y2={sb.dir === 'v' ? sb.b : sb.c} stroke={sel?.type === 'boundary' && sel.id === sb.key ? AMBER : 'transparent'} strokeOpacity={0.55} strokeWidth={sel?.type === 'boundary' && sel.id === sb.key ? 14 : 16} pointerEvents="stroke" style={{ cursor: 'pointer' }} strokeDasharray={sharedCut(shown, sb.key) ? '8 6' : undefined} />
+        <line key={sb.key} data-hit="boundary" data-id={sb.key} x1={sb.dir === 'v' ? sb.c : sb.a} y1={sb.dir === 'v' ? sb.a : sb.c} x2={sb.dir === 'v' ? sb.c : sb.b} y2={sb.dir === 'v' ? sb.b : sb.c} stroke={sel?.type === 'boundary' && sel.id === sb.key ? AMBER : 'transparent'} strokeOpacity={0.55}  strokeWidth={sel?.type === 'boundary' && sel.id === sb.key ? 14 : 16} pointerEvents={sel?.type === 'boundary' && sel.id === sb.key ? 'none' : 'stroke'} style={{ cursor: 'pointer' }} strokeDasharray={sharedCut(shown, sb.key) ? '8 6' : undefined} />
       ))}
       {placingWall && place?.type === 'control' && wallGhost && (() => {
         const sn = wallGhost.snap; if (!sn) return null;
@@ -482,6 +522,35 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
           </g>
         );
       })()}
+      {dims && <DimLabels layout={shown} lang={lang} z={z} />}
+      {dims && <ScaleBar layout={shown} lang={lang} z={z} />}
+      {tool === 'room' && live && (() => {
+        const nr = live.rooms.find((r) => r.id === '_new'); if (!nr) return null;
+        const sh = sharedWith(draft, nr);
+        const clash = overlappingRooms(live).filter((q) => q.includes('_new'));
+        return (
+          <g style={{ pointerEvents: 'none' }} data-testid="room-snap-preview" data-rect={`${nr.x},${nr.y},${nr.w},${nr.h}`} data-shared={sh.length} data-overlap={clash.length}>
+            {sh.map((q, i) => <line key={i} x1={q.dir === 'v' ? q.c : q.a} y1={q.dir === 'v' ? q.a : q.c} x2={q.dir === 'v' ? q.c : q.b} y2={q.dir === 'v' ? q.b : q.c} stroke="#2f7d4f" strokeWidth={9 / z} strokeOpacity={0.7} strokeLinecap="round" />)}
+            {sh.map((q, i) => { const m = lengthM(draft, q.b - q.a); return <text key={`t${i}`} x={q.dir === 'v' ? q.c + 8 / z : (q.a + q.b) / 2} y={q.dir === 'v' ? (q.a + q.b) / 2 : q.c - 8 / z} fontSize={12 / z} fill="#2f7d4f" textAnchor={q.dir === 'v' ? 'start' : 'middle'}>{t('Yhteinen seinä', 'Shared wall')}{m === null ? '' : ` ${fmtLen(m, lang)}`}</text>; })}
+            {clash.length > 0 && <rect x={nr.x} y={nr.y} width={nr.w} height={nr.h} fill="#B4452F" fillOpacity={0.18} stroke="#B4452F" strokeWidth={2 / z} />}
+          </g>
+        );
+      })()}
+      {tool === 'partition' && partPrev && (() => {
+        const pp = partPrev.part; if (!pp) return null;
+        const r = draft.rooms.find((q) => q.id === pp.room); if (!r) return null;
+        const x1 = pp.dir === 'v' ? pp.at : r.x, y1 = pp.dir === 'v' ? r.y : pp.at, x2 = pp.dir === 'v' ? pp.at : r.x + r.w, y2 = pp.dir === 'v' ? r.y + r.h : pp.at;
+        const a = pp.dir === 'v' ? pp.at - r.x : pp.at - r.y, b = pp.dir === 'v' ? r.x + r.w - pp.at : r.y + r.h - pp.at;
+        const la = lengthM(draft, a), lb = lengthM(draft, b);
+        return (
+          <g style={{ pointerEvents: 'none' }} data-testid="partition-preview" data-at={pp.at} data-dir={pp.dir}>
+            <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={AMBER} strokeWidth={8 / z} strokeOpacity={0.8} strokeDasharray={`${10 / z} ${6 / z}`} />
+            {la !== null && lb !== null && <text x={(x1 + x2) / 2 + (pp.dir === 'v' ? 8 / z : 0)} y={(y1 + y2) / 2 - (pp.dir === 'h' ? 8 / z : 0)} fontSize={12 / z} fill={INK}>{fmtLen(la, lang)} | {fmtLen(lb, lang)}</text>}
+          </g>
+        );
+      })()}
+      {tool === 'calibrate' && calPts.map((q, i) => <circle key={i} cx={q.x} cy={q.y} r={6 / z} fill={AMBER} stroke={INK} strokeWidth={1.5 / z} style={{ pointerEvents: 'none' }} />)}
+      {tool === 'calibrate' && calPts.length === 1 && ghost && <line x1={calPts[0].x} y1={calPts[0].y} x2={ghost.x} y2={ghost.y} stroke={AMBER} strokeWidth={2 / z} strokeDasharray={`${6 / z} ${4 / z}`} style={{ pointerEvents: 'none' }} />}
       {wiring.overlay}
       {sel && tool === 'select' && <SelectionMarks sel={sel} layout={shown} z={z} hr={handleR} />}
       {ghost && tool === 'place' && place && (
@@ -546,13 +615,15 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
     <div className="editor" data-testid="editor">
       <div className="etools" data-ui="1">
         <div className="grp">
-          {toolBtn('select', 'Valitse', 'Select', '⌖')}{toolBtn('room', 'Huone', 'Room', '▭')}{toolBtn('wall', 'Seinä', 'Wall', '▬')}{toolBtn('opening', 'Aukko', 'Opening', '⊓')}
+          {toolBtn('select', 'Valitse', 'Select', '⌖')}{toolBtn('room', 'Huone', 'Room', '▭')}{toolBtn('wall', 'Seinä', 'Wall', '▬')}{toolBtn('partition', 'Väliseinä', 'Partition', '┃')}{toolBtn('opening', 'Aukko', 'Opening', '⊓')}
         </div>
         <div className="grp" role="group" aria-label={t('Yhteydet', 'Connections')}>
           {toolBtn('duct', 'Kanava', 'Duct', '≋')}{toolBtn('water', 'Vesiputki', 'Water pipe', '≈')}{toolBtn('sewer', 'Viemäri', 'Sewer', '⌇')}
         </div>
         <div className="grp">
           <button className={`tool ${grid ? 'on' : ''}`} aria-pressed={grid} onClick={() => setGrid(!grid)}>▦ {t('Ruudukko', 'Grid')}</button>
+          <button className={`tool ${dims ? 'on' : ''}`} aria-pressed={dims} data-testid="dims-toggle" onClick={() => setDims(!dims)}>㎡ {t('Mitat', 'Dimensions')}</button>
+          {toolBtn('calibrate', 'Kalibroi', 'Calibrate', '⟷')}
           <button className="tool" onClick={undo} disabled={!past.length} title="Ctrl+Z">↶ {t('Kumoa', 'Undo')}</button>
           <button className="tool" onClick={redo} disabled={!future.length} title="Ctrl+Y">↷ {t('Tee uudelleen', 'Redo')}</button>
         </div>
@@ -650,7 +721,9 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
           )}
           {wiring.hoverMsg && <div className="status err" role="status" data-ui="1" data-testid="wire-why">{wiring.hoverMsg}</div>}
           {msg && <div className={`status ${msg.kind}`} role="status" data-ui="1" data-testid="status">{msg.text}{msg.action && <button className="link" onClick={msg.action.run}>{msg.action.label}</button>}<button className="link" onClick={() => setMsg(null)} aria-label="x">✕</button></div>}
-          <div className="hintbar" data-ui="1">{tool === 'room' ? t('Vedä suorakulmio huoneeksi. Reunat tarttuvat viereisiin huoneisiin.', 'Drag a rectangle to draw a room. Edges snap to neighbouring rooms.')
+          <div className="hintbar" data-ui="1">{tool === 'partition' ? t('Napsauta tai vedä huoneen sisällä: väliseinä kulkee huoneen läpi. R vaihtaa suunnan.', 'Click or drag inside a room: the partition runs right across it. R switches direction.')
+            : tool === 'calibrate' ? t('Napsauta kaksi pistettä, joiden todellinen etäisyys tiedät.', 'Click two points whose real distance you know.')
+            : tool === 'room' ? t('Vedä suorakulmio huoneeksi. Reunat tarttuvat viereisiin huoneisiin.', 'Drag a rectangle to draw a room. Edges snap to neighbouring rooms.')
             : tool === 'wall' ? t('Vedä seinäsegmentti.', 'Drag a wall segment.') : tool === 'opening' ? t('Napsauta seinää lisätäksesi aukon.', 'Click a wall to add an opening.')
             : wireMedium ? (wiring.drawing ? t('Vapauta portin päälle tai napsauta mutkat. Enter: päätä avoimeen, Backspace: poista mutka, Esc: peru.', 'Release on a port, or click waypoints. Enter: end open, Backspace: remove bend, Esc: cancel.') : t('Vedä vihreästä portista toiseen porttiin tai olemassa olevaan linjaan (haara).', 'Drag from a highlighted port to another port or onto an existing run (branch).'))
             : tool === 'place' ? t('Napsauta piirrosta asettaaksesi. Esc lopettaa.', 'Click the drawing to place. Esc to stop.') : t('Valitse, siirrä tai muuta kokoa. Pyörä lähentää.', 'Select, move or resize. Wheel zooms.')}</div>
@@ -674,6 +747,21 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
           </div>
         </aside>
       </div>
+      {calDlg && (
+        <div className="modal" data-ui="1" role="dialog" aria-modal="true" aria-label={t('Kalibrointi', 'Calibration')} data-testid="calib-dialog">
+          <form className="dlg" onSubmit={(e) => {
+            e.preventDefault();
+            const m = parseDecimal(calText); const r = m === null ? null : calibrate(draft, calDlg.a, calDlg.b, m);
+            if (!r) { setMsg({ kind: 'err', text: t('Anna etäisyys metreinä, esim. 4,5.', 'Enter the distance in metres, e.g. 4.5.') }); return; }
+            commit(r); setCalDlg(null); setTool('select'); setMsg({ kind: 'ok', text: t(`Mittakaava: ${String(r.scale).replace('.', ',')} m / yksikkö.`, `Scale: ${r.scale} m per unit.`) });
+          }}>
+            <h3>{t('Kalibrointi', 'Calibration')}</h3>
+            <p className="muted">{t('Kuinka monta metriä valittujen pisteiden välinen etäisyys on?', 'How many metres is the distance between the two points?')}</p>
+            <input autoFocus data-testid="calib-input" inputMode="decimal" value={calText} onChange={(e) => setCalText(e.target.value)} aria-label={t('Etäisyys metreinä', 'Distance in metres')} />
+            <div className="btnrow"><button type="button" className="t" onClick={() => setCalDlg(null)}>{t('Peruuta', 'Cancel')}</button><button type="submit" className="t primary" data-testid="calib-ok">{t('Aseta mittakaava', 'Set scale')}</button></div>
+          </form>
+        </div>
+      )}
       {pendingOrphan && (
         <div className="modal" role="alertdialog" aria-modal="true" data-testid="orphan-dialog" data-ui="1">
           <div className="modal-box">
@@ -717,7 +805,7 @@ function downloadText(text: string, name: string) {
 
 function SelectionMarks({ sel, layout, z, hr }: { sel: Sel; layout: Layout; z: number; hr: number }) {
   const stroke = { fill: 'none', stroke: AMBER, strokeWidth: 2 / z, strokeDasharray: `${6 / z} ${3 / z}`, pointerEvents: 'none' as const };
-  const H = (id: string, x: number, y: number, cur: string) => <rect key={id} data-hit="handle" data-id={sel.id} data-handle={id} x={x - hr} y={y - hr} width={hr * 2} height={hr * 2} fill={AMBER} stroke={INK} strokeWidth={1 / z} style={{ cursor: cur }} />;
+  const H = (id: string, x: number, y: number, cur: string) => <rect key={id} data-hit="handle" data-id={sel.id} data-handle={id} x={x - hr} y={y - hr} width={hr * 2} height={hr * 2} fill={AMBER} stroke={INK} strokeWidth={1 / z} pointerEvents="all" style={{ cursor: cur }} />;
   if (sel.type === 'room') {
     const r = layout.rooms.find((x) => x.id === sel.id); if (!r) return null;
     const xs = [r.x, r.x + r.w / 2, r.x + r.w], ys = [r.y, r.y + r.h / 2, r.y + r.h];
@@ -757,6 +845,11 @@ function SelectionMarks({ sel, layout, z, hr }: { sel: Sel; layout: Layout; z: n
   if (sel.type === 'wall') {
     const w = layout.walls.find((x) => x.id === sel.id); if (!w) return null;
     return <g><line x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} stroke={AMBER} strokeWidth={13} opacity={0.35} pointerEvents="none" />{H('p1', w.x1, w.y1, 'move')}{H('p2', w.x2, w.y2, 'move')}</g>;
+  }
+  if (sel.type === 'boundary') {
+    const sb = sharedBoundaries(layout).find((x) => x.key === sel.id); if (!sb) return null;
+    const mx = sb.dir === 'v' ? sb.c : (sb.a + sb.b) / 2, my = sb.dir === 'v' ? (sb.a + sb.b) / 2 : sb.c;
+    return <g>{H('bwall', mx, my, sb.dir === 'v' ? 'ew-resize' : 'ns-resize')}</g>;
   }
   const o = layout.openings.find((x) => x.id === sel.id); if (!o) return null;
   return <rect x={o.dir === 'h' ? o.x - 3 : o.x - 11} y={o.dir === 'h' ? o.y - 11 : o.y - 3} width={o.dir === 'h' ? o.len + 6 : 22} height={o.dir === 'h' ? 22 : o.len + 6} {...stroke} />;

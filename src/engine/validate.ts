@@ -1,6 +1,7 @@
 import { startRun, evalPred, goalPred, solvedAtStart, withDerived } from './engine';
 import { isFixedKind, isInertKind, isReadonlyKind } from './kinds';
 import { LIMITS, ID_RE, textOk } from './limits';
+import { syncSpaces } from './plan';
 import { bodyRect } from './geometry';
 import { isDoorLike } from './physics';
 import { edgeFault } from './network';
@@ -126,6 +127,18 @@ export function validateLayout(l: Layout): Issue[] {
   l.decor.forEach((d) => reg(d.id, 'sisustus'));
   l.walls.forEach((w) => reg(w.id, 'seinä'));
   l.openings.forEach((o) => reg(o.id, 'aukko'));
+  // Logical rooms (schema 8): every cell exists, no cell is in two rooms, and the cells are joined by removed walls.
+  { const seenCell = new Map<string, string>();
+    for (const sp of l.spaces ?? []) {
+      reg(sp.id, 'tila');
+      for (const cid of sp.cells) {
+        if (!l.rooms.some((r) => r.id === cid)) out.push(E(sp.id, `Tila "${sp.id}" viittaa puuttuvaan huoneeseen ${cid}.`, `Room "${sp.id}" refers to a missing cell ${cid}.`));
+        if (seenCell.has(cid)) out.push(E(sp.id, `Huone ${cid} kuuluu kahteen tilaan.`, `Cell ${cid} belongs to two rooms.`)); else seenCell.set(cid, sp.id);
+      }
+    }
+    if (l.spaces?.length && syncSpaces(l) !== l) out.push(W('', 'Yhdistetyn huoneen osia ei enää yhdistä poistettu seinä.', 'The parts of a merged room are no longer joined by a removed wall.'));
+    if (l.scale !== undefined && !(l.scale > 0)) out.push(E('', 'Mittakaavan on oltava positiivinen.', 'The scale must be positive.'));
+  }
   const modeIds = new Set<string>(); const groupIds = new Set<string>();
   for (const g of l.groups) { if (groupIds.has(g.id)) out.push(E(`group:${g.id}`, `Ryhmän tunniste "${g.id}" on kahdesti.`, `Group ID "${g.id}" is duplicated.`)); groupIds.add(g.id); }
   for (const m of l.modes) { if (modeIds.has(m.id)) out.push(E(`mode:${m.id}`, `Tilan tunniste "${m.id}" on kahdesti.`, `Mode ID "${m.id}" is duplicated.`)); modeIds.add(m.id); }

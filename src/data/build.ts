@@ -18,7 +18,7 @@ export const ctrl = (id: string, kind: ControlKind, group: string, fi: string, e
 export const mode = (id: string, fi: string, en: string, requires: Record<string, string>): Mode => ({ id, name: L(fi, en), requires });
 
 export const base = (p: Pick<Layout, 'id' | 'name' | 'world'> & Partial<Layout>): Layout => ({
-  schema: 7, fictional: true, bundled: true, rooms: [], walls: [], openings: [], decor: [], groups: [], controls: [], modes: [], challenges: [], ...p,
+  schema: 8, fictional: true, bundled: true, scale: 0.02, height: 2.5, rooms: [], walls: [], openings: [], decor: [], groups: [], controls: [], modes: [], challenges: [], ...p,
 });
 
 export const ch = (c: Challenge): Challenge => c;

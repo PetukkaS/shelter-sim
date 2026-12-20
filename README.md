@@ -113,6 +113,10 @@ The Vite production base is `/shelter-sim/` (vite.config.ts), assets are relativ
 
 Opastus is an optional guided mode on a copy of the apartment shelter (header tab "Opastus", also offered once on first visit). The Nimet selector controls how much of each object's name is drawn. Relief valves can be made manually closable in the editor. `npm run shots:v14` writes screenshots to `e2e/out/v14`; the committed set is `docs/screenshots/v1.4/`.
 
+## v1.5
+
+The editor draws adjacent rooms with a shared-wall preview, splits rooms with a partition, merges and splits logical rooms, and drags shared walls. Plans can be calibrated (Kalibroi) to show m² and m³ (Mitat). `npm run shots:v15` writes screenshots to `e2e/out/v15`; committed set `docs/screenshots/v1.5/`.
+
 `reference/` and `private/` are ignored by git on purpose.
 
 ## Screenshots

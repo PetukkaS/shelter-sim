@@ -27,7 +27,14 @@ export interface StateDef { id: string; label: L10n }
 
 export interface Room {
   id: string; name: L10n; x: number; y: number; w: number; h: number; floor: FloorKind;
+  /** Ceiling height in metres (schema 8). Missing = the layout default `height`. */
+  height?: number;
 }
+/**
+ * A logical room (schema 8): a named union of rectangular cells whose shared boundaries are removed. Merging changes only
+ * `cuts` and `spaces`; splitting restores the wall. The cells keep their ids, names and geometry.
+ */
+export interface Space { id: string; name: L10n; cells: string[] }
 /** Edge of a room rectangle. */
 export type Edge = 'n' | 'e' | 's' | 'w';
 /**
@@ -64,7 +71,7 @@ export interface DeviceParams {
 /** Axis-aligned extra wall segment. */
 export interface Wall { id: string; x1: number; y1: number; x2: number; y2: number }
 /** Gap cut through walls, axis-aligned. (x,y) is the start, len along `dir`. `owner` is the object whose aperture it is (schema 5). */
-export interface Opening { id: string; x: number; y: number; len: number; dir: 'h' | 'v'; owner?: string }
+export interface Opening { id: string; x: number; y: number; len: number; dir: 'h' | 'v'; owner?: string; /** Height of the opening in metres (schema 8). */ h?: number; /** Sill height above the floor in metres (schema 8). */ sill?: number }
 /**
  * Persistent removal of part of the boundary shared by two rooms (schema 5). `a`..`b` is the removed range along the
  * wall axis in world units. Both room ids, names and floor areas stay untouched; the override simply stops the wall
@@ -113,6 +120,8 @@ export interface Control {
    * game model). Fixed automatic variants omit it. The state itself is the manual setting.
    */
   closable?: boolean;
+  /** Installation height above the floor in metres (schema 8). Informational: it does not change the simulation. */
+  mountH?: number;
   /** Mirror the symbol (door handing, valve side). A generic visual variant. */
   flip?: boolean;
   /** Only for read-only kinds (gauge, panel). */
@@ -213,7 +222,7 @@ export interface SimDef {
 }
 
 export interface Layout {
-  schema: 2 | 3 | 4 | 5 | 6 | 7;
+  schema: 2 | 3 | 4 | 5 | 6 | 7 | 8;
   id: string; name: L10n; fictional: boolean; bundled?: boolean;
   blurb?: L10n;
   world: { w: number; h: number };
@@ -225,6 +234,12 @@ export interface Layout {
   net?: Network;
   /** Persistent removals of shared room boundaries (schema 5). */
   cuts?: BoundaryCut[];
+  /** Metres per world unit (schema 8). Missing = uncalibrated: no metric values are shown or used. */
+  scale?: number;
+  /** Default ceiling height in metres (schema 8). */
+  height?: number;
+  /** Logical rooms made of merged cells (schema 8). */
+  spaces?: Space[];
 }
 
 /** Illustrative environment: p is relative differential pressure (0 = equalised with outside), T is an illustrative temperature in degrees C. */

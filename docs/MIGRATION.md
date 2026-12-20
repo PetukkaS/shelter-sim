@@ -1,5 +1,11 @@
 # Migration notes
 
+## Schema 7 to 8 (v1.5)
+
+* New optional fields: `Layout.scale` (metres per world unit, above 0), `Layout.height`, `Layout.spaces` (`{id, name, cells[]}`), `Room.height`, `Opening.h`, `Opening.sill`, `Control.mountH`. Schema 7 files load unchanged and come out as `schema: 8`; `version` above 8 is rejected.
+* A layout without `scale` is uncalibrated: no metric values are shown. Bundled maps gained `scale: 0.02` and `height: 2.5` (hall 4). Their rules fingerprint is unchanged, so saves are kept.
+* A space is valid only while its cells stay joined by removed walls; otherwise validation warns and the editor drops or reduces it.
+
 ## Schema 6 to 7 (v1.4)
 
 * New optional `closable: true` on `relief` and `reliefclosure` controls. A closable control has exactly the states `auto` (Automaattinen) and `closed` (Suljettu). Validation rejects `closable` on other kinds. Schema 6 files load unchanged and come out as `schema: 7`; files with `version` above 7 are rejected.

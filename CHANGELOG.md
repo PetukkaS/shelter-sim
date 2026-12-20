@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0 (2026-12-20) Spatial editor and physical dimensions (schema 8)
+
+* Rooms stay rectangular cells. Neighbouring cells share a derived wall. **Poista väliseinä** removes it (both rooms stay). **Yhdistä huoneet** also groups the cells into one logical room (`spaces`) with a combined name, area and volume; **Erota huoneet** restores the wall. Undo restores either step.
+* Drawing a room next to another shows a live "Shared wall" preview with its length and flags overlaps. The new **Väliseinä** tool splits a room with a partition that runs right across it (click or drag, R switches direction), with a preview; wall-mounted objects, side corrections and removed walls follow the part they belong to.
+* Dragging the middle handle of a shared wall resizes every cell on both sides in one undo step. A conflict preview names wall-mounted objects that would lose their wall; the existing detach dialog decides.
+* Dimensions: `scale` (m per unit), default and per-room `height`, opening `h` and `sill`, installation height `mountH`. Finnish decimal comma input, m² and m³ labels, a **Mitat** toggle, a scale bar only for calibrated plans, and a **Kalibroi** tool (two points and a real length). Bundled maps carry documented game dimensions: 0.02 m per unit, 2.5 m high (hall 4 m).
+* Dimensions are informational in this release. The pressure and temperature model does not read them.
+* Tests: plan engine (acceptance fixture of two 4 x 3 m rooms, L-shape, T-junction, unequal heights, obstructed deletion, door relocation, JSON round trip) and four browser checks. Screenshots: `docs/screenshots/v1.5/`.
+
 ## 1.4.0 (2026-12-19) Guided mode and equipment clarity (schema 7)
 
 * Opastus: an optional eight-stage guided mode (explore, equipment, line cabinet, line card, operating states, instruments, blackout, try it yourself). It runs on a private copy of the apartment shelter with the real object IDs, never touches your saves, and is replayable (Tietoja, "Nollaa opastus"). The scenario is declarative data in `src/engine/guide.ts` (stable step and target IDs, typed predicates, hints, checkpoints); there is no eval and no click-coordinate script. A first-visit invitation offers "Aloita opastus" or "Ohita"; the choice is remembered.

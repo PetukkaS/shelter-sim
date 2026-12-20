@@ -24,6 +24,10 @@ Verified by automated tests: determinism, chunk independence, rise and decay, po
 
 Challenges may use `{t:'env', k, op, v}`. The bundled shelters require, for example, enough relative overpressure for filtered operation. The thresholds were set from the model's own equilibria so that the intended configuration passes and the sealed or faulty ones do not.
 
+## v1.5: dimensions
+
+Scale, heights, areas and volumes are plan metadata. The bundled values (0.02 m per unit, 2.5 m, hall 4 m) are game dimensions chosen to give plausible room sizes, not surveyed data. The shelter-level pressure and temperature model does not read them in this release.
+
 ## v1.4: manual closure
 
 A closable relief valve has a manual setting (auto or closed), an automatic position (what the threshold and delay would do) and an effective passage (zero when closed). Closed removes the valve from the shelter-level relief sinks and its residual leakage. The numbers are game values.

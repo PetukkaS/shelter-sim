@@ -2,6 +2,7 @@
 import { apartment } from './apartment';
 import { ctrl, mountOn } from './build';
 import { withClosable } from '../engine/devices';
+import { blankLayout } from '../engine/editorOps';
 import type { Control, Layout } from '../engine/types';
 
 const relief = (id: string, fi: string, en: string, flow: Control['flow'] = 'out'): Control => ({ ...ctrl(id, 'relief', '', fi, en, 0, 0), conn: 'wall', flow, params: { threshold: 0.4, delay: 2, residual: 0, recovery: 'auto', recoveryTime: 6 } });
@@ -13,4 +14,10 @@ export function reliefFixture(): Layout {
   l = mountOn(l, 'RV1', 'varasto', 's', 120, true);
   l = mountOn(l, 'RV2', 'varasto', 's', 240, true);
   return l;
+}
+
+/** Acceptance fixture of v1.5: two 4 x 3 m rooms, 2.5 m high (0.02 m per world unit), one shared wall carrying a door. */
+export function twoRoomFixture(): Layout {
+  const room = (id: string, x: number, name: string) => ({ id, name: { fi: name, en: name }, x, y: 100, w: 200, h: 150, floor: 'concrete' as const });
+  return { ...blankLayout(), id: 'kaksi-huonetta', name: { fi: 'Kaksi huonetta (testi)', en: 'Two rooms (test)' }, scale: 0.02, height: 2.5, rooms: [room('a', 100, 'A'), room('b', 300, 'B')] };
 }

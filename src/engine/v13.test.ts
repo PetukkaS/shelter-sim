@@ -155,7 +155,7 @@ describe('v1.3 standalone wall devices', () => {
     const exp = JSON.parse(exportJson(ducted)); exp.version = 5; exp.layout.schema = 5;
     exp.layout.controls = exp.layout.controls.map((c: Control) => { if (c.id !== 'RV') return c; const { conn: _c, ...r } = c; void _c; return r; });
     const r1 = importJson(JSON.stringify(exp));
-    expect(r1.ok && r1.layout.schema).toBe(7);
+    expect(r1.ok && r1.layout.schema).toBe(8);
     // no edge touches RV.in, it is anchored: now a standalone wall opening
     expect(r1.ok && r1.layout.controls.find((c) => c.id === 'RV')!.conn).toBe('wall');
     // a device that has a duct on its port stays an explicitly ducted legacy variant
@@ -219,11 +219,11 @@ describe('v1.3 M4 plumbing and sanitation', () => {
 });
 
 describe('v1.3 M5 bundled shelters', () => {
-  it('all bundled shelters validate without errors and carry schema 7', async () => {
+  it('all bundled shelters validate without errors and carry schema 8', async () => {
     const { BUNDLED } = await import('../data') as { BUNDLED?: Layout[] };
     const list = BUNDLED ?? [];
     expect(list.length).toBeGreaterThanOrEqual(3);
-    for (const l of list) { expect(l.schema).toBe(7); expect(validateLayout(l).filter((i) => i.sev === 'error')).toEqual([]); }
+    for (const l of list) { expect(l.schema).toBe(8); expect(validateLayout(l).filter((i) => i.sev === 'error')).toEqual([]); }
   });
   it('the basement wall vent has no duct and resolves to an exterior wall', async () => {
     const { apartment } = await import('../data/apartment');

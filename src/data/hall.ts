@@ -31,7 +31,7 @@ let l: Layout = base({
   id: 'halli',
   name: L('Kalliohalli', 'Rock hall'),
   blurb: L('Kaksi eteistä, yksi aulakäytävä ja neljä linjakaappia.', 'Two lobbies, one concourse and four line cabinets.'),
-  world: { w: 1540, h: 840 }, rock: true,
+  world: { w: 1540, h: 840 }, rock: true, height: 4,
   rooms: [
     room('aula-a', 'Aula A', 'Lobby A', 60, 60, 200, 200, 'tile'),
     room('aula-b', 'Aula B', 'Lobby B', 60, 580, 200, 200, 'tile'),
