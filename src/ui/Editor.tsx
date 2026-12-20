@@ -377,7 +377,10 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
     if (s.type === 'boundary' && h === 'bwall') {
       const sb = sharedBoundaries(b).find((x) => x.key === s.id); const rg = wallRange(b, s.id);
       if (!sb || !rg) return b;
-      const raw = snapG(sb.dir === 'v' ? p.x : p.y, sb.dir === 'v' ? 'x' : 'y');
+      // Snap against the layout as it was when the drag began, without the dragged wall's own position.
+      // Using the live layout made the wall cling to its previous step, so the result depended on render timing.
+      const ax = sb.dir === 'v' ? 'x' : 'y';
+      const raw = snapVal(sb.dir === 'v' ? p.x : p.y, grid, edgeCoords(b, ax).filter((v) => v !== sb.c), tol);
       const pos = Math.min(rg.max, Math.max(rg.min, raw));
       const r = moveSharedWall(b, s.id, pos);
       return r.ok ? r.layout : b;
