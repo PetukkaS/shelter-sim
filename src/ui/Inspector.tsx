@@ -106,7 +106,9 @@ function WallStatus({ layout, run, c, lang }: { layout: Layout; run: Run; c: Con
       {o.setting !== null && <div><span>{L(lang, 'Asetus', 'Setting')}</span> <b data-testid="wall-setting">{stateLabel(c, o.setting)[lang]}</b></div>}
       {o.auto && <div><span>{L(lang, 'Automaattinen asento', 'Automatic position')}</span> <b data-testid="wall-auto">{o.auto.manual ? `${Math.round((o.auto.autoFraction ?? 0) * 100)} %` : PHASE_LABEL[o.auto.phase][lang]}</b> <small>({o.auto.manual ? '' : `${Math.round(o.fraction * 100)} %, `}{L(lang, 'peliarvo', 'game value')})</small></div>}
       <div><span>{L(lang, 'Todellinen aukko', 'Effective passage')}</span> <b data-testid="wall-passage">{Math.round(o.fraction * 100)} %</b> <small>({L(lang, 'peliarvo', 'game value')})</small></div>
-      <div><span>{L(lang, 'Havaittu virtaus', 'Observed flow')}</span> <b data-testid="wall-flow-obs">{FLOW_TEXT[o.flow][lang === 'fi' ? 0 : 1]}</b></div>
+      {c.kind === 'transfer' || c.kind === 'transferdamper'
+        ? <div><span>{L(lang, 'Ilmanvaihto huoneiden välillä', 'Exchange between rooms')}</span> <b data-testid="wall-transfer">{o.fraction > 0 ? L(lang, 'Avoin yhteys', 'Open connection') : L(lang, 'Suljettu', 'Closed')}</b> <small>({L(lang, 'näkyy Ilman liike -tasolla, ei vaikuta suojan paineeseen', 'shown in the Air movement layer, does not affect the shelter pressure')})</small></div>
+        : <div><span>{L(lang, 'Havaittu virtaus', 'Observed flow')}</span> <b data-testid="wall-flow-obs">{FLOW_TEXT[o.flow][lang === 'fi' ? 0 : 1]}</b></div>}
     </div>
   );
 }

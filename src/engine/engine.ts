@@ -1,3 +1,4 @@
+import { stepMarker } from './zones';
 import { isReadonlyKind } from './kinds';
 import { envMoving, equilibrium, hasSim, powerAvailable, stepEnv } from './physics';
 import { eventPending, hasEventResponse } from './devices';
@@ -204,11 +205,13 @@ export function tick(l: Layout, run: Run, dtMs: number): Run {
   let meters = run.meters;
   let env = run.env;
   let latched = r.latched; let outage = r.outage;
+  let marker = run.marker;
   while (acc >= STEP_MS) {
     acc -= STEP_MS; simMs += STEP_MS;
     // The scheduled interruption is applied inside the step so the environment sees power vanish at the exact tick.
     if (ch?.blackoutAt !== undefined && !latched.blackout && simMs >= ch.blackoutAt * 1000) { latched = { ...latched, blackout: true }; outage = true; }
     if (env) env = stepEnv(l, { states: r.states, outage, reverseAt: r.reverseAt, simMs }, env, STEP_MS);
+    if (marker) marker = stepMarker(l, r.states, marker, STEP_MS / 1000);
     r = { ...r, outage, latched, ...(env ? { env } : {}) };
     if (ch?.meter) {
       const m = ch.meter;
@@ -219,7 +222,7 @@ export function tick(l: Layout, run: Run, dtMs: number): Run {
       r = { ...r, meters };
     }
   }
-  return refresh(l, { ...r, acc, simMs, meters, latched, outage, ...(env ? { env } : {}) });
+  return refresh(l, { ...r, acc, simMs, meters, latched, outage, ...(env ? { env } : {}), ...(marker ? { marker } : {}) });
 }
 
 export interface ActivateResult { run: Run; ok: boolean }

@@ -19,6 +19,8 @@ import { ModeBar } from './ModeBar';
 import { useFlashlight } from './useFlashlight';
 import { NamesSelect } from './NamesSelect';
 import { GuidePanel } from './GuidePanel';
+import { AirOverlay, AirPanel } from './AirLayer';
+import { pulse as markerPulse } from '../engine/zones';
 import { useGuide } from './useGuide';
 import type { NamesMode } from '../engine/names';
 import { loadNames, saveNames } from '../storage';
@@ -58,6 +60,7 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
   const [hover, setHover] = useState<string | null>(null);
   const [openSel, setOpenSel] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [airOn, setAirOn] = useState(false);
   const [pinned, setPinned] = useState<string | null>(null);
   const [infoMode, setInfoMode] = useState(false);
   // Nimet: the guide uses full names without touching the stored preference, so the previous choice is back afterwards.
@@ -289,13 +292,15 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
             hover={hover} setHover={onSceneFocus} onControl={onToggle} onPick={onPick}
             open={openSel} setOpen={setOpenGuard} dragged={cam.dragged}
             view={view} reducedMotion={reduced} names={names} keepLabels={guideObjs} highlight={guideObjs} selected={selectedVisible} onSelect={(id) => { setSelected(id); if (id) inspectFact(id); if (infoMode && id) setPinned(id); }} onCabinet={onCabinet}
-            power={power} dark={dark} camRef={camRef} sizeRef={sizeRef} beam={fl.beam} lit={lit} cabinetOpen={docOpen} />
+            power={power} dark={dark} camRef={camRef} sizeRef={sizeRef} beam={fl.beam} lit={lit} cabinetOpen={docOpen}
+            worldOverlay={airOn && !g ? <AirOverlay layout={layout} run={run} lang={lang} z={cam.cam.z} /> : undefined} />
           {banner}
           {noEffect && <div className="noeffect" role="status" data-ui="1" data-testid="no-effect" key={noEffect.n}><b>{noEffect.id}</b> {noEffect.text}</div>}
           <InfoPanel layout={layout} run={run} lang={lang} hover={hover && (!lit || lit.has(hover)) ? hover : null} pinned={pinned && (!lit || lit.has(pinned)) ? pinned : null} cam={cam.cam} size={cam.size} onPin={setPinned} />
           {selectedVisible && <Inspector layout={layout} lang={lang} run={run} id={selectedVisible} onClose={() => setSelected(null)} onSet={onPick} onCabinet={onCabinet} />}
           <ViewToggle lang={lang} view={view} onChange={(v) => { setView(v); saveView(v); emit({ k: 'view', v }); }} />
           <NamesSelect lang={lang} value={names} onChange={setNames} />
+          {!g && <AirPanel layout={layout} run={run} lang={lang} on={airOn} setOn={setAirOn} pulseFn={(zn) => markerPulse(layout, zn)} onMarker={(fn) => update((r) => { const next = fn(r.marker); const { marker: _m, ...rest } = r; void _m; return next ? { ...rest, marker: next } : rest; })} />}
           <button className="infotoggle" data-ui="1" data-testid="info-btn" data-guide="info" aria-pressed={infoMode} aria-label={lang === 'fi' ? 'Näytä tiedot' : 'Show info'} title={lang === 'fi' ? 'Näytä tiedot' : 'Show info'} onClick={() => { setInfoMode(!infoMode); setOpenSel(null); }}>ⓘ</button>
           <div className="zoombox" data-ui="1">
             <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1.3)} aria-label={tr(lang, 'zoomIn')} title={tr(lang, 'zoomIn')}>+</button>

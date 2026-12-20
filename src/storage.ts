@@ -109,7 +109,8 @@ export function loadSave(layout: Layout): LoadedSave | null {
 
 export function writeSave(layout: Layout, b: SaveBlob): StoreResult {
   const chDef = b.ch?.challengeId ? layout.challenges.find((c) => c.id === b.ch!.challengeId) : undefined;
-  const stored: StoredSave = { ...b, v: SAVE_VERSION, layoutId: layout.id, fp: layoutFingerprint(layout), chFp: chDef ? challengeFingerprint(layout, chDef) : null, savedAt: Date.now() };
+  const noMarker = (r: Run): Run => { const { marker: _m, ...x } = r; void _m; return x; };
+  const stored: StoredSave = { ...b, free: noMarker(b.free), ch: b.ch ? noMarker(b.ch) : null, v: SAVE_VERSION, layoutId: layout.id, fp: layoutFingerprint(layout), chFp: chDef ? challengeFingerprint(layout, chDef) : null, savedAt: Date.now() };
   return set('save:' + layout.id, JSON.stringify(stored));
 }
 export const clearSave = (layoutId: string) => del('save:' + layoutId);

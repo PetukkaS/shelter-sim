@@ -1,5 +1,11 @@
 # Migration notes
 
+## v1.5 to v1.6 (still schema 8)
+
+* New control kinds `transfer` and `transferdamper`. A file that uses them is read by v1.6 only; older versions reject the unknown kind. No schema number change: the fields of schema 8 are unchanged.
+* Transfer devices are excluded from the rules fingerprint and from the shelter-level pressure model. The bundled school gained TD1 and the hall gained TS1 and TD2; saves of those shelters are kept.
+* The marker lives in the run in memory only and is stripped when a save is written.
+
 ## Schema 7 to 8 (v1.5)
 
 * New optional fields: `Layout.scale` (metres per world unit, above 0), `Layout.height`, `Layout.spaces` (`{id, name, cells[]}`), `Room.height`, `Opening.h`, `Opening.sill`, `Control.mountH`. Schema 7 files load unchanged and come out as `schema: 8`; `version` above 8 is rejected.

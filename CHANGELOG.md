@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0 (2026-12-20) Separate air zones and visible exchange between rooms
+
+* Air zones: a zone is a set of cells joined by fully removed walls (a merged room is one zone). Zones are linked through open doors, open transfer devices, wall vents, free openings and partly removed walls, plus an explicit exterior node. Intact walls and closed doors are impermeable.
+* New equipment: **Siirtoilmasäleikkö** (`transfer`, fixed, always open) and **Siirtoilmapelti** (`transferdamper`, closed or open). They snap to a wall, show both room names in the inspector, and are bidirectional unless a direction is set (then the layer draws one arrow only in the allowed direction). They never enter the shelter pressure and temperature model and are excluded from the rules fingerprint, so old saves keep their progress.
+* **Ilman liike** layer with a legend. It draws connection marks (connectivity), marker tint and numbers per room (mixing) and arrows for the calculated marker transfer. It does not draw pressure-driven airflow, because the game does not compute any.
+* **Merkkiaine** (virtual marker): pulse in a chosen room, pause, reset, and a deterministic closed versus open comparison for any controllable device. Well-mixed rooms, conservative exchange `g (ci - cj)` with `g = 1 m/s x opening area`, substepped and bounded to 0..1. The tint scale is fixed and the number is shown in every room. It needs a calibrated plan and is session-only (never saved).
+* Examples: the school has a controllable transfer damper between Pukuhuone A and B; the rock hall has two transfer devices between its power, ventilation and facilities rooms (several zones).
+* Tests: 20 zone tests (sealed A/B, alternate path, exterior boundary, conservation, nonnegativity, unequal volumes, one-way, deterministic replay, separation from the pressure model) and three browser checks. Screenshots: `docs/screenshots/v1.6/`.
+
 ## 1.5.0 (2026-12-20) Spatial editor and physical dimensions (schema 8)
 
 * Rooms stay rectangular cells. Neighbouring cells share a derived wall. **Poista väliseinä** removes it (both rooms stay). **Yhdistä huoneet** also groups the cells into one logical room (`spaces`) with a combined name, area and volume; **Erota huoneet** restores the wall. Undo restores either step.

@@ -24,6 +24,16 @@ Verified by automated tests: determinism, chunk independence, rise and decay, po
 
 Challenges may use `{t:'env', k, op, v}`. The bundled shelters require, for example, enough relative overpressure for filtered operation. The thresholds were set from the model's own equilibria so that the intended configuration passes and the sealed or faulty ones do not.
 
+## v1.6: air zones and the marker
+
+Graph: zones are connected components of cells over fully removed walls; links are open doors, transfer devices, wall vents, free openings and partly removed walls; `out` is the exterior (concentration 0). Volumes come from the calibrated plan (area x height); without calibration the marker is disabled and only connections are shown.
+
+Marker: relative concentration `c` per zone, 0..1. A pulse sets the chosen zone to 1. Each link exchanges `F = g (ci - cj)` (m3/s of marker), `g = MIX_VEL x width x height x passage`, `MIX_VEL = 1 m/s` (an invented game value). A one-way device uses `g max(0, c_from)`. Explicit Euler with substeps so that `dt sum(g)/V <= 0.4`. Invariants (tested): `0 <= c <= 1`; total `sum(c V)` is constant without exterior links and falls by exactly the exterior flux with them; sealed rooms stay at 0; equal level `M / sum(V)` at equilibrium; deterministic replay.
+
+Default opening heights: 2.0 m, transfer devices and wall vents 0.3 m, or the opening's `h`. Door and device states: open passes fully, closed passes nothing (no leakage is modelled for the marker).
+
+Limits: no pressure-driven or buoyant flow between rooms, no leakage through closed doors, no ducted exchange, relief valves do not carry marker. The shelter-level pressure and temperature model does not read the marker or the transfer devices.
+
 ## v1.5: dimensions
 
 Scale, heights, areas and volumes are plan metadata. The bundled values (0.02 m per unit, 2.5 m, hall 4 m) are game dimensions chosen to give plausible room sizes, not surveyed data. The shelter-level pressure and temperature model does not read them in this release.

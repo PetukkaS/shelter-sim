@@ -117,6 +117,10 @@ Opastus is an optional guided mode on a copy of the apartment shelter (header ta
 
 The editor draws adjacent rooms with a shared-wall preview, splits rooms with a partition, merges and splits logical rooms, and drags shared walls. Plans can be calibrated (Kalibroi) to show m² and m³ (Mitat). `npm run shots:v15` writes screenshots to `e2e/out/v15`; committed set `docs/screenshots/v1.5/`.
 
+## v1.6
+
+Rooms are separate air zones unless a wall is removed or a door, transfer grille or transfer damper joins them. The **Ilman liike** layer shows connections and a harmless virtual marker that spreads between rooms, so closed and open passages can be compared. The marker shows mixing, not real ventilation. `npm run shots:v16` writes screenshots to `e2e/out/v16`; committed set `docs/screenshots/v1.6/`.
+
 `reference/` and `private/` are ignored by git on purpose.
 
 ## Screenshots

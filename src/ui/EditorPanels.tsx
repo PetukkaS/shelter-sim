@@ -806,7 +806,7 @@ function WallPanel({ c, draft, commit, lang }: { c: Control; draft: Layout; comm
   return (
     <details open data-testid="wall-panel">
       <summary>{t('Seinäliitäntä', 'Wall connection')}</summary>
-      {c.kind !== 'wallvent' && (
+      {c.kind !== 'wallvent' && c.kind !== 'transfer' && c.kind !== 'transferdamper' && (
         <Field label={t('Liitäntätapa', 'Connection type')}>
           <select value={conn} data-testid="wall-conn" onChange={(e) => setConn(e.target.value as 'wall' | 'duct')}>
             <option value="wall">{t('Pelkkä seinä (ei kanavaa)', 'The wall itself (no duct)')}</option>

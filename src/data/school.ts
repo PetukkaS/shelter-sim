@@ -68,6 +68,7 @@ let l: Layout = base({
     ctrl('O4', 'door', '', 'Huoneovi 4', 'Room door 4', 0, 0),
     ctrl('O5', 'door', '', 'Huoneovi 5', 'Room door 5', 0, 0),
     ctrl('O6', 'door', '', 'Huoneovi 6', 'Room door 6', 0, 0),
+    ctrl('TD1', 'transferdamper', '', 'Siirtoilmapelti 1', 'Transfer damper 1', 0, 0, { initial: 'closed' }),
     ctrl('UO1', 'intake', '', 'Ulkoilman otto', 'Outside-air intake', 0, 0),
     ctrl('VA1', 'valve', '', 'Ulkoilmaventtiili', 'Outside-air valve', 1020, 95),
     ctrl('IK1', 'fanunit', '', 'Ilmanvaihtokone', 'Ventilation unit', 940, 95),
@@ -135,6 +136,7 @@ l = mountOn(l, 'O3', 'ilma', 's', 120, false);
 l = mountOn(l, 'O4', 'valine', 'n', 150, true);
 l = mountOn(l, 'O5', 'pesu', 'n', 150, true);
 l = mountOn(l, 'O6', 'wc', 'n', 120, true);
+l = mountOn(l, 'TD1', 'pukuA', 'e', 130, true);
 l = mountOn(l, 'UO1', 'ilma', 'e', 35, true);
 l = mountOn(l, 'UL1', 'ilma', 'e', 150, true);
 l = mountOn(l, 'WM1', 'pesu', 's', 80, true);

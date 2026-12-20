@@ -40,6 +40,8 @@ const GLOSS: Partial<Record<ControlKind, G>> = {
   relief: ['Ylipainepelti', 'Relief device', 'Ylipainepelti (avautuu ylipaineesta)', 'Pressure relief device (opens on overpressure)'],
   backflow: ['Paluuläppä', 'Reverse flap', 'Paluuläppä (estää vastavirran)', 'Reverse-closure flap (blocks reverse flow)'],
   reliefclosure: ['Ylipaine+sulku', 'Relief+closure', 'Ylipaine- ja sulkupelti', 'Relief and closure device'],
+  transfer: ['Siirtoilmasäleikkö', 'Transfer grille', 'Siirtoilmasäleikkö (kiinteä, huoneiden välillä)', 'Transfer grille (fixed, between rooms)'],
+  transferdamper: ['Siirtoilmapelti', 'Transfer damper', 'Siirtoilmapelti (säädettävä, huoneiden välillä)', 'Transfer damper (controllable, between rooms)'],
   wallvent: ['Seinäpelti', 'Wall vent', 'Seinäpelti (ilma-aukko seinässä)', 'Wall vent damper (air opening in a wall)'],
   wmain: ['Vesiliitäntä', 'Water inlet', 'Vesiliitäntä (vesijohto sisään)', 'Water inlet (mains water in)'],
   sout: ['Viemäriliitäntä', 'Sewer outlet', 'Viemäriliitäntä (viemäri ulos)', 'Sewer outlet (sewer out)'],

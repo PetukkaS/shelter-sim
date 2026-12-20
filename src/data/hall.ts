@@ -81,6 +81,8 @@ let l: Layout = base({
     ctrl('LK2', 'linjakaappi', '', 'Linjakaappi 2', 'Line cabinet 2', 1430, 180),
     ctrl('LK3', 'linjakaappi', '', 'Linjakaappi 3', 'Line cabinet 3', 1330, 480),
     ctrl('LK4', 'linjakaappi', '', 'Linjakaappi 4', 'Line cabinet 4', 1250, 740),
+    ctrl('TS1', 'transfer', '', 'Siirtoilmasäleikkö 1', 'Transfer grille 1', 0, 0),
+    ctrl('TD2', 'transferdamper', '', 'Siirtoilmapelti 2', 'Transfer damper 2', 0, 0, { initial: 'closed' }),
     gauge,
     panel,
   ],
@@ -132,6 +134,8 @@ l = mountOn(l, 'UO1', 'ilma', 'e', 40, true);
 l = mountOn(l, 'UL1', 'ilma', 'e', 215, true);
 l = mountOn(l, 'WM1', 'sosiaali', 'e', 60, true);
 l = mountOn(l, 'SO1', 'sosiaali', 'e', 200, true);
+l = mountOn(l, 'TS1', 'ilma', 's', 150, false);
+l = mountOn(l, 'TD2', 'sahko', 's', 150, false);
 l = junction(l, 'j1', 'air', 1300, 100);
 l = junction(l, 'j2', 'air', 1205, 150);
 l = junction(l, 'j3', 'air', 1020, 130);

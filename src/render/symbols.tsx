@@ -342,7 +342,7 @@ const SYMBOLS: Record<ControlKind, (p: SymProps) => ReactElement> = {
   cupboard: Cupboard, bin: Bin, chairs: Chairs, hatch: Hatch, door: Door, vent: Vent, boards: Boards,
   gdoor: GDoor, pesc: PEsc, wvalve: WValve, svalve: SValve, linjakaappi: LinjaKaappi,
   pdoor: PDoor, phatch: PHatch, fanunit: FanUnit, filter: FilterUnit, valve: Valve, damper: Damper, gauge: Gauge, panel: Panel, elcab: ElCab, generator: Generator, watertank: WaterTank, toilet: Toilet, sink: Sink, wc: Toilet, drytoilet: Toilet, floordrain: FloorDrain,
-  ivunit: IvUnit, diverter: Diverter, intake: Intake, diffuser: Diffuser, exhin: ExhIn, outlet: Outlet, relief: Relief, backflow: Backflow, reliefclosure: ReliefClosure, wmain: WMain, sout: SOut, wallvent: WallVent,
+  ivunit: IvUnit, diverter: Diverter, intake: Intake, diffuser: Diffuser, exhin: ExhIn, outlet: Outlet, relief: Relief, backflow: Backflow, reliefclosure: ReliefClosure, wmain: WMain, sout: SOut, wallvent: WallVent, transfer: WallVent, transferdamper: WallVent,
 };
 export function ControlSymbol(p: SymProps & { kind: ControlKind; view?: View }) {
   if (p.view === 'piirustus') return <LineSymbol {...p} />;

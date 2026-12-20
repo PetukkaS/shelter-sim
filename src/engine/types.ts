@@ -14,7 +14,9 @@ export type ControlKind =
   /* v1.2 connected equipment: ports, media and roles are defined in kinds.ts */
   | 'ivunit' | 'diverter' | 'intake' | 'diffuser' | 'exhin' | 'outlet' | 'relief' | 'backflow' | 'reliefclosure' | 'wmain' | 'sout'
   /* v1.3: plain wall vent (standalone wall opening) */
-  | 'wallvent';
+  | 'wallvent'
+  /* v1.6: transfer air devices between two rooms */
+  | 'transfer' | 'transferdamper';
 
 export type DecorKind =
   | 'table' | 'shelf' | 'bench' | 'lockers' | 'pillar' | 'goal' | 'court' | 'crates'
@@ -266,6 +268,8 @@ export interface Run {
   attempts: number;
   /** Simulated time (ms) at which the synthetic reverse event was started, or null. Fixture only: not a real event model. */
   reverseAt?: number | null;
+  /** Virtual marker (v1.6), session only: never saved. See zones.ts. */
+  marker?: import('./zones').MarkerState;
 }
 
 export interface Failure { code: 'no-target' | 'mode' | 'goal' | 'milestone' | 'meter'; text: L10n; detail: L10n[] }

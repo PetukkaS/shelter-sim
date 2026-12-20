@@ -393,3 +393,18 @@ tr.guide-target { outline-offset: -3px; }
   .top { gap: 4px; padding: 0 6px; } .brand { gap: 0; } .tabs { gap: 0; } .seg { padding: 5px 5px; font-size: 12px; white-space: nowrap; }
   .right { gap: 4px; } .lang, .about-btn { padding: 3px 6px; font-size: 12px; }
 }
+
+/* v1.6 Ilman liike */
+.airpanel { position: absolute; right: 10px; bottom: 10px; display: flex; flex-direction: column; align-items: flex-end; max-width: min(360px, calc(100% - 80px)); z-index: 4; font-size: 12px; }
+.airpanel .airtoggle { background: #FBF6E8; border: 1.5px solid var(--ink, #2b2a26); border-radius: 6px; padding: 5px 10px; cursor: pointer; font: inherit; font-weight: 600; }
+.airpanel .airtoggle.on { background: #D99A36; }
+.airpanel .airbody { margin-top: 6px; background: rgba(251,246,232,.97); border: 1.5px solid var(--ink, #2b2a26); border-radius: 8px; padding: 8px 10px; max-height: 46vh; overflow: auto; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+.airpanel .airlegend > div { display: flex; gap: 6px; align-items: center; margin: 3px 0; line-height: 1.25; }
+.airpanel .airctl { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; border-top: 1px dashed #8a8372; padding-top: 8px; }
+.airpanel .airctl button, .airpanel .airctl select { font: inherit; padding: 4px 8px; border: 1.5px solid var(--ink, #2b2a26); border-radius: 5px; background: #fff; }
+.airpanel .airctl button:disabled { opacity: .45; }
+.airpanel .airvals { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.airpanel .airlegend summary { cursor: pointer; font-weight: 600; }
+.airpanel .airvals i { display: inline-block; width: 12px; height: 12px; border: 1px solid #2b2a26; margin-right: 5px; vertical-align: -2px; }
+.airpanel table { border-collapse: collapse; margin-top: 4px; } .airpanel td, .airpanel th { border: 1px solid #8a8372; padding: 2px 8px; text-align: left; }
+@media (max-width: 560px) { .airpanel { bottom: 6px; right: 6px; max-width: calc(100% - 12px); } .airpanel .airbody { max-height: 34vh; } }
