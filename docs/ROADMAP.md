@@ -209,3 +209,9 @@ and avoid unauthenticated remote control endpoints.
 2. Editor: a dedicated simulation-roles panel (fans, supply path, entrances, seals), the `env` condition in the challenge editor, and a "renumber lines to letters" action for older custom layouts. Today these are edited through JSON import.
 3. Review of the illustrative model constants with a domain expert before any claim of realism; keep the model labelled illustrative until then.
 4. Semantic zoom, smaller editor panel files.
+
+## Status after v1.6 (2026-12-20)
+
+Delivered: v1.4 Opastus, Nimet and manual closure; v1.5 spatial editor and dimensions; v1.6 air zones, transfer devices and the marker. Deferred, not started: side elevations, sprinkler and district heating, humidity, occupancy, CO2, waste, incidents, instructor administration.
+
+Next candidates: real-device touch testing of partition and wall dragging; a pressure-driven inter-room flow model only after review by a domain expert; using room volumes in the shelter-level model; a denser phone layout for the Air movement panel.
