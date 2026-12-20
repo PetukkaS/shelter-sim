@@ -68,6 +68,8 @@ export default async function checks15(h) {
     let m = await mapper(p);
     await p.locator('.tool', { hasText: 'Valitse' }).click();
     await click(p, m, 300, 175);
+    await p.waitForSelector('[data-handle=bwall]'); await p.waitForTimeout(250);
+    m = await mapper(p); // selecting opens the inspector, which can resize the stage
     const hd = await p.locator('[data-handle=bwall]').boundingBox();
     await p.mouse.move(hd.x + hd.width / 2, hd.y + hd.height / 2); await p.mouse.down();
     await p.mouse.move(m.sx(340), m.sy(175), { steps: 8 }); await p.mouse.up(); await p.waitForTimeout(250);
