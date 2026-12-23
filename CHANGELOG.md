@@ -1,14 +1,26 @@
 # Changelog
 
-## 1.8.0 (unreleased) Occupancy, CO2 and simulation speed (schema 10)
+## 1.8.0 (2026-12-23) Occupancy, CO2 and simulation speed (schema 10)
 
-Engine only: the panels and map layer follow. See `docs/V1.8-HANDOFF.md`.
+Includes the geometry corrections of 1.7.1, which was not released separately.
 
-* People per room: initial numbers in the layout, changes and moves between rooms in free play, optional design capacity, floor area and volume per person. Existing shelters stay empty.
+### Simulation
+* People per room: initial numbers in the layout, changes and moves in free play, optional capacity, floor area and air volume per person.
 * CO2 per room and duct from a mass balance on the calculated airflow. Outdoor level, initial level and output per person can be set. Filters and recirculation remove none.
 * Pause, 1x, 5x, 30x and 60x with identical results for the same simulated time and a bounded amount of work per frame. Challenges and the guide stay at 1x.
 * Bounded history of CO2, pressure, airflow and people, saved with the run.
 * Saves move to v4 and layouts to schema 10. Older ones load. See `docs/MIGRATION.md`.
+* The bundled shelters carry illustrative, editable occupancy.
+
+### Interface
+* Speed buttons and simulated time. The reached speed is shown when the device cannot keep up.
+* Shelter summary (people against capacity, mean and highest CO2), a people panel and people controls on the room card.
+* Map layers **Tilajako**, **Henkilötiheys** and **CO₂**. Selecting a wall device in Tilajako shows both spaces it joins.
+* History panel with charts for CO2, pressure, airflow and people, for the shelter or one space.
+* Editor: initial occupants, capacity, CO2 settings, a volume overlay, and the connection of a wall device while placing and selecting it, with advice for invalid placements.
+* Fixed: a device mounted on a wall between two rooms could not be picked in the editor, the wall was selected instead.
+* Fixed: opening the editor rewrote the stored draft without any edit.
+* Fixed: the phase badge of a pressure-driven device could lag behind the pressure.
 
 ## 1.7.1 (2026-12-23) Geometry corrections
 

@@ -49,9 +49,9 @@ describe('v1.8 in the bundled shelters', () => {
 describe('v1.8 migration', () => {
   it('a schema 9 file gives the same simulation as before, with nobody inside', () => {
     for (const b of BUNDLED) {
-      const old = JSON.parse(exportJson(b)); old.version = 9; old.layout.schema = 9;
+      const old = JSON.parse(exportJson(b)); old.version = 9; old.layout.schema = 9; delete old.layout.capacity; for (const q of old.layout.rooms) delete q.occupants;
       const r = importJson(JSON.stringify(old)); if (!r.ok) throw new Error(r.error);
-      const x = tick(r.layout, startRun(r.layout), 5000); expect(x.air).toEqual(tick(b, startRun(b), 5000).air); expect(x.occupants).toEqual({}); expect(r.layout.co2).toBeUndefined();
+      const x = tick(r.layout, startRun(r.layout), 5000); expect(x.air).toEqual(tick(b, startRun(b), 5000).air); expect(x.occupants).toEqual({}); expect(r.layout.co2).toBeUndefined(); // people do not move air
     }
   });
   it('v1.7 saves (v3) keep positions, pressure, time and a running challenge', () => {
@@ -65,6 +65,6 @@ describe('v1.8 migration', () => {
   it('runtime changes of occupancy come back after a reload in free play, a challenge keeps the layout numbers', () => {
     const l = BUNDLED[0], z = l.rooms[0].id, free = setOccupants(l, startRun(l), z, 9), ch = { ...startRun(l, l.challenges[0].id), occupants: { [z]: 5 } };
     writeSave(l, { mode: 'free', free, ch, order: [], idx: 0, refCol: null });
-    const s = loadSave(l)!; expect(s.blob.free.occupants).toEqual({ [z]: 9 }); expect(s.blob.ch!.occupants).toEqual({});
+    const s = loadSave(l)!; expect(s.blob.free.occupants).toEqual({ varasto: 24, [z]: 9 }); expect(s.blob.ch!.occupants).toEqual({ varasto: 24 });
   });
 });

@@ -21,6 +21,12 @@ export const base = (p: Pick<Layout, 'id' | 'name' | 'world'> & Partial<Layout>)
   schema: 10, fictional: true, bundled: true, scale: 0.02, height: 2.5, rooms: [], walls: [], openings: [], decor: [], groups: [], controls: [], modes: [], challenges: [], ...p,
 });
 
+/** Example occupancy of a bundled shelter: a fictional design figure and people per room. */
+export const populate = (l: Layout, capacity: number, people: Record<string, number>): Layout => ({
+  ...l, capacity,
+  rooms: l.rooms.map((r) => (people[r.id] ? { ...r, occupants: people[r.id] } : r)),
+});
+
 export const ch = (c: Challenge): Challenge => c;
 
 /** A lettered line: members are numbered A1, A2 ... in the order given. `links` are physical connections between members. */

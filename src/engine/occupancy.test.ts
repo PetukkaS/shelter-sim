@@ -13,6 +13,8 @@ import { validateLayout } from './validate';
 import type { Layout, Room } from './types';
 
 const plan = (a = 10, b = 0): Layout => ({ ...blankLayout(), id: 'u-occ', scale: 0.02, height: 2.5, rooms: [{ ...room('a', 'A', 'A', 0, 0, 200, 200), ...(a ? { occupants: a } : {}) }, { ...room('b', 'B', 'B', 200, 0, 200, 200), ...(b ? { occupants: b } : {}) }] as Room[] });
+/** A bundled shelter with nobody inside. */
+const empty = (l: Layout): Layout => ({ ...l, capacity: undefined, rooms: l.rooms.map(({ occupants: _o, ...r }) => r) });
 beforeEach(() => {
   const m = new Map<string, string>();
   (globalThis as unknown as { localStorage: unknown }).localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, removeItem: (k: string) => { m.delete(k); } };
@@ -21,7 +23,7 @@ beforeEach(() => {
 describe('v1.8 occupancy', () => {
   it('starts from the layout; layouts without people stay empty', () => {
     expect(startRun(plan(10, 3)).occupants).toEqual({ a: 10, b: 3 });
-    for (const b of BUNDLED) expect(startRun(b).occupants).toEqual({});
+    for (const b of BUNDLED) expect(startRun(empty(b)).occupants).toEqual({});
   });
   it('sets whole non-negative numbers only', () => {
     const l = plan(), r = startRun(l);
@@ -42,8 +44,18 @@ describe('v1.8 occupancy', () => {
     const full = setOccupants(l, startRun(l), 'b', 4990);
     expect(moveOccupants(l, full, 'a', 'b', 40).occupants).toEqual({ a: 30, b: 5000 });
   });
+  it('the bundled shelters come with illustrative people in normal rooms only, within the design figure', () => {
+    const expected = [{ varasto: 24 }, { pukuA: 22, pukuB: 6, kaytava: 12 }, { halli: 130, kaytava: 24, 'aula-a': 6 }];
+    for (const [i, b] of BUNDLED.entries()) {
+      expect(initialOccupants(b)).toEqual(expected[i]);
+      const o = occupancyReadings(b, startRun(b));
+      expect(o.free!).toBeGreaterThan(0);
+      for (const r of o.rooms) if (r.occupants) expect(r.areaPer!).toBeGreaterThan(0.75);
+      expect(validateLayout(b).filter((i) => /mitoitus|henkil/i.test(i.msg.fi))).toEqual([]);
+    }
+  });
   it('is fixed in a challenge', () => {
-    const l: Layout = { ...BUNDLED[0], bundled: undefined, rooms: BUNDLED[0].rooms.map((q, i) => (i ? q : { ...q, occupants: 20 })) };
+    const l: Layout = { ...empty(BUNDLED[0]), bundled: undefined, rooms: empty(BUNDLED[0]).rooms.map((q, i) => (i ? q : { ...q, occupants: 20 })) };
     const r = startRun(l, l.challenges[0].id), [z] = Object.keys(r.occupants!);
     expect(totalOccupants(r)).toBe(20); expect(canEditOccupancy(r)).toBe(false);
     expect(setOccupants(l, r, z, 1)).toBe(r); expect(moveOccupants(l, r, z, l.rooms[1].id, 1)).toBe(r);
@@ -77,7 +89,7 @@ describe('v1.8 occupancy', () => {
     expect(startRun(o.layout).occupants).toEqual({}); expect(o.layout.capacity).toBeUndefined();
   });
   it('is not part of the rules, so progress survives', () => {
-    const a = BUNDLED[0], b = { ...setInitialOccupants(a, a.rooms[0].id, 30), capacity: 99 };
+    const a = empty(BUNDLED[0]), b = { ...setInitialOccupants(a, a.rooms[0].id, 30), capacity: 99 };
     expect(layoutFingerprint(b)).toBe(layoutFingerprint(a)); expect(challengeFingerprint(b, b.challenges[0])).toBe(challengeFingerprint(a, a.challenges[0]));
   });
   it('is saved with the run; edited occupancy and older saves start from the layout', () => {

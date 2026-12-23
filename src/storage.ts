@@ -215,6 +215,8 @@ export function loadDraft(): DraftLoad {
 }
 export function saveDraft(l: Layout): StoreResult { return set('draft', exportJson(l)); }
 export const clearDraft = () => del('draft');
+/** A copy of a draft as it was before the editor divided rooms along its walls (v1.8). Written once. */
+export const backupDraft = (l: Layout): void => { if (!get('draft-before-divide')) set('draft-before-divide', exportJson(l)); };
 export const getUnreadableDraft = (): string | null => get('draft-unreadable');
 
 export const getLang = (): 'fi' | 'en' => (get('lang') === 'en' ? 'en' : 'fi');

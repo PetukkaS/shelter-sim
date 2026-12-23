@@ -1,4 +1,4 @@
-import { air, base, ch, ctrl, dec, junction, L, line, mountOn, room, sewer, water } from './build';
+import { air, base, ch, ctrl, dec, junction, L, line, mountOn, populate, room, sewer, water } from './build';
 import { shelterModes } from './modes';
 import { withDrive } from '../engine/drive';
 import type { Control, Layout } from '../engine/types';
@@ -146,5 +146,8 @@ l = junction(l, 'js', 'sewer', 780, 545);
 l = air(l, ['UO1.out', 'VA1.b'], ['VA1.a', 'IK1.b'], ['IK1.a', 'j1'], ['j1', 'PE1.b'], ['j1', 'SU1.b'], ['PE1.a', 'j2'], ['SU1.a', 'j2'], ['j2', 'j3'], ['j3', 'TP1.in'], ['j3', 'TP2.in'], ['EX1.out', 'PE2.a'], ['PE2.b', 'UL1.in']);
 l = water(l, ['WM1.out', 'VV1.a'], ['VV1.b', 'jw'], ['jw', 'WT1.in'], ['jw', 'PS1.w'], ['jw', 'TO1.w']);
 l = sewer(l, ['PS1.d', 'js'], ['TO1.d', 'js'], ['js', 'VJ1.a'], ['VJ1.b', 'SO1.in']);
+
+// Illustrative occupancy: deliberately uneven, so that the rooms gather CO2 at different rates.
+l = populate(l, 80, { pukuA: 22, pukuB: 6, kaytava: 12 });
 
 export const school: Layout = { ...l, controls: l.controls.map((c) => { const d = c.id === 'IK1' ? withDrive(c, { electric: true, manual: true, speeds: 3 }) : c; return START[c.id] ? { ...d, initial: START[c.id] } : d; }) };

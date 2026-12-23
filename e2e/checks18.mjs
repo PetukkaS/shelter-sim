@@ -4,6 +4,7 @@ export default async function checks18({ check, assert, goTo, gotoChallenge, set
   await check('v1.8 real clock: 60x runs far ahead of 1x, pause stops it, CO2 rises with people and survives a reload', async (p) => {
     await p.locator('[data-testid=guide-dismiss]').click().catch(() => {});
     await goTo(p, 'Koivurinne');
+    await p.evaluate(() => window.__suojasim.occupy('varasto', 0)); // the example people keep the clock running
     await p.waitForTimeout(400);
     const idle = await sim(p); await p.waitForTimeout(400);
     assert.equal((await sim(p)).ms, idle.ms, 'the clock rests while nobody is inside and nothing moves');
@@ -28,6 +29,6 @@ export default async function checks18({ check, assert, goTo, gotoChallenge, set
     await gotoChallenge(p, 'sulkukäyttöön');
     const c = await sim(p); assert.equal(c.speed, 1); assert.deepEqual(c.allowed, [0, 1]);
     await p.evaluate(() => window.__suojasim.occupy('varasto', 99)); await p.waitForTimeout(100);
-    assert.deepEqual((await sim(p)).occ, {}, 'occupancy is fixed in a challenge');
+    assert.deepEqual((await sim(p)).occ, { varasto: 24 }, 'occupancy is fixed in a challenge');
   }, { real: true });
 }

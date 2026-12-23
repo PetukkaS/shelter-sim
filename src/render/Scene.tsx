@@ -226,11 +226,13 @@ export interface SceneProps {
 
 /** Fields of the run that change what the scene draws. The environment (pressure, temperature) is not one of them. */
 const runView = (r: Run | null) => (r ? [r.states, r.activeMode, r.requestedMode, r.status, r.lastChanged, r.outage, r.reverseAt, r.reverseAt != null ? Math.floor(r.simMs / 200) : 0] : []);
+/** Pressure-driven devices show their phase, so layouts that have them follow the pressure a few times a second. */
+const deviceTick = (p: SceneProps): number => (p.run && p.layout.controls.some((c) => isDevice(c.kind)) ? Math.floor(p.run.simMs / 250) : 0);
 const sameProps = (a: SceneProps, b: SceneProps): boolean => {
   const ka = Object.keys(a) as (keyof SceneProps)[], kb = Object.keys(b) as (keyof SceneProps)[];
   if (ka.length !== kb.length) return false;
   for (const k of ka) {
-    if (k === 'run') { const x = runView(a.run), y = runView(b.run); if (x.length !== y.length || x.some((v, i) => v !== y[i])) return false; }
+    if (k === 'run') { const x = runView(a.run), y = runView(b.run); if (x.length !== y.length || x.some((v, i) => v !== y[i]) || deviceTick(a) !== deviceTick(b)) return false; }
     else if (a[k] !== b[k]) return false;
   }
   return true;

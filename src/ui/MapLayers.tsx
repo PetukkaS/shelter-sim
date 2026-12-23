@@ -10,15 +10,18 @@ import { roomsAt } from '../engine/wallconn';
 import { fmtNum } from '../engine/plan';
 import { INK, MONO, TEAL } from '../render/palette';
 import { controlBox } from '../render/Scene';
+import { CO2_RGB, CO2_TOP, Co2Shade, ConnectionShade, DENSITY_RGB, DENSITY_TOP, DensityShade, VolumeShade, ZONE_COLOURS, co2Alpha, densityAlpha, freeSpot } from './ZoneLayers';
+import { co2Settings } from '../engine/co2';
+import { joinsSpaces, connectionOf } from './connection';
 import { signedPa } from './RoomCard';
 import { MIN_LPS } from './AirReading';
 
 const L = (lang: Lang, fi: string, en: string) => (lang === 'fi' ? fi : en);
 
-export type MapLayer = 'plan' | 'flow' | 'pressure' | 'marker';
+export type MapLayer = 'plan' | 'zones' | 'flow' | 'pressure' | 'density' | 'co2' | 'marker';
 const LAYERS: { id: MapLayer; fi: string; en: string }[] = [
-  { id: 'plan', fi: 'Pohjakuva', en: 'Plan' }, { id: 'flow', fi: 'Ilmavirtaus', en: 'Airflow' },
-  { id: 'pressure', fi: 'Paine-ero', en: 'Pressure' }, { id: 'marker', fi: 'Merkkiaine', en: 'Marker' },
+  { id: 'plan', fi: 'Pohjakuva', en: 'Plan' }, { id: 'zones', fi: 'Tilajako', en: 'Volumes' }, { id: 'density', fi: 'Henkilötiheys', en: 'Density' }, { id: 'co2', fi: 'CO₂', en: 'CO₂' },
+  { id: 'flow', fi: 'Ilmavirtaus', en: 'Airflow' }, { id: 'pressure', fi: 'Paine-ero', en: 'Pressure' }, { id: 'marker', fi: 'Merkkiaine', en: 'Marker' },
 ];
 /** Overpressure and underpressure: blue and orange stay apart for colour-blind readers, and every value is also printed. */
 const OVER = '#2E6BA8', UNDER = '#C76A18', FLOW = '#0E3A5E';
@@ -26,18 +29,6 @@ const OVER = '#2E6BA8', UNDER = '#C76A18', FLOW = '#0E3A5E';
 const MIN_PA = 1;
 
 const cellsOf = (layout: Layout, z: Zone) => z.cells.map((c) => layout.rooms.find((q) => q.id === c)!);
-const biggest = (layout: Layout, z: Zone) => cellsOf(layout, z).reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
-
-/** A place in the room where a label of this half size covers no equipment. */
-function freeSpot(layout: Layout, z: Zone, hw: number, hh: number): { x: number; y: number } {
-  const r = biggest(layout, z);
-  const boxes = layout.controls.map((c) => { const b = controlBox(c); return { x: c.x, y: c.y + b.lcy, w: b.w / 2 + 4, h: b.h / 2 + 4 }; });
-  for (const fy of [0.5, 0.7, 0.3, 0.85, 0.15]) for (const fx of [0.5, 0.3, 0.7, 0.15, 0.85]) {
-    const x = r.x + r.w * fx, y = r.y + r.h * fy;
-    if (!boxes.some((b) => Math.abs(b.x - x) < b.w + hw && Math.abs(b.y - y) < b.h + hh)) return { x, y };
-  }
-  return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
-}
 
 /** Where and which way an airflow arrow points. Null when the passage has no place in the drawing. */
 export function arrowOf(layout: Layout, g: ZoneGraph, f: Airflow): { x: number; y: number; dx: number; dy: number } | null {
@@ -180,13 +171,19 @@ function MarkerShade({ layout, run, g, s }: { layout: Layout; run: Run; g: ZoneG
 }
 
 /** World-space overlay of the selected map layer. */
-export function MapOverlay({ layout, run, lang, z, layer }: { layout: Layout; run: Run; lang: Lang; z: number; layer: MapLayer }) {
+export function MapOverlay({ layout, run, lang, z, layer, selected }: { layout: Layout; run: Run; lang: Lang; z: number; layer: MapLayer; selected?: string | null }) {
   const g = useMemo(() => zoneGraph(layout), [layout]);
   // Constant size on screen, smaller when the whole plan is fitted onto a phone.
   const s = Math.max(0.6, z < 0.5 ? 0.75 / z : 1 / z);
   if (layer === 'plan') return null;
+  const sel = selected ? layout.controls.find((c) => c.id === selected) : undefined;
+  const linked = layer === 'zones' && sel && joinsSpaces(sel) ? sel.id : null;
   return (
     <g data-testid="air-layer" data-layer-id={layer} style={{ pointerEvents: 'none' }}>
+      {layer === 'zones' && <VolumeShade layout={layout} s={s} lang={lang} dim={!!linked} />}
+      {linked && <ConnectionShade layout={layout} id={linked} s={s} lang={lang} />}
+      {layer === 'density' && <DensityShade layout={layout} run={run} lang={lang} s={s} />}
+      {layer === 'co2' && <Co2Shade layout={layout} run={run} lang={lang} s={s} compact={z < 0.5} />}
       {layer === 'flow' && <FlowArrows layout={layout} run={run} g={g} s={s} />}
       {layer === 'pressure' && <PressureShade layout={layout} run={run} lang={lang} g={g} s={s} />}
       {layer === 'marker' && <MarkerShade layout={layout} run={run} g={g} s={s} />}
@@ -199,10 +196,16 @@ interface PanelProps {
   layer: MapLayer; setLayer: (v: MapLayer) => void;
   onMarker: (fn: (m: Run['marker']) => Run['marker']) => void;
   pulseFn: (zone: string) => Run['marker'];
+  /** The selected object, for the connection readout of the volume layer. */
+  selected?: string | null;
 }
 
+const ramp = (rgb: string, alphas: number[]) => (
+  <svg width="100%" height="12" viewBox={`0 0 ${alphas.length * 10} 12`} preserveAspectRatio="none" aria-hidden="true">{alphas.map((a, i) => <rect key={i} x={i * 10} width="10.5" height="12" fill={`rgb(${rgb})`} fillOpacity={a} />)}</svg>
+);
+
 /** Layer selector with the legend of the selected layer. The marker controls belong to the marker layer. */
-export function LayerPanel({ layout, run, lang, layer, setLayer, onMarker, pulseFn }: PanelProps) {
+export function LayerPanel({ layout, run, lang, layer, setLayer, onMarker, pulseFn, selected }: PanelProps) {
   const g = useMemo(() => zoneGraph(layout), [layout]);
   const enabled = markerEnabled(layout);
   const [zone, setZone] = useState<string>('');
@@ -223,11 +226,30 @@ export function LayerPanel({ layout, run, lang, layer, setLayer, onMarker, pulse
     setCmp({ dev: dsel, target, secs, closed: at('closed'), open: at('open') });
   };
   const wide = typeof window === 'undefined' || window.innerWidth >= 700;
+  const sel = selected ? layout.controls.find((c) => c.id === selected) : undefined;
+  const conn = layer === 'zones' && sel && joinsSpaces(sel) ? connectionOf(layout, sel) : null;
+  const outdoor = co2Settings(layout).outdoorPpm;
   return (
     <div className="airpanel" data-ui="1" data-testid="air-panel" data-on={layer === 'plan' ? '0' : '1'}>
       {layer !== 'plan' && (
         <div className="airbody">
           <details key={layer} className="airlegend" data-testid="air-legend" open={wide}><summary>{L(lang, 'Selite', 'Legend')}</summary>
+            {layer === 'zones' && <>
+              <div>{L(lang, 'Yksi väri = yksi ilmatila. Valitse seinälaite, niin sen molemmat puolet korostuvat.', 'One colour = one air volume. Select a wall device to highlight both of its sides.')}</div>
+              <ul className="zonelist" data-testid="zone-list">{g.zones.map((q, i) => <li key={q.id}><i style={{ background: ZONE_COLOURS[i % ZONE_COLOURS.length] }} />{i + 1} {q.name[lang]}</li>)}</ul>
+            </>}
+            {layer === 'density' && <>
+              {ramp(DENSITY_RGB, Array.from({ length: 9 }, (_, i) => densityAlpha((DENSITY_TOP * i) / 8)))}
+              <div className="ticks"><span>0</span><span>0,5</span><span>1</span><span>1,5</span><span>≥ {DENSITY_TOP}</span></div>
+              <div>{L(lang, 'Henkilöä neliömetrillä (hlö/m²).', 'Persons per square metre.')}</div>
+            </>}
+            {layer === 'co2' && <>
+              {ramp(CO2_RGB, Array.from({ length: 9 }, (_, i) => co2Alpha(outdoor + ((CO2_TOP - outdoor) * i) / 8, outdoor)))}
+              <div className="ticks">{[0, 0.25, 0.5, 0.75, 1].map((f) => <span key={f}>{f === 1 ? '≥ ' : ''}{Math.round(outdoor + (CO2_TOP - outdoor) * f)}</span>)}</div>
+              <div>{L(lang, `ppm. Ulkoilma ${Math.round(outdoor)} ppm.`, `ppm. Outdoor air ${Math.round(outdoor)} ppm.`)}</div>
+              {!run.co2 && <p className="warn">{L(lang, 'Tällä pohjalla ei ole ilmasimulaatiota.', 'This layout has no air simulation.')}</p>}
+              {run.co2 && !layout.net && <p className="warn">{L(lang, 'Pohjalla on yksi yhteinen ilmatila.', 'This layout is one shared air volume.')}</p>}
+            </>}
             {layer === 'flow' && <>
               <div><svg width="30" height="12" viewBox="0 0 30 12" aria-hidden="true"><path d="M1 6H22" stroke={FLOW} strokeWidth="3" strokeDasharray="7 3" /><path d="M20 1L29 6L20 11Z" fill={FLOW} /></svg> {L(lang, 'Laskettu ilmavirran suunta simulaatiossa. Paksuus kertoo virran, numero l/s.', 'Calculated airflow direction in the simulation. Width shows the flow, the number is l/s.')}</div>
               <div>{L(lang, `Alle ${MIN_LPS} l/s virtoja ja vaipan vuotoja ei piirretä.`, `Flows below ${MIN_LPS} l/s and shell leakage are not drawn.`)}</div>
@@ -246,6 +268,7 @@ export function LayerPanel({ layout, run, lang, layer, setLayer, onMarker, pulse
               <div><svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true"><path d="M1 5H19M14 1L19 5L14 9" fill="none" stroke={FLOW} strokeWidth="2" /></svg> {L(lang, 'Merkkiaineen siirtymä laskettujen virtausten mukana.', 'Marker transfer carried by the calculated flows.')}</div>
             </>}
           </details>
+          {conn && <p className="connline" data-testid="connection-line" data-connects={conn.volumes.connects}><b>{sel!.id}</b> {conn.path[lang]}<br />{conn.status[lang]}</p>}
           {layer === 'marker' && !enabled && <p className="warn" data-testid="marker-disabled">{L(lang, 'Merkkiaine tarvitsee kalibroidun pohjan (mittakaava ja huonekorkeus). Yhteydet näkyvät silti.', 'The marker needs a calibrated plan (scale and room height). Connections are still shown.')}</p>}
           {layer === 'marker' && enabled && (
             <div className="airctl">

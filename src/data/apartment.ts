@@ -1,4 +1,4 @@
-import { air, base, ch, ctrl, dec, junction, L, line, mountOn, room, sewer, water } from './build';
+import { air, base, ch, ctrl, dec, junction, L, line, mountOn, populate, room, sewer, water } from './build';
 import { shelterModes } from './modes';
 import { withDrive } from '../engine/drive';
 import type { Control, Layout } from '../engine/types';
@@ -133,6 +133,9 @@ l = junction(l, 'j2', 'air', 556, 128);
 l = air(l, ['UO1.out', 'VA1.b'], ['VA1.a', 'IK1.b'], ['IK1.a', 'j1'], ['j1', 'PE1.b'], ['j1', 'SU1.b'], ['PE1.a', 'j2'], ['SU1.a', 'j2'], ['j2', 'TP1.in'], ['EX1.out', 'PE2.a'], ['PE2.b', 'UL1.in']);
 l = water(l, ['WM1.out', 'VV1.a'], ['VV1.b', 'WT1.in']);
 l = sewer(l, ['FD1.d', 'VJ1.a'], ['VJ1.b', 'SO1.in']);
+
+/** Illustrative free-play occupancy, not a rated capacity of any shelter. Challenges keep the same numbers. */
+l = populate(l, 48, { varasto: 24 });
 
 /** Free play starts in readiness: every object begins in the Valmiustila position. */
 export const apartment: Layout = { ...l, controls: l.controls.map((c) => { const d = c.id === 'IK1' ? withDrive(c, { electric: true, manual: true, speeds: 2 }) : c; return START[c.id] ? { ...d, initial: START[c.id] } : d; }) };

@@ -127,9 +127,21 @@ Every room has its own pressure and airflow. The map layer selector shows Pohjak
 
 Saves from 1.6.1: completed challenges stay marked, but the active mode and a running challenge in the bundled shelters restart because the mode rules changed. See `docs/MIGRATION.md`.
 
-## v1.8 (engine)
+## v1.8
 
-Rooms can hold people, whose CO2 follows the calculated airflow. The simulation can run at 1x, 5x, 30x or 60x and keeps a short history. The figures are illustrative and state no health or shelter limits. Panels are not built yet: `docs/V1.8-HANDOFF.md`.
+Rooms hold people, whose CO2 follows the calculated airflow. Free play lets you set and move people, follow the shelter summary and history charts, and run the simulation at 1x, 5x, 30x or 60x. The map layers add air volumes (Tilajako), occupant density and CO2. The editor shows what every wall device connects. All figures are illustrative and state no health or shelter limits (`docs/SIMULATION.md`).
+
+| CO2 layer | Airflow | History |
+|---|---|---|
+| ![CO2](docs/screenshots/v18-co2.png) | ![Airflow](docs/screenshots/v18-airflow.png) | ![History](docs/screenshots/v18-history.png) |
+
+| People | Editor: air volumes | Editor: valve connection |
+|---|---|---|
+| ![People](docs/screenshots/v18-occupancy.png) | ![Volumes](docs/screenshots/v18-editor-volumes.png) | ![Valve](docs/screenshots/v18-editor-valve.png) |
+
+<img src="docs/screenshots/v18-mobile.png" alt="Phone view" width="260"> <img src="docs/screenshots/v18-mobile-people.png" alt="People panel on a phone" width="260">
+
+Screenshots: `npm run build && node e2e/shots18.mjs`.
 
 `reference/` and `private/` are ignored by git on purpose.
 

@@ -130,7 +130,7 @@ describe('CO2 over long times and in the bundled shelters', () => {
     for (const k of Object.keys(x)) { expect(Number.isFinite(x[k])).toBe(true); expect(toPpm(y[k])).toBeCloseTo(toPpm(x[k]), 1); }
   });
   it('without people the bundled shelters stay at the outdoor level and the clock may idle', () => {
-    for (const l of BUNDLED) { const r = startRun(l), e = sec(l, r, 60); expect(e.co2).toBe(r.co2); expect(timeMoving(l, e)).toBe(false); }
+    for (const b of BUNDLED) { const l = { ...b, rooms: b.rooms.map(({ occupants: _o, ...q }) => q) }, r = startRun(l), e = sec(l, r, 60); expect(e.co2).toBe(r.co2); expect(timeMoving(l, e)).toBe(false); }
   });
   it('moving people moves the source, and the clock runs until CO2 has settled', () => {
     const l = airRooms({ a: 10 }); let r = sec(l, startRun(l), 300); const a = ppm(r, 'a');
