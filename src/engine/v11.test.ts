@@ -154,7 +154,7 @@ describe('schema 4 migration', () => {
       const o = JSON.parse(exportJson(l)); o.version = 3; o.layout.schema = 3; delete o.layout.sim;
       const r = importJson(JSON.stringify(o));
       expect(r.ok).toBe(true);
-      if (r.ok) { expect(r.layout.schema).toBe(9); expect(r.layout.controls.length).toBe(l.controls.length); expect(r.layout.lines!.length).toBe(l.lines!.length); }
+      if (r.ok) { expect(r.layout.schema).toBe(10); expect(r.layout.controls.length).toBe(l.controls.length); expect(r.layout.lines!.length).toBe(l.lines!.length); }
     });
   }
   it('a file with an unknown environment condition field is rejected safely', () => {

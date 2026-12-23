@@ -128,6 +128,8 @@ export function validateLayout(l: Layout): Issue[] {
     if (seen.has(id)) out.push(E(id, `Tunniste "${id}" on jo käytössä (${seen.get(id)}).`, `ID "${id}" is already used (${seen.get(id)}).`));
     else seen.set(id, what);
   };
+  const people = l.rooms.reduce((s, r) => s + (r.occupants ?? 0), 0);
+  if (l.capacity !== undefined && people > l.capacity) out.push(W('', `Alkutilanteessa on ${people} henkilöä, mitoitus on ${l.capacity}.`, `${people} people at the start, the design capacity is ${l.capacity}.`));
   l.rooms.forEach((r) => reg(r.id, 'huone'));
   l.controls.forEach((c) => reg(c.id, 'kohde'));
   l.decor.forEach((d) => reg(d.id, 'sisustus'));

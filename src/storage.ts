@@ -1,8 +1,9 @@
 import type { NamesMode } from './engine/names';
 import { importJson, exportJson, roundTrips } from './engine/io';
-import { challengeFingerprint, layoutFingerprint } from './engine/fingerprint';
+import { canon, challengeFingerprint, hash53, layoutFingerprint } from './engine/fingerprint';
 import { activeModeHolds, startRun, withDerived } from './engine/engine';
 import { sanitiseAir } from './engine/atmosphere';
+import { initialOccupants, sanitiseOccupants } from './engine/occupancy';
 import { dialOf, hasSim, sanitiseEnv, steadyState } from './engine/physics';
 import type { Challenge, Layout, Run } from './engine/types';
 
@@ -20,11 +21,16 @@ function del(k: string) { try { localStorage.removeItem(NS + k); } catch { /* ig
 /* ----------------------------------------------------------------------------- run saves */
 
 /**
+ * v4 (v1.8): a run also stores the people in every room. They are reused only while the occupancy settings of the layout
+ * (`people`) are the ones the run was saved under. Pressures of a v3 save stay valid.
  * v3 (v1.7): a run stores the pressure of every room (`air`). v2 stored one shelter-level value from another model, so its
  * environment is not reused. Positions, history and completion of a v2 save stay valid when the rules are unchanged.
  */
-export const SAVE_VERSION = 3;
-const RULES_COMPATIBLE = [2, SAVE_VERSION];
+export const SAVE_VERSION = 4;
+const RULES_COMPATIBLE = [2, 3, SAVE_VERSION];
+/** Versions whose stored pressures come from the present air model. */
+const SAME_AIR = [3, SAVE_VERSION];
+const peopleFingerprint = (l: Layout): string => hash53(canon(initialOccupants(l)));
 /** Does the goal of a challenge measure pressure or temperature? Then progress made under the old air model means nothing. */
 const measuresEnv = (c: Challenge): boolean => JSON.stringify([c.extra, c.milestones]).includes('"t":"env"');
 
@@ -35,7 +41,7 @@ export interface SaveBlob {
   done?: string[];
 }
 /** On-disk shape. v1 (shipped up to v0.5) had no `v`, `layoutId` or fingerprints. */
-interface StoredSave extends SaveBlob { v?: number; layoutId?: string; fp?: string; chFp?: string | null; savedAt?: number }
+interface StoredSave extends SaveBlob { v?: number; layoutId?: string; fp?: string; chFp?: string | null; people?: string; savedAt?: number }
 
 export interface LoadedSave { blob: SaveBlob; migrated: boolean; dropped: string[] }
 
@@ -45,7 +51,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object
  * Reconcile a stored run with the current definitions.
  * Valid parts are kept, anything the rules no longer support is reset or recomputed.
  */
-export function reconcileRun(layout: Layout, r0: unknown, trustedFp: boolean, keepAir = true): Run | null {
+export function reconcileRun(layout: Layout, r0: unknown, trustedFp: boolean, keepAir = true, keepPeople = keepAir): Run | null {
   if (!isObj(r0) || !isObj(r0.states)) return null;
   const r = r0 as unknown as Run;
   const ch = r.challengeId ? layout.challenges.find((c) => c.id === r.challengeId) : undefined;
@@ -71,6 +77,9 @@ export function reconcileRun(layout: Layout, r0: unknown, trustedFp: boolean, ke
     status: trustedFp && r.status === 'won' ? 'won' : 'playing',
     broken: trustedFp ? !!r.broken : false,
   };
+  // A challenge always has the occupancy of the layout.
+  const people = keepPeople && !ch ? sanitiseOccupants(layout, r.occupants) : null;
+  if (people) run = { ...run, occupants: people };
   run = withDerived(layout, run);
   // Stored pressures are kept when they fit this layout; otherwise the air restarts in the steady state of the stored positions.
   if (hasSim(layout)) {
@@ -93,16 +102,17 @@ export function loadSave(layout: Layout): LoadedSave | null {
   try { b = JSON.parse(t) as StoredSave; } catch { return null; }
   if (!isObj(b)) return null;
   const dropped: string[] = [];
-  const known = RULES_COMPATIBLE.includes(b.v ?? 1), sameAir = b.v === SAVE_VERSION;
+  const known = RULES_COMPATIBLE.includes(b.v ?? 1), sameAir = SAME_AIR.includes(b.v ?? 1);
+  const samePeople = b.v === SAVE_VERSION && b.people === peopleFingerprint(layout);
   const sameRules = known && b.fp === layoutFingerprint(layout);
   if (!sameRules) dropped.push('rules');
-  const free = reconcileRun(layout, b.free, sameRules, sameAir);
+  const free = reconcileRun(layout, b.free, sameRules, sameAir, samePeople);
   if (!free) return null;
   // A challenge run survives only if the very same challenge definition produced it.
   const stored = isObj(b.ch) ? (b.ch as unknown as Run) : null;
   const chDef = stored?.challengeId ? layout.challenges.find((c) => c.id === stored.challengeId) : undefined;
   const chTrusted = !!chDef && known && (sameAir || !measuresEnv(chDef)) && b.chFp === challengeFingerprint(layout, chDef);
-  let ch = reconcileRun(layout, b.ch, chTrusted, sameAir);
+  let ch = reconcileRun(layout, b.ch, chTrusted, sameAir, samePeople);
   if (stored && !chTrusted) dropped.push('challenge');
   if (ch && !chTrusted) ch = startRun(layout, ch.challengeId); // restart: partial progress under old rules means nothing
   const ids = new Set(layout.challenges.map((c) => c.id));
@@ -123,7 +133,7 @@ export function loadSave(layout: Layout): LoadedSave | null {
 export function writeSave(layout: Layout, b: SaveBlob): StoreResult {
   const chDef = b.ch?.challengeId ? layout.challenges.find((c) => c.id === b.ch!.challengeId) : undefined;
   const noMarker = (r: Run): Run => { const { marker: _m, ...x } = r; void _m; return x; };
-  const stored: StoredSave = { ...b, free: noMarker(b.free), ch: b.ch ? noMarker(b.ch) : null, v: SAVE_VERSION, layoutId: layout.id, fp: layoutFingerprint(layout), chFp: chDef ? challengeFingerprint(layout, chDef) : null, savedAt: Date.now() };
+  const stored: StoredSave = { ...b, free: noMarker(b.free), ch: b.ch ? noMarker(b.ch) : null, v: SAVE_VERSION, layoutId: layout.id, fp: layoutFingerprint(layout), chFp: chDef ? challengeFingerprint(layout, chDef) : null, people: peopleFingerprint(layout), savedAt: Date.now() };
   return set('save:' + layout.id, JSON.stringify(stored));
 }
 export const clearSave = (layoutId: string) => del('save:' + layoutId);

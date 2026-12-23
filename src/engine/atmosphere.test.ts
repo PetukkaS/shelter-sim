@@ -376,7 +376,7 @@ describe('mode rules (SM 2026:1, 5.3)', () => {
     const plain: Mode[] = [{ id: 'm', name: { fi: 'M', en: 'M' }, requires: { PO1: 'closed' } }];
     const o = JSON.parse(exportJson({ ...apartment, modes: plain, challenges: [] })); o.version = 8; o.layout.schema = 8;
     const r = importJson(JSON.stringify(o)); if (!r.ok) throw new Error(r.error);
-    expect(r.layout.schema).toBe(9); expect(r.layout.modes).toEqual(plain);
+    expect(r.layout.schema).toBe(10); expect(r.layout.modes).toEqual(plain);
     expect(modeMatches(r.layout, startRun(r.layout), 'm')).toBe(true);
     expect(layoutFingerprint(r.layout)).toBe(layoutFingerprint({ ...apartment, modes: plain }));
     expect(validateLayout(r.layout).filter((i) => i.sev === 'error')).toEqual([]);
@@ -408,7 +408,7 @@ describe('saved air state', () => {
     expect(s.blob.free.env!.p).not.toBeCloseTo(0.33, 3); expect(s.blob.free.air).toBeTruthy();
     expect(s.blob.ch!.moves).toBe(3);
     const e = old('suodatus'); expect(e.blob.ch!.moves).toBe(0); expect(e.dropped).toContain('challenge');
-    expect(SAVE_VERSION).toBe(3);
+    expect(SAVE_VERSION).toBe(4);
   });
   it('repairs damaged pressures and never throws', () => {
     const fb = startRun(apartment).air!;

@@ -5,6 +5,7 @@ import { envMoving, hasSim, powerAvailable, stepEnv, steadyState } from './physi
 import { PA_PER_UNIT } from './atmosphere';
 import { eventPending, hasEventResponse } from './devices';
 import { analyse } from './network';
+import { initialOccupants } from './occupancy';
 import type { Action, Challenge, Control, Failure, L10n, Layout, Mode, Pred, Run } from './types';
 
 export const STEP_MS = 50;
@@ -52,7 +53,7 @@ export function startRun(l: Layout, challengeId: string | null = null): Run {
   const run: Run = {
     states, activeMode: ch ? ch.startMode : null, requestedMode: null,
     challengeId: ch ? ch.id : null, visited: {}, latched: {}, meters, acc: 0, simMs: 0, moves: 0,
-    status: 'playing', broken: false, lastChanged: null, failures: null, attempts: 0, reverseAt: null,
+    status: 'playing', broken: false, lastChanged: null, failures: null, attempts: 0, reverseAt: null, occupants: initialOccupants(l),
   };
   // The environment starts in the steady state of the starting configuration, so a scenario begins consistently.
   if (hasSim(l)) Object.assign(run, steadyState(l, run));

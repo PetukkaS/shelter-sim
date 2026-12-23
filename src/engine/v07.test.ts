@@ -16,7 +16,7 @@ describe('v0.7 file format', () => {
     o.version = 1; o.layout.schema = 1;
     const r = importJson(JSON.stringify(o));
     expect(r.ok).toBe(true);
-    if (r.ok) { expect(r.layout.schema).toBe(9); expect(r.layout.controls.length).toBe(school.controls.length); }
+    if (r.ok) { expect(r.layout.schema).toBe(10); expect(r.layout.controls.length).toBe(school.controls.length); }
   });
   it('equipment, observation rules and flip survive a round trip', () => {
     const l = clone(apartment); l.controls[0].flip = true;

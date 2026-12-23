@@ -71,7 +71,8 @@ function divide(l: Layout, r: Room, parts: Rect[][]): Layout | null {
   const used = allIds(l);
   const fresh = (prefix: string) => { const id = nextId(used, prefix); used.add(id); return id; };
   // The first part keeps the room's identity; the others are named after it.
-  const cells: Room[][] = parts.map((p, k) => p.map((q, i) => ({ ...r, ...q, id: k === 0 && i === 0 ? r.id : fresh('huone'), name: k === 0 ? r.name : { fi: `${r.name.fi} ${k + 1}`.slice(-LIMITS.text), en: `${r.name.en} ${k + 1}`.slice(-LIMITS.text) } })));
+  const { occupants, ...bare } = r;
+  const cells: Room[][] = parts.map((p, k) => p.map((q, i) => ({ ...bare, ...q, ...(k === 0 && i === 0 && occupants !== undefined ? { occupants } : {}), id: k === 0 && i === 0 ? r.id : fresh('huone'), name: k === 0 ? r.name : { fi: `${r.name.fi} ${k + 1}`.slice(-LIMITS.text), en: `${r.name.en} ${k + 1}`.slice(-LIMITS.text) } })));
   const all = cells.flat();
   let next: Layout = { ...l, rooms: l.rooms.flatMap((q) => (q.id === r.id ? all : [q])) };
   const touching = sharedBoundaries(next);

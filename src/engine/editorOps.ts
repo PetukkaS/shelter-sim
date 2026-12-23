@@ -24,7 +24,7 @@ export const newLayoutId = () => `u-${Date.now().toString(36)}${Math.floor(Math.
 
 export function blankLayout(): Layout {
   return {
-    schema: 9, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
+    schema: 10, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
     world: { w: 1200, h: 800 }, rooms: [], walls: [], openings: [],
     decor: [{ id: 'indikaattori', kind: 'indicator', x: 600, y: 50, rot: 0 }],
     groups: [], controls: [], modes: [], challenges: [],
@@ -244,7 +244,8 @@ export function duplicateItem(l: Layout, type: 'room' | 'control' | 'decor', id:
   if (type === 'room') {
     const r = l.rooms.find((x) => x.id === id); if (!r) return null;
     const nid = uniqueId(l, 'huone');
-    return { layout: { ...l, rooms: [...l.rooms, { ...clone(r), id: nid, x: r.x + off, y: r.y + off, name: { fi: suffixed(r.name.fi, ' 2'), en: suffixed(r.name.en, ' 2') } }] }, id: nid };
+    const { occupants: _o, ...copy } = clone(r); void _o; // a copied room is empty: people are never duplicated
+    return { layout: { ...l, rooms: [...l.rooms, { ...copy, id: nid, x: r.x + off, y: r.y + off, name: { fi: suffixed(r.name.fi, ' 2'), en: suffixed(r.name.en, ' 2') } }] }, id: nid };
   }
   if (type === 'decor') {
     const d = l.decor.find((x) => x.id === id); if (!d || d.kind === 'indicator') return null;

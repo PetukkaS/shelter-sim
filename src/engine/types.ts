@@ -31,6 +31,8 @@ export interface Room {
   id: string; name: L10n; x: number; y: number; w: number; h: number; floor: FloorKind;
   /** Ceiling height in metres (schema 8). Missing = the layout default `height`. */
   height?: number;
+  /** People in the room when a run starts (schema 10). Whole number, missing = 0. */
+  occupants?: number;
 }
 /**
  * A logical room (schema 8): a named union of rectangular cells whose shared boundaries are removed. Merging changes only
@@ -230,7 +232,7 @@ export interface SimDef {
 }
 
 export interface Layout {
-  schema: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  schema: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
   id: string; name: L10n; fictional: boolean; bundled?: boolean;
   blurb?: L10n;
   world: { w: number; h: number };
@@ -248,6 +250,8 @@ export interface Layout {
   height?: number;
   /** Shell leakage in cm2 per m2 of exterior wall (schema 9). Missing = the documented default, 0 = perfectly tight. */
   leakage?: number;
+  /** Number of people the shelter is planned for (schema 10). Shown and compared only, never enforced. */
+  capacity?: number;
   /** Logical rooms made of merged cells (schema 8). */
   spaces?: Space[];
 }
@@ -261,6 +265,8 @@ export interface Run {
   states: Record<string, string>;
   /** Simulated environment. Present only when the layout defines `sim`. Evolves with time, independent of Aktivoi. */
   env?: EnvState;
+  /** People by air volume id (`Zone.id`). Volumes without people are left out. See occupancy.ts. */
+  occupants?: Record<string, number>;
   /** Pressure of every room and duct. Changes only through calculated flows, never through a mode. */
   air?: AirState;
   activeMode: string | null;

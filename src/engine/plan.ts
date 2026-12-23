@@ -226,9 +226,10 @@ export function splitRoom(l: Layout, part: Partition, newName?: { fi: string; en
   if (at - lo < MIN_CELL || hi - at < MIN_CELL) return { ok: false, error: 'too-small' };
   const newId = nextId(allIds(l), 'huone');
   const first: Room = dir === 'h' ? { ...r, h: at - r.y } : { ...r, w: at - r.x };
+  const { occupants: _o, ...bare } = r; void _o; // the people stay in the part that keeps the id
   const second: Room = dir === 'h'
-    ? { ...r, id: newId, name: newName ?? { fi: `${r.name.fi} 2`, en: `${r.name.en} 2` }, y: at, h: r.y + r.h - at }
-    : { ...r, id: newId, name: newName ?? { fi: `${r.name.fi} 2`, en: `${r.name.en} 2` }, x: at, w: r.x + r.w - at };
+    ? { ...bare, id: newId, name: newName ?? { fi: `${r.name.fi} 2`, en: `${r.name.en} 2` }, y: at, h: r.y + r.h - at }
+    : { ...bare, id: newId, name: newName ?? { fi: `${r.name.fi} 2`, en: `${r.name.en} 2` }, x: at, w: r.x + r.w - at };
   const rooms = l.rooms.flatMap((q) => (q.id === r.id ? [first, second] : [q]));
 
   // Anchors on the split cell's edges: move those that now belong to the second cell, shifting `at`.
