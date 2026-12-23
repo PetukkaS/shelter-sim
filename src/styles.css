@@ -368,6 +368,17 @@ fieldset[data-testid=drive-panel] label { display: block; margin: 4px 0; }
 .gp-bar { display: inline-flex; gap: 3px; margin-left: auto; }
 .gp-bar i { width: 18px; height: 5px; border: 1px solid var(--ink); border-radius: 3px; background: transparent; }
 .gp-bar i.d { background: var(--teal); } .gp-bar i.c { background: var(--amber); }
+.gp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; max-height: 74px; overflow-y: auto; }
+.gp-list button { background: #fff6e3; border: 1.2px solid var(--amber); border-radius: 3px; padding: 2px 8px; font-size: 12.5px; }
+.gp-list button[aria-pressed=true] { background: var(--amber); font-weight: 700; }
+.guide-ring { fill: rgba(217, 154, 54, .12); stroke: var(--amber); stroke-width: 3.5; stroke-dasharray: 8 5; animation: guidering 1.6s ease-in-out infinite; }
+.guide-ring.next { stroke: #b4452f; stroke-width: 6; stroke-dasharray: none; }
+@keyframes guidering { 50% { stroke-opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .guide-ring { animation: none; } }
+.situations { position: relative; display: inline-flex; gap: 6px; align-items: center; }
+.menu.sitmenu { padding: 8px 10px; width: 300px; max-width: 86vw; }
+.sitmenu p { margin: 4px 0; font-size: 12.5px; } .sitmenu ul { margin: 0 0 8px; padding-left: 18px; font-size: 13px; }
+@media (max-width: 600px) { .menu.sitmenu { position: fixed; left: 8px; right: 8px; top: auto; bottom: 8px; max-height: 60vh; overflow: auto; width: auto; max-width: none; } }
 .gp-text, .gp-hint, .gp-ok { margin: 0; font-size: 14px; line-height: 1.35; }
 .gp-hint { font-style: italic; color: #5a4a22; } .gp-ok { color: var(--teal); font-weight: 700; }
 .gp-btns, .gp-cmp { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }

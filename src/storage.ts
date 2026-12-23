@@ -1,6 +1,6 @@
 import type { NamesMode } from './engine/names';
 import { importJson, exportJson, roundTrips } from './engine/io';
-import { challengeFingerprint, layoutFingerprint } from './engine/fingerprint';
+import { challengeFingerprint, layoutFingerprint, priorRules } from './engine/fingerprint';
 import { activeModeHolds, startRun, withDerived } from './engine/engine';
 import { equilibrium, hasSim, sanitiseEnv } from './engine/physics';
 import type { Layout, Run } from './engine/types';
@@ -81,14 +81,15 @@ export function loadSave(layout: Layout): LoadedSave | null {
   try { b = JSON.parse(t) as StoredSave; } catch { return null; }
   if (!isObj(b)) return null;
   const dropped: string[] = [];
-  const sameRules = b.v === SAVE_VERSION && b.fp === layoutFingerprint(layout);
+  const prior = priorRules(layout);
+  const sameRules = b.v === SAVE_VERSION && (b.fp === layoutFingerprint(layout) || (!!prior && b.fp === layoutFingerprint(prior)));
   if (!sameRules) dropped.push('rules');
   const free = reconcileRun(layout, b.free, sameRules);
   if (!free) return null;
   // A challenge run survives only if the very same challenge definition produced it.
   const stored = isObj(b.ch) ? (b.ch as unknown as Run) : null;
   const chDef = stored?.challengeId ? layout.challenges.find((c) => c.id === stored.challengeId) : undefined;
-  const chTrusted = !!chDef && b.v === SAVE_VERSION && b.chFp === challengeFingerprint(layout, chDef);
+  const chTrusted = !!chDef && b.v === SAVE_VERSION && (b.chFp === challengeFingerprint(layout, chDef) || (!!prior && b.chFp === challengeFingerprint(prior, chDef)));
   let ch = reconcileRun(layout, b.ch, chTrusted);
   if (stored && !chTrusted) dropped.push('challenge');
   if (ch && !chTrusted) ch = startRun(layout, ch.challengeId); // restart: partial progress under old rules means nothing
@@ -207,12 +208,7 @@ export function saveNames(v: NamesMode): void { set('names', v); }
 /* ------------------------------------------------------------------------------- Opastus
  * Guide progress and the first-visit invitation live under their own keys. They never touch run saves, custom layouts
  * or the draft. */
-export interface GuideProgress { v: 1; fp: string; step: string; done: string[]; skipped: string[] }
-export function loadGuide(): GuideProgress | null {
-  const t = get('guide:progress'); if (!t) return null;
-  try { const g = JSON.parse(t) as GuideProgress; return g && g.v === 1 && typeof g.fp === 'string' && typeof g.step === 'string' && Array.isArray(g.done) && Array.isArray(g.skipped) ? g : null; } catch { return null; }
-}
-export function saveGuide(g: GuideProgress): void { set('guide:progress', JSON.stringify(g)); }
+/** v1.4 stored guide progress. The v1.6.1 exercise is not resumed; the key is only cleared. */
 export const clearGuide = (): void => del('guide:progress');
 /** 'dismissed' = the player pressed Ohita, 'started' = guide begun. Missing = never seen. */
 export type InviteState = 'dismissed' | 'started' | null;

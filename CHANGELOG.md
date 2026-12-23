@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.1 (2026-12-23) Guided exercise, opening placement, mode check
+
+* Opastus is now one continuous exercise on the apartment shelter: Valmiustila, Sulkukäyttö and back. It starts with "Avaa linjakaappi LK1.", takes the equipment from the mode requirements, accepts correct actions in any order, skips what is already right and gives less help on the way back. "Näytä seuraava laite" is optional. The exercise has no inspections, forced view changes, blackouts or test events. It runs on a private copy and is not resumed after a reload.
+* **Aukko**: translucent preview that snaps to the nearest wall (same screen distance at every zoom), automatic direction, one-click placement, Escape cancels, move by dragging, resize from either end or by number, delete, undo and redo. Collisions with doors, other openings and wall equipment are refused. Free openings follow their room edges. **Poista väliseinä** is now **Poista seinä**.
+* Testitapahtuma is now **Vastavirtaustesti** in the free-play **Tilanteet** menu, with countdown, affected equipment and recovery. It can be started again after recovery. The menu is hidden where no equipment reacts.
+* Apartment modes now require WV1 closed (game assumption, see `docs/equipment-sources.md`). Saves and challenge progress from 1.6.0 are kept.
+* Tests: opening snapping, mode rules, save compatibility and event timeline unit tests, and browser checks for the guided round trip and opening placement on desktop and phone width.
+
 ## 1.6.0 (2026-12-20) Separate air zones and visible exchange between rooms
 
 * Air zones: a zone is a set of cells joined by fully removed walls (a merged room is one zone). Zones are linked through open doors, open transfer devices, wall vents, free openings and partly removed walls, plus an explicit exterior node. Intact walls and closed doors are impermeable.

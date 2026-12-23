@@ -15,7 +15,7 @@ The Temet product pages and the Ministry of the Interior publication were used f
 | Pressure valve ESV | https://www.temet.com/tuotteet/paineventiili-esv | Name and purpose of the pressure valve | This model only |
 | Special filter ES-1 | https://www.temet.com/ratkaisut-ja-palvelut/es-1-erityissuodatin | Name and purpose of the special filter | This model only |
 | Pressure and gas tight door SO-1 | https://www.temet.com/tuotteet/paine-ja-kaasutiivis-ovi-so-1 | Name and purpose of the door | This model only |
-| Sisäministeriön julkaisu 2026:1, kohta 5.3 | https://julkaisut.valtioneuvosto.fi/items/4be6cbf4-a526-48b4-85e6-b0d8fb9bf1bf | Term used for the device group | Terminology only. It does not set device positions and is not an instruction |
+| Sisäministeriön julkaisu 2026:1, kohta 5.3 | https://julkaisut.valtioneuvosto.fi/items/4be6cbf4-a526-48b4-85e6-b0d8fb9bf1bf | Term used for the device group | Terminology, and the comparison below. The game is not an instruction |
 
 ## Game parameters
 
@@ -38,6 +38,21 @@ The damper curve is not proportional to the angle. These are game indices and ha
 - The older "Käymälä (vanha malli)" is kept as it was so that saved layouts keep working.
 - A trap is `intact`, `ineffective` or `unknown`. Air passes only when the trap is ineffective and a continuous open drain route reaches the sewer outlet.
 - An open water valve alone never creates an air leak.
+
+## Mode requirements in the bundled shelters
+
+The required positions in every mode are puzzle rules. In the apartment shelter all four modes require the wall damper WV1 to be closed (since 1.6.1): it is the only opening to outside air that the other mode requirements did not account for. This is a game assumption and is not taken from SM 2026:1.
+
+### Comparison with SM 2026:1, section 5.3 (read 23 December 2026)
+
+Source: SM_2026_1.pdf, pages 47 to 54, from the publication page listed above. The mode rules stay game rules; this list records where they agree and differ.
+
+- Sulkukäyttö (5.3.3): doors, hatches and valves closed, ventilation stopped, water and drain shut-off valves closed. All three bundled shelters agree. The text also closes overpressure valves; no bundled shelter has one. It describes no air intake or exhaust, so the game asks for no pressurisation in this mode.
+- Suodatuskäyttö (5.3.4, table 2): ventilation running, special filter in use, water and drain valves closed. The bundled rules agree.
+- Ohituskäyttö (5.3.2, table 1): the drain shut-off valve is kept closed and opened when needed. **The bundled rules differ: they require VJ1 open.**
+- Valmiustila (5.3.1): doors, hatches and overpressure valves may be kept open where possible, and the pressure valve is kept closed while the ventilation unit is not in use. **The bundled rules differ: they require doors closed and run the fan on low with VA1 open.**
+
+The two differences are open. Changing them would change the puzzles and the rules fingerprint.
 
 ## Open points
 

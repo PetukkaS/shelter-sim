@@ -46,6 +46,16 @@ function rules(l: Layout) {
 }
 export const layoutFingerprint = (l: Layout): string => hash53(canon(rules(l)));
 
+/**
+ * The same layout under the rules of an earlier release, when the only change added requirements. A save made under
+ * those rules stays trusted (active mode, completion and challenge progress); the active mode is re-checked on load.
+ * v1.6.1: the bundled apartment's modes now also require the wall vent WV1 closed.
+ */
+export function priorRules(l: Layout): Layout | null {
+  if (!l.bundled || l.id !== 'kerrostalo') return null;
+  return { ...l, modes: l.modes.map((m) => { const { WV1: _w, ...requires } = m.requires; void _w; return { ...m, requires }; }) };
+}
+
 /** A challenge run is valid only against the same challenge text and the same rules it was played under. */
 export function challengeFingerprint(l: Layout, ch: Challenge): string {
   const { title: _t, hint: _h, ...rest } = ch;

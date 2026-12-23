@@ -44,14 +44,14 @@ export function ModeBar(p: Props) {
           <span className="k">{tr(lang, 'requestedMode')}</span>
           <span className="chips" role="group" aria-label={tr(lang, 'requestedMode')}>
             {layout.modes.map((m) => (
-              <button key={m.id} className={`chip ${run.requestedMode === m.id ? 'sel' : ''}`} data-mode={m.id} aria-pressed={run.requestedMode === m.id}
+              <button key={m.id} className={`chip ${run.requestedMode === m.id ? 'sel' : ''}`} data-mode={m.id} data-guide={`mode-${m.id}`} aria-pressed={run.requestedMode === m.id}
                 onClick={() => p.onRequest(run.requestedMode === m.id ? null : m.id)}>{m.name[lang]}</button>
             ))}
           </span>
         </div>
         <div className="mb-cell" aria-live="polite"><span className="k">{tr(lang, 'transition')}</span><b className="mb-val" data-t={t} data-testid="transition">{tr(lang, TKEY[t])}</b></div>
         <div className="mb-cell mb-btns">
-          <button className="primary" data-testid="activate" onClick={p.onActivate} disabled={!run.requestedMode}>{tr(lang, 'activate')}</button>
+          <button className="primary" data-testid="activate" data-guide="activate" onClick={p.onActivate} disabled={!run.requestedMode}>{tr(lang, 'activate')}</button>
           {p.mode === 'challenge' ? (
             <>
               <button onClick={p.onRetry}>{tr(lang, 'retry')}</button>

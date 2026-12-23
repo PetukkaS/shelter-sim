@@ -9,7 +9,9 @@ import type { Control, Layout } from '../engine/types';
  * the valve and the ventilation unit splits into a bypass damper and a filter and joins again at the supply terminal.
  * Equipment, numbering and the four operating columns are invented for play and describe no real facility or procedure.
  */
-const DOORS = { PO1: 'closed', KO1: 'closed', PL1: 'closed' };
+// WV1 is the one external opening that no duct or valve accounts for, and it can be closed by hand: every mode requires
+// it shut (a game assumption, see docs/equipment-sources.md).
+const DOORS = { PO1: 'closed', KO1: 'closed', PL1: 'closed', WV1: 'closed' };
 const READY = { ...DOORS, IK1: 'low', PE1: 'open', PE2: 'open', SU1: 'idle', VA1: 'open', VG1: 'off', VV1: 'open', VJ1: 'open' };
 const BYPASS = { ...DOORS, IK1: 'high', PE1: 'open', PE2: 'open', SU1: 'idle', VA1: 'open', VV1: 'open', VJ1: 'open' };
 const SEALED = { ...DOORS, IK1: 'off', PE1: 'closed', PE2: 'closed', VA1: 'closed', VV1: 'closed', VJ1: 'closed' };

@@ -111,7 +111,7 @@ The Vite production base is `/shelter-sim/` (vite.config.ts), assets are relativ
 
 ## v1.4
 
-Opastus is an optional guided mode on a copy of the apartment shelter (header tab "Opastus", also offered once on first visit). The Nimet selector controls how much of each object's name is drawn. Relief valves can be made manually closable in the editor. `npm run shots:v14` writes screenshots to `e2e/out/v14`; the committed set is `docs/screenshots/v1.4/`.
+Opastus is an optional guided exercise (Valmiustila, Sulkukäyttö and back) on a copy of the apartment shelter (header tab "Opastus", also offered once on first visit). The Nimet selector controls how much of each object's name is drawn. Relief valves can be made manually closable in the editor. `npm run shots:v14` writes screenshots to `e2e/out/v14`; the committed set is `docs/screenshots/v1.4/`.
 
 ## v1.5
 

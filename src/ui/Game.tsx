@@ -9,7 +9,7 @@ import { listUser, loadDark, loadSave, loadView, saveDark, saveView, writeSave }
 import { ViewToggle } from './ViewToggle';
 import { analyse } from '../engine/network';
 import { hasSim, powerAvailable } from '../engine/physics';
-import { hasEventResponse, EVENT_S, eventTime } from '../engine/devices';
+import { Situations } from './Situations';
 import { reasonText } from './status';
 import type { DarkPref, SaveBlob, ViewPref } from '../storage';
 import { Inspector } from './Inspector';
@@ -22,6 +22,7 @@ import { GuidePanel } from './GuidePanel';
 import { AirOverlay, AirPanel } from './AirLayer';
 import { pulse as markerPulse } from '../engine/zones';
 import { useGuide } from './useGuide';
+import { startGuideRun } from '../engine/guide';
 import type { NamesMode } from '../engine/names';
 import { loadNames, saveNames } from '../storage';
 import { tr } from '../i18n';
@@ -47,7 +48,7 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
   const saved = useMemo(() => (persist ? loadSave(layout) : null), [layout, persist]);
   const hasCh = layout.challenges.length > 0;
   const effMode: 'free' | 'challenge' = hasCh ? mode : 'free';
-  const [free, setFree] = useState<Run>(() => saved?.blob.free ?? startRun(layout));
+  const [free, setFree] = useState<Run>(() => saved?.blob.free ?? (guide ? startGuideRun(layout) : startRun(layout)));
   const baseOrder = useMemo(() => layout.challenges.map((c) => c.id), [layout]);
   const [order, setOrder] = useState<string[]>(saved?.blob.order.length ? saved.blob.order : baseOrder);
   const [idx, setIdx] = useState(saved?.blob.idx ?? 0);
@@ -95,15 +96,12 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
   }, [effMode]);
 
   /* ------------------------------------------------------------ Opastus
-   * The guide controller reads the real run and the facts the interface emits. Checkpoints are built by the engine. */
-  const applyGuide = useCallback((r: Run, m: 'free' | 'challenge', chId?: string) => {
-    setOpenSel(null); setSelected(null); setPinned(null); setInfoMode(false); setDocOpen(false);
-    if (m === 'challenge') { const i = order.indexOf(chId ?? ''); setIdx(i < 0 ? 0 : i); setCh(r); setGMode('challenge'); }
-    else { setFree(r); setGMode('free'); }
-  }, [order]);
-  const g = useGuide({ enabled: !!guide, layout, run, refCol, apply: applyGuide, onExit: () => guide?.onExit() });
-  const gRef = useRef(g); gRef.current = g;
-  const emit = useCallback((f: Parameters<NonNullable<typeof g>['emit']>[0]) => gRef.current?.emit(f), []);
+   * The guide reads the real run. It only resets the exercise; it never writes a result. */
+  const resetGuide = () => {
+    setOpenSel(null); setSelected(null); setPinned(null); setInfoMode(false); setDocOpen(false); setRefCol(null);
+    setFree(startGuideRun(layout)); setGMode('free'); window.setTimeout(cam.fit, 60);
+  };
+  const g = useGuide({ enabled: !!guide, layout, run, refCol, reset: resetGuide, onExit: () => guide?.onExit() });
 
   // Historical completion: remembered per challenge, separate from any live state.
   useEffect(() => {
@@ -201,7 +199,7 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
   const onPick = (cid: string, sid: string) => { if (infoMode) return; update((r) => setState(layout, r, cid, sid)); };
   const setOpenGuard = (id: string | null) => { if (infoMode && id) { setPinned(id); setOpenSel(null); return; } setOpenSel(id); };
   const returnFocus = useRef<string | null>(null);
-  const onCabinet = (id: string) => { emit({ k: 'cabinet', c: id, line: layout.lines?.find((ln) => ln.cabinet === id)?.id ?? '' }); returnFocus.current = id; setDocCab(id); setSelected(null); setOpenSel(null); setDocOpen(true); };
+  const onCabinet = (id: string) => { g?.cabinetOpened(id); returnFocus.current = id; setDocCab(id); setSelected(null); setOpenSel(null); setDocOpen(true); };
   const closeDoc = () => {
     // The pointer that closes the card must not also operate whatever lies underneath it.
     cam.dragged.current = true; window.setTimeout(() => { cam.dragged.current = false; }, 400);
@@ -210,23 +208,16 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
   };
   useEffect(() => { setSelected(null); setPinned(null); setHover(null); }, [layout]);
   const total = order.length;
-  const inspectFact = (id: string) => emit({ k: 'inspect', c: id, s: runRef.current.states[id], ...(power !== 'normal' ? { dark: true } : {}) });
-  const onSceneFocus = (id: string | null) => { setHover(id); if (id) inspectFact(id); if (id && power !== 'normal') { const c = layout.controls.find((x) => x.id === id); if (c) fl.aimAtWorld(c.x, c.y); } };
+  const onSceneFocus = (id: string | null) => { setHover(id); if (id && power !== 'normal') { const c = layout.controls.find((x) => x.id === id); if (c) fl.aimAtWorld(c.x, c.y); } };
 
   const solvedBefore = !!run.challengeId && done.includes(run.challengeId);
-  const hasDevices = layout.controls.some((c) => hasEventResponse(c.kind));
-  const evT = eventTime(run.simMs, run.reverseAt);
   const simControls = (hasPower || hasSim(layout)) ? (
     <>
       <button onClick={() => setClockPaused(!clockPaused)} aria-pressed={clockPaused} data-testid="clock-btn">{clockPaused ? tr(lang, 'resume') : tr(lang, 'pause')}</button>
-      {hasPower && effMode === 'free' && (
+      {hasPower && effMode === 'free' && !g && (
         <button className={power !== 'normal' ? 'on' : ''} aria-pressed={power !== 'normal'} data-testid="outage-btn" data-guide="blackout" onClick={() => update((r) => setOutage(r, !r.outage))}>{tr(lang, 'blackout')}</button>
       )}
-      {hasDevices && (
-        <button data-testid="event-btn" disabled={evT !== null} onClick={() => update((r) => triggerEvent(layout, r))} title={lang === 'fi' ? `Synteettinen testitapahtuma, ${EVENT_S} s simuloitua aikaa. Ei todellinen ilmiö.` : `Synthetic test event, ${EVENT_S} s of simulated time. Not a real phenomenon.`}>
-          {evT !== null ? (lang === 'fi' ? `Tapahtuma ${evT.toFixed(0)} s` : `Event ${evT.toFixed(0)} s`) : (lang === 'fi' ? 'Käynnistä testitapahtuma' : 'Start test event')}
-        </button>
-      )}
+      {effMode === 'free' && !g && <Situations layout={layout} run={run} lang={lang} hidden={power !== 'normal'} onStart={() => update((r) => triggerEvent(layout, r))} />}
       {power !== 'normal' && (
         <>
           <button className={fl.lampOn ? 'on' : ''} aria-pressed={fl.lampOn} data-testid="lamp-btn" data-guide="lamp" onClick={() => fl.setLampOn(!fl.lampOn)} title={tr(lang, 'darkHelp')}>{tr(lang, 'flashlight')}</button>
@@ -246,26 +237,28 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
     return r && ['unpowered', 'no-source', 'no-sink', 'disconnected'].includes(r) && c ? { id: lc.id, text: reasonText(r, lang), n: lc.n } : null;
   }, [layout, run.states, run.lastChanged, run.outage, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const cranking = layout.controls.filter((c) => run.states[c.id] === 'crank');
-  // Guide: only visible objects are highlighted, so a blackout never gives away what the lamp has not found.
-  const guideObjs = useMemo(() => (g && !g.finished ? new Set(g.objects.filter((id) => !lit || lit.has(id))) : undefined), [g?.step.id, g?.finished, lit]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (pinned) emit({ k: 'info', c: pinned }); }, [pinned, emit]);
-  useEffect(() => { if (fl.aim) emit({ k: 'aim' }); }, [fl.aim, emit]);
-  // Bring the first object target of a new step into view. The panel sits below the stage, so the target stays visible above it.
-  const stepId = g?.step.id;
-  // A new step never inherits the information mode or a pinned panel: the next instruction may need to operate equipment.
-  useEffect(() => { if (stepId) { setInfoMode(false); setPinned(null); } }, [stepId]);
-  const focusedFor = useRef<string | null>(null);
+  const guideKey = g ? g.objects.join(',') : '';
+  const guideObjs = useMemo(() => (guideKey ? new Set(guideKey.split(',')) : undefined), [guideKey]);
+  const focusObject = (id: string) => {
+    const t = layout.controls.find((c) => c.id === id);
+    if (t) cam.centerOn(t.x, t.y, cam.size.w < 600 ? 1.15 : 1.5);
+  };
+  // The first instruction brings the cabinet into view; later steps show the whole shelter again.
+  const stepId = g?.step;
   useEffect(() => {
-    if (!g || g.finished || !stepId || cam.size.w < 100) return;
-    if (focusedFor.current === stepId) return;
-    focusedFor.current = stepId;
-    const t = layout.controls.find((c) => g.objects.includes(c.id) && c.x + c.y > 0);
-    if (!t) return;
+    if (!stepId || cam.size.w < 100) return;
     // Settle first: the guide panel changes the stage height just after a step begins.
-    const h = window.setTimeout(() => cam.centerOn(t.x, t.y, cam.size.w < 600 ? 1.15 : 1.5), 120);
+    const h = window.setTimeout(() => (stepId === 'cabinet' ? focusObject('LK1') : cam.fit()), 120);
     return () => window.clearTimeout(h);
-  }, [stepId, cam.size.w, cam.size.h]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stepId, cam.size.w < 100]); // eslint-disable-line react-hooks/exhaustive-deps
   const [guideH, setGuideH] = useState(0);
+  const guideRings = g && g.objects.length ? (
+    <g style={{ pointerEvents: 'none' }}>
+      {layout.controls.filter((c) => g.objects.includes(c.id)).map((c) => (
+        <circle key={c.id} className={`guide-ring ${g.shown?.c === c.id ? 'next' : ''}`} data-testid="guide-ring" data-cid={c.id} cx={c.x} cy={c.y} r={34} />
+      ))}
+    </g>
+  ) : undefined;
   const selectedVisible = selected && (!lit || lit.has(selected)) ? selected : null;
   return (
     <div className={`workspace ${g ? 'guided' : ''}`} style={g ? ({ '--guide-h': `${guideH}px` } as React.CSSProperties) : undefined}>
@@ -275,7 +268,7 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
         onRetry={() => { setCh(restartRun(layout, run)); setOpenSel(null); setSelected(null); }}
         onNext={() => startAt((idx + 1) % Math.max(1, total))}
         onShuffle={() => { const s = seed + 1; setSeed(s); const o = shuffleChallenges(layout, s * 7919); if (!o.length) return; setOrder(o); startAt(0, o); }}
-        onReset={() => { setFree(startRun(layout)); setOpenSel(null); setSelected(null); }} />
+        onReset={() => { if (g) { g.restart(); return; } setFree(startRun(layout)); setOpenSel(null); setSelected(null); }} />
       {cranking.length > 0 && (
         <div className="crankbar" role="status" data-testid="crank-bar" data-ui="1">
           {cranking.map((c) => (
@@ -287,18 +280,18 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
         </div>
       )}
       <div className="main">
-        <div className="stage" ref={setStage} tabIndex={-1} data-testid="stage" onPointerMove={() => { if (g && power !== 'normal') emit({ k: 'lamp' }); }} data-power={power} data-aim={fl.aim ? '1' : undefined}>
+        <div className="stage" ref={setStage} tabIndex={-1} data-testid="stage" data-power={power} data-aim={fl.aim ? '1' : undefined}>
           <Scene layout={layout} run={run} lang={lang} cam={cam.cam} size={cam.size} fitZ={cam.fitZ}
             hover={hover} setHover={onSceneFocus} onControl={onToggle} onPick={onPick}
             open={openSel} setOpen={setOpenGuard} dragged={cam.dragged}
-            view={view} reducedMotion={reduced} names={names} keepLabels={guideObjs} highlight={guideObjs} selected={selectedVisible} onSelect={(id) => { setSelected(id); if (id) inspectFact(id); if (infoMode && id) setPinned(id); }} onCabinet={onCabinet}
+            view={view} reducedMotion={reduced} names={names} keepLabels={guideObjs} highlight={guideObjs} selected={selectedVisible} onSelect={(id) => { setSelected(id); if (infoMode && id) setPinned(id); }} onCabinet={onCabinet}
             power={power} dark={dark} camRef={camRef} sizeRef={sizeRef} beam={fl.beam} lit={lit} cabinetOpen={docOpen}
-            worldOverlay={airOn && !g ? <AirOverlay layout={layout} run={run} lang={lang} z={cam.cam.z} /> : undefined} />
+            worldOverlay={g ? guideRings : airOn ? <AirOverlay layout={layout} run={run} lang={lang} z={cam.cam.z} /> : undefined} />
           {banner}
           {noEffect && <div className="noeffect" role="status" data-ui="1" data-testid="no-effect" key={noEffect.n}><b>{noEffect.id}</b> {noEffect.text}</div>}
           <InfoPanel layout={layout} run={run} lang={lang} hover={hover && (!lit || lit.has(hover)) ? hover : null} pinned={pinned && (!lit || lit.has(pinned)) ? pinned : null} cam={cam.cam} size={cam.size} onPin={setPinned} />
           {selectedVisible && <Inspector layout={layout} lang={lang} run={run} id={selectedVisible} onClose={() => setSelected(null)} onSet={onPick} onCabinet={onCabinet} />}
-          <ViewToggle lang={lang} view={view} onChange={(v) => { setView(v); saveView(v); emit({ k: 'view', v }); }} />
+          <ViewToggle lang={lang} view={view} onChange={(v) => { setView(v); saveView(v); }} />
           <NamesSelect lang={lang} value={names} onChange={setNames} />
           {!g && <AirPanel layout={layout} run={run} lang={lang} on={airOn} setOn={setAirOn} pulseFn={(zn) => markerPulse(layout, zn)} onMarker={(fn) => update((r) => { const next = fn(r.marker); const { marker: _m, ...rest } = r; void _m; return next ? { ...rest, marker: next } : rest; })} />}
           <button className="infotoggle" data-ui="1" data-testid="info-btn" data-guide="info" aria-pressed={infoMode} aria-label={lang === 'fi' ? 'Näytä tiedot' : 'Show info'} title={lang === 'fi' ? 'Näytä tiedot' : 'Show info'} onClick={() => { setInfoMode(!infoMode); setOpenSel(null); }}>ⓘ</button>
@@ -310,8 +303,8 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
         </div>
         <Instruments layout={layout} run={run} lang={lang} />
       </div>
-      {docOpen && layout.lines?.length ? <LineCardDoc layout={layout} cabinet={docCab} lang={lang} refCol={refCol} setRefCol={setRefCol} onLocate={(id) => emit({ k: 'locate', c: id })} onClose={closeDoc} /> : null}
-      {g && <GuidePanel g={g} layout={layout} lang={lang} onHeight={setGuideH} />}
+      {docOpen && layout.lines?.length ? <LineCardDoc layout={layout} cabinet={docCab} lang={lang} refCol={refCol} setRefCol={setRefCol} onClose={closeDoc} /> : null}
+      {g && <GuidePanel g={g} layout={layout} lang={lang} onHeight={setGuideH} onFocus={focusObject} />}
     </div>
   );
 }
