@@ -1,12 +1,13 @@
 // Air zones and the virtual marker (v1.6). A zone is a set of cells joined by fully removed walls. Zones are linked
 // through open doors, open transfer devices, free openings and partly removed walls. An explicit exterior node
 // ('out') closes the graph. The marker ("Merkkiaine") is a harmless virtual tracer: a relative concentration per zone,
-// 0..1, that mixes through the links. It shows connectivity and mixing only. It is NOT airflow, pressure or a
-// ventilation calculation, and the shelter-level pressure and temperature model never reads it.
+// 0..1. It is carried by the flows of the air model (atmosphere.ts) and mixes through open passages. The air model never
+// reads the marker.
 import { sharedBoundaries } from './walls';
 import { OUT, wallInfo, passOf, roomsAt } from './wallconn';
 import { cellGroups, fullyCut, isCalibrated, roomDims } from './plan';
-import { isDoorLike } from './physics';
+import { isDoorLike } from './kinds';
+import { solveDense } from './linalg';
 import type { Control, L10n, Layout } from './types';
 
 export const EXTERIOR = OUT;
@@ -15,8 +16,8 @@ export const MIX_VEL = 1.0;
 /** Default opening heights (m) when the plan does not state one. */
 const HEIGHT: Partial<Record<Control['kind'], number>> = { transfer: 0.3, transferdamper: 0.3, wallvent: 0.3 };
 export const DEFAULT_OPEN_H = 2.0;
-/** Stability limit of the explicit scheme: dt * sum(g) / V per substep. */
-const MAX_STEP = 0.4;
+/** Reference pressure of the inventory V * (1 + p / P_REF), Pa. */
+const P_REF = 101325;
 
 export interface Zone { id: string; cells: string[]; name: L10n; /** m3, null while uncalibrated or without a height */ volume: number | null; area: number | null }
 export type LinkKind = 'door' | 'transfer' | 'vent' | 'opening' | 'cut';
@@ -61,7 +62,7 @@ export function zoneGraph(l: Layout): ZoneGraph {
     const kind: LinkKind | null = isDoorLike(c) ? 'door' : c.kind === 'transfer' || c.kind === 'transferdamper' ? 'transfer' : c.kind === 'wallvent' ? 'vent' : null;
     if (!kind || !c.anchor || c.unresolved) continue;
     const info = wallInfo(l, { ...c, conn: kind === 'door' ? c.conn : 'wall' });
-    const sd = info.sides; if (!sd.valid) continue;
+    const sd = info.sides; if (!sd.valid || (kind !== 'door' && sd.ambiguous)) continue;
     const a = zOf(sd.front), b = zOf(sd.back);
     if (!a || !b || a === b) continue;
     const op = l.openings.find((o) => o.owner === c.id);
@@ -81,6 +82,9 @@ export function zoneGraph(l: Layout): ZoneGraph {
     const f = roomsAt(l, mx + (o.dir === 'v' ? off : 0), my + (o.dir === 'h' ? off : 0))[0] ?? null;
     const bk = roomsAt(l, mx - (o.dir === 'v' ? off : 0), my - (o.dir === 'h' ? off : 0))[0] ?? null;
     const a = zOf(f ?? OUT), b = zOf(bk ?? OUT);
+    // A door-like object drawn on the gap without an anchor (older plans) controls it: a closed door is not an open hole.
+    const d = l.controls.find((c) => isDoorLike(c) && !c.anchor && !seen.has(c.id) && (o.dir === 'h' ? Math.abs(c.y - o.y) <= 14 && c.x >= o.x - 4 && c.x <= o.x + o.len + 4 : Math.abs(c.x - o.x) <= 14 && c.y >= o.y - 4 && c.y <= o.y + o.len + 4));
+    if (d) { seen.add(d.id); if (a && b && a !== b) links.push({ id: d.id, kind: 'door', a, b, width: o.len, height: o.h ?? DEFAULT_OPEN_H, control: d.id, fixed: false, x: mx, y: my }); continue; }
     if (a && b && a !== b) links.push({ id: o.id, kind: 'opening', a, b, width: o.len, height: o.h ?? DEFAULT_OPEN_H, fixed: true, x: mx, y: my });
   }
   for (const s of sharedBoundaries(l)) {
@@ -116,7 +120,11 @@ export interface MarkerState {
   paused: boolean;
   /** Simulated seconds since the pulse. */
   t: number;
+  /** Concentration in the duct nodes of the air model. */
+  d?: Record<string, number>;
 }
+/** Air movement of one step, from the air model. Flows in m3/s, positive from a to b (-1 = outside); pressures in Pa. */
+export interface Transport { nodes: { id: string; zone: boolean; volume: number }[]; links: { id: string; a: number; b: number }[]; q: number[]; p0: number[]; p1: number[] }
 export const emptyMarker = (l: Layout): MarkerState => ({ c: Object.fromEntries(zoneGraph(l).zones.map((z) => [z.id, 0])), zone: null, paused: false, t: 0 });
 export const markerEnabled = (l: Layout): boolean => zoneGraph(l).calibrated && zoneGraph(l).zones.length > 0;
 
@@ -130,47 +138,59 @@ export function pulse(l: Layout, zone: string): MarkerState {
   return m;
 }
 
-/** Marker amount in units of m3 (relative concentration times volume). Conserved by the exchange. */
-export function markerMass(l: Layout, m: MarkerState): number {
-  return zoneGraph(l).zones.reduce((s, z) => s + (m.c[z.id] ?? 0) * (z.volume ?? 0), 0);
+/** Marker amount in units of m3 (relative concentration times air inventory). Pass the node pressures (Pa) to count compression. */
+export function markerMass(l: Layout, m: MarkerState, pa: Record<string, number> = {}, ductVolume = 0): number {
+  const rooms = zoneGraph(l).zones.reduce((s, z) => s + (m.c[z.id] ?? 0) * (z.volume ?? 0) * (1 + (pa[z.id] ?? 0) / P_REF), 0);
+  return rooms + Object.entries(m.d ?? {}).reduce((s, [id, c]) => s + c * ductVolume * (1 + (pa[id] ?? 0) / P_REF), 0);
 }
 
-/** Advance the marker by `dt` seconds. Well-mixed zones, conservative exchange, bounded in [0, 1]. Pure. */
-export function stepMarker(l: Layout, states: Record<string, string>, m: MarkerState, dt: number): MarkerState {
+/** Two-way mixing left on a passage that carries a net flow Q: a strong flow leaves no room for a counter-flow. */
+const mixing = (g: number, q: number): number => Math.max(0, g - Math.abs(q));
+
+/**
+ * Advance the marker by `dt` seconds: upwind transport by the given air flows plus mixing through open passages.
+ * Implicit, so it conserves the inventory and stays within 0..1 at any step size. Without `air` only mixing acts. Pure.
+ */
+export function stepMarker(l: Layout, states: Record<string, string>, m: MarkerState, dt: number, air?: Transport): MarkerState {
   if (m.paused || dt <= 0) return m;
   const g = zoneGraph(l); if (!g.calibrated) return m;
-  const vol = new Map(g.zones.map((z) => [z.id, z.volume as number]));
-  const act = g.links.map((k) => ({ k, g: conductance(l, k, states) })).filter((x) => x.g > 0);
-  const load = new Map<string, number>();
-  for (const { k, g: gg } of act) for (const id of [k.a, k.b]) if (id !== EXTERIOR) load.set(id, (load.get(id) ?? 0) + gg);
-  let worst = 0;
-  for (const [id, sum] of load) worst = Math.max(worst, (sum / (vol.get(id) as number)) * dt);
-  const n = Math.max(1, Math.ceil(worst / MAX_STEP));
-  const h = dt / n;
-  let c = m.c;
-  for (let i = 0; i < n; i++) {
-    const d: Record<string, number> = {};
-    for (const { k, g: gg } of act) {
-      const ca = k.a === EXTERIOR ? 0 : c[k.a] ?? 0, cb = k.b === EXTERIOR ? 0 : c[k.b] ?? 0;
-      // flux from a to b (positive) in m3/s of marker
-      const flux = k.oneWay ? gg * Math.max(0, ca) : gg * (ca - cb);
-      if (k.a !== EXTERIOR) d[k.a] = (d[k.a] ?? 0) - flux;
-      if (k.b !== EXTERIOR) d[k.b] = (d[k.b] ?? 0) + flux;
-    }
-    const nx: Record<string, number> = {};
-    for (const z of g.zones) nx[z.id] = Math.min(1, Math.max(0, (c[z.id] ?? 0) + (h * (d[z.id] ?? 0)) / (vol.get(z.id) as number)));
-    c = nx;
+  const nodes = air ? air.nodes : g.zones.map((z) => ({ id: z.id, zone: true, volume: z.volume as number }));
+  const n = nodes.length;
+  const at = new Map(nodes.map((z, i) => [z.id, i]));
+  const c0 = nodes.map((z) => (z.zone ? m.c[z.id] : m.d?.[z.id]) ?? 0);
+  const a = Array.from({ length: n }, () => new Array<number>(n).fill(0));
+  const load = new Array<number>(n).fill(0);
+  let active = false;
+  // `v` m3/s leaves node i with its own concentration and enters node j
+  const carry = (i: number, j: number, v: number) => {
+    if (v <= 0) return;
+    active = true;
+    if (i >= 0) a[i][i] += dt * v;
+    if (i >= 0 && j >= 0) a[j][i] -= dt * v;
+  };
+  const flow = new Map<string, number>();
+  air?.links.forEach((k, i) => { flow.set(k.id, air.q[i]); if (air.q[i] >= 0) carry(k.a, k.b, air.q[i]); else carry(k.b, k.a, -air.q[i]); });
+  for (const k of g.links) {
+    const ex = mixing(conductance(l, k, states), flow.get(k.id) ?? 0); if (ex <= 0) continue;
+    const i = k.a === EXTERIOR ? -1 : at.get(k.a)!, j = k.b === EXTERIOR ? -1 : at.get(k.b)!;
+    if (k.oneWay && (i < 0 ? 0 : c0[i]) <= (j < 0 ? 0 : c0[j])) continue;
+    carry(i, j, ex); carry(j, i, ex);
   }
-  return { ...m, c, t: m.t + dt };
+  if (!active || c0.every((c) => c === 0)) return { ...m, t: m.t + dt };
+  nodes.forEach((z, i) => { a[i][i] += z.volume * (1 + (air ? air.p1[i] : 0) / P_REF); load[i] = c0[i] * z.volume * (1 + (air ? air.p0[i] : 0) / P_REF); });
+  const x = solveDense(a, load);
+  const c: Record<string, number> = {}, d: Record<string, number> = {};
+  nodes.forEach((z, i) => { (z.zone ? c : d)[z.id] = Math.min(1, Math.max(0, x[i])); });
+  return { ...m, c, ...(air ? { d } : {}), t: m.t + dt };
 }
 
-/** Net marker flux of each link in m3/s (positive = from a to b), for the arrows of the overlay. */
-export function linkFlux(l: Layout, states: Record<string, string>, m: MarkerState): Record<string, number> {
+/** Net marker flux of each link in m3/s (positive = from a to b), for the arrows of the overlay. `q` = air flow by link id, m3/s. */
+export function linkFlux(l: Layout, states: Record<string, string>, m: MarkerState, q: Record<string, number> = {}): Record<string, number> {
   const out: Record<string, number> = {};
   for (const k of zoneGraph(l).links) {
-    const gg = conductance(l, k, states); if (gg <= 0) { out[k.id] = 0; continue; }
     const ca = k.a === EXTERIOR ? 0 : m.c[k.a] ?? 0, cb = k.b === EXTERIOR ? 0 : m.c[k.b] ?? 0;
-    out[k.id] = k.oneWay ? gg * Math.max(0, ca) : gg * (ca - cb);
+    const f = q[k.id] ?? 0, ex = mixing(conductance(l, k, states), f);
+    out[k.id] = (f >= 0 ? f * ca : f * cb) + ex * (k.oneWay ? Math.max(0, ca - cb) : ca - cb);
   }
   return out;
 }

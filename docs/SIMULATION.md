@@ -1,47 +1,79 @@
 # Simulation notes (illustrative, not validated)
 
-This model exists to make the game respond physically and consistently. It is **not** a validated physical model, makes no performance claim, and does not reproduce any official procedure. All constants below are invented game values. Mode names are used as names only (see README).
+This model makes the game respond physically and consistently. It is **not** a validated model of any shelter, makes no performance claim and is not for design or training. The equations are standard textbook forms. Every size and rating below is a **game assumption**, not a manufacturer or official value.
 
 ## Structure
 
-* `src/engine/physics.ts`: pure functions, no React, no clock. State is `env = {p, T}` on the run.
-* Time advances in fixed 50 ms steps inside `tick`. The same inputs give the same results, independent of how time is chunked (unit-tested).
-* Separate concerns: positions (object states), power (mains, outage, generator, selector), ventilation (fans, supply path, relief), enclosure (door pairs, hatch, water and drain valves, shell), environment (`p`, `T`), readings (dials) and mode evaluation (`activate`, internal). Instruments never read mode requirements.
+* `src/engine/atmosphere.ts`: the air model. One pressure per room and per connected run of duct, in Pa relative to the outside air (`run.air.p`).
+* `src/engine/physics.ts`: the instrument values `run.env = {p, T}` on top of it. `p` is the pressure of the largest room in dial units (1 unit = 100 Pa), clamped to -0.3..1.25. `run.air` is not clamped.
+* `src/engine/zones.ts`: rooms, passages between them and the marker.
+* `src/engine/network.ts`: which duct parts are connected, powered and open.
+* Time advances in fixed 50 ms steps inside `tick`. Results do not depend on how time is chunked.
+* Mode rules never touch the air. Positions change, flows follow, pressure follows from the flows.
 
-## Model
+## Equations and units
 
-* `p`: relative differential pressure, 0 = equalised, clamped to -0.3..1.25 (the dial shows -30..125, arbitrary relative units). It approaches an equilibrium exponentially with time constant 5 s.
-* Equilibrium: `p_eq = clamp((Q_supply - Q_extract) / G * 0.25)`, with supply flow from running powered fans through the series path of dampers, valves and filter, and `G` the sum of leakage conductances: a small shell leak, relief paths (exhaust dampers), hatch, water and drain valves when open, and each entrance (a PO and a KO in series: the series conductance is dominated by the tighter door, so one open door of a pair changes little by design while both open changes a lot).
-* Power: fans need power. `mains` selector needs no outage, `backup` needs the generator running, `off` gives none. Layouts without a selector use mains or generator.
-* `T`: temperature in degrees C. Equilibrium = ground-coupled base (12) + a little equipment heat (generator running, fan flow) minus a pull towards outdoor air (3) that grows with air exchange. It relaxes with time constant 45 s (thermal inertia). All values are invented.
-* Recovery after a fault follows the same exponentials.
+| Quantity | Form | Units |
+|---|---|---|
+| Storage in a node | `(V / P0) dp/dt = sum of flows in` (isothermal) | V m3, P0 = 101325 Pa, flow m3/s |
+| Opening | `Q = Cd sqrt(2/rho) A dp / (dp^2 + dp0^2)^(1/4)`, Cd 0.61, rho 1.2 kg/m3, dp0 0.1 Pa | A m2, dp Pa |
+| Parts in series | `1/A^2 = 1/A1^2 + 1/A2^2 + ...` | m2 |
+| Fan | `Q = max(0, s Qmax - (Qmax / Pmax) rise)` | s relative speed, rise Pa |
 
-## What is verified and what is not
+The opening law is linear below about dp0, so it is well behaved at zero flow. Integration is implicit Euler with a damped Newton solve. Each flow increases with its own pressure difference, so every step has one solution, and flows leave one node exactly as they enter the next.
 
-Verified by automated tests: determinism, chunk independence, rise and decay, power loss, save and restore of `env`, door-pair independence, matrix and instrument separation. **Not verified:** any correspondence to real shelters, fans, filters or leakage. Do not use for design or training.
+## Rooms and connections
+
+* Volume = floor area x height from the plan. Without a scale or height the defaults are 0.02 m per unit and 2.5 m. Layouts older than the duct network (`sim` role lists only) are one 250 m3 zone.
+* Exchange runs through doors, openings, partly removed walls, transfer devices, wall dampers, overpressure valves, connected ducts, ineffective traps with an open drain route, and leakage. Intact walls pass nothing. Each object makes one connection.
+* A closed door or hatch leaks a little. An open one passes its full area.
+* `leakage` on the layout sets shell leakage in cm2 per m2 of exterior wall (default 0.01).
+* A blower delivers only when it runs, has power or is cranked, and has both an intake side and an outlet side. A blower between two indoor terminals recirculates: it moves air and creates none. A stopped blower blocks its duct.
+
+## Game assumptions
+
+| Value | Size |
+|---|---|
+| Blower at full speed | 200 l/s free, 250 Pa at no flow; exhaust blower 0.6 of that |
+| Passage areas | terminal 500 cm2, valve 400, filter 200, wall device 400, ineffective trap 20 |
+| Closed leakage | PO 0.5 cm2, KO 0.2, hatches 0.3, ordinary door 200 |
+| Volume of one duct run | 0.05 m3 |
+| Counterflow test | +100 Pa for 12 s at outlets and wall devices open to the outside |
+
+Relief devices open proportionally within 0.5 Pa above their threshold, act on the difference across their own wall and pass air one way. The counterflow test pushes air inwards, so an unprotected open path **raises** the room pressure until the test ends.
+
+## Pressure retention
+
+Stopping ventilation changes no pressure by itself. With exhaust, intake and doors closed, the pressure falls only through leakage: minutes in the bundled shelters, for ever with zero leakage and tight doors. Opening a passage equalises rooms towards the volume-weighted mean.
+
+## Temperature
+
+Illustrative only: a ground-coupled 12 degrees C plus equipment heat, pulled towards 3 degrees C outdoor air as air exchange grows, time constant 45 s. It does not affect pressure.
+
+## Marker
+
+A relative concentration 0..1 per room and duct run. It is carried by the calculated flows (upwind) and mixes through open passages at `g = 1 m/s x area` (invented). The step is implicit, so it stays within 0..1 and its inventory changes only by what crosses the exterior. Outside air holds none. The special filter does not remove marker. The air model never reads the marker.
+
+## Limits
+
+No buoyancy, wind, temperature-driven flow, momentum or CFD. Rooms are perfectly mixed. Filters do not clog.
+
+## What is tested
+
+`src/engine/atmosphere.test.ts`: isolation, equalisation, conservation, unequal volumes, retention, leakage, manual closure, disconnected parts, power loss, cranking, recirculation, marker transport, long random runs and replay. Agreement with any real shelter is **not** tested.
 
 ## Conditions
 
-Challenges may use `{t:'env', k, op, v}`. The bundled shelters require, for example, enough relative overpressure for filtered operation. The thresholds were set from the model's own equilibria so that the intended configuration passes and the sealed or faulty ones do not.
-
-## v1.6: air zones and the marker
-
-Graph: zones are connected components of cells over fully removed walls; links are open doors, transfer devices, wall vents, free openings and partly removed walls; `out` is the exterior (concentration 0). Volumes come from the calibrated plan (area x height); without calibration the marker is disabled and only connections are shown.
-
-Marker: relative concentration `c` per zone, 0..1. A pulse sets the chosen zone to 1. Each link exchanges `F = g (ci - cj)` (m3/s of marker), `g = MIX_VEL x width x height x passage`, `MIX_VEL = 1 m/s` (an invented game value). A one-way device uses `g max(0, c_from)`. Explicit Euler with substeps so that `dt sum(g)/V <= 0.4`. Invariants (tested): `0 <= c <= 1`; total `sum(c V)` is constant without exterior links and falls by exactly the exterior flux with them; sealed rooms stay at 0; equal level `M / sum(V)` at equilibrium; deterministic replay.
-
-Default opening heights: 2.0 m, transfer devices and wall vents 0.3 m, or the opening's `h`. Door and device states: open passes fully, closed passes nothing (no leakage is modelled for the marker).
-
-Limits: no pressure-driven or buoyant flow between rooms, no leakage through closed doors, no ducted exchange, relief valves do not carry marker. The shelter-level pressure and temperature model does not read the marker or the transfer devices.
+Challenges may use `{t:'env', k, op, v}` in dial units. Filtered operation in the bundled shelters needs at least 0.5 (50 Pa), the aim stated in SM 2026:1, 5.3.4.
 
 ## v1.5: dimensions
 
-Scale, heights, areas and volumes are plan metadata. The bundled values (0.02 m per unit, 2.5 m, hall 4 m) are game dimensions chosen to give plausible room sizes, not surveyed data. The shelter-level pressure and temperature model does not read them in this release.
+Scale, heights, areas and volumes are plan metadata. The bundled values (0.02 m per unit, 2.5 m, hall 4 m) are game dimensions chosen to give plausible room sizes, not surveyed data. Since v1.7 the air model uses them.
 
 ## v1.4: manual closure
 
-A closable relief valve has a manual setting (auto or closed), an automatic position (what the threshold and delay would do) and an effective passage (zero when closed). Closed removes the valve from the shelter-level relief sinks and its residual leakage. The numbers are game values.
+A closable relief valve has a manual setting (auto or closed), an automatic position (what the threshold and delay would do) and an effective passage (zero when closed). Closed removes the passage and its residual leakage. The numbers are game values.
 
 ## v1.2: network model
 
-In graph mode (`net` present) the pressure model's supply and extract flow come from `analyse` in `src/engine/network.ts`: a bounded traversal from sources (intake, drivers) through open equipment and junctions to sinks (terminals, outlets). Parallel branches split flow, a closed or unpowered object blocks, a filter in state `inline` filters (0.85) and `idle` blocks, dampers pass 0, 0.5 or 1. Drivers are direction-agnostic. Values are illustrative game responses, not engineering calculations.
+In graph mode (`net` present) `analyse` in `src/engine/network.ts` traverses the ducts from sources through open equipment and junctions to sinks. It decides what is connected and why a blower does not run. Since v1.7 the flows themselves come from the air model.

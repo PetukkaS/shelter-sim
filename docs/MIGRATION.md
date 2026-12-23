@@ -104,3 +104,17 @@ Run saves are stored per layout under `shelter-sim:v1:save:<layoutId>`. The key 
 * New kinds: `wallvent`, `sink`, `wc`, `drytoilet`, `floordrain`. The legacy `toilet` is kept and labelled as legacy; it is not converted because dry toilet and water closet cannot be told apart.
 * Behaviour change: water and sewer connections no longer add illustrative air leakage by themselves. Saves whose rules fingerprint changes are reported as having dropped progress.
 * Bundled shelters were redrawn in v1.3 (same IDs). Their rules fingerprint changed, so a stored run on the old drawing is dropped and reported in the load result. Your own layouts and their saves are not touched.
+
+## Schema 8 to 9 (v1.7)
+
+* New optional fields: `leakage` on the layout; `permits`, `temporary` and `condition` on a mode. Older files import unchanged and keep their meaning: a mode with only `requires` still demands exactly those positions. Files with `version` above 9 are rejected.
+* A mode condition may only test positions. Measured conditions belong to challenges.
+* The rules fingerprint includes the new fields only when present, so user-made shelters keep their fingerprint.
+* Behaviour change: pressure now comes from room volumes, openings and equipment. A challenge you made with a pressure threshold was tuned to the old model and may need a new value. Stopped ventilation retains pressure, and the counterflow test raises pressure where it used to lower it.
+
+## Saves v2 to v3 (v1.7)
+
+* A run stores the pressure of every room (`air`). A v2 value came from another model, so the air restarts from the steady state of the saved positions.
+* Where the rules are unchanged, positions, active mode, history and completed challenges are kept. A running challenge whose goal reads the instruments restarts.
+* The bundled modes changed, so runs saved in the bundled shelters by v1.6.1 are checked against new rules. Free play keeps equipment positions and the requested mode but drops the active mode. A running challenge restarts from its starting positions. Completed challenges stay marked.
+* Saves written by v1.7.0 cannot be resumed by an older release.

@@ -167,7 +167,10 @@ export interface DriverStatus {
   effective: boolean;
   /** The selected drive (the user's setting) and whether a person is cranking. Distinct from observed output. */
   drive: 'off' | 'electric' | 'manual'; cranking: boolean;
-  role: 'supply' | 'extract' | 'none';
+  /** `recirc` moves room air back into rooms: it runs, but it neither supplies nor removes air. */
+  role: 'supply' | 'extract' | 'recirc' | 'none';
+  /** Port on the suction side, from the drawn connections. */
+  up: 'a' | 'b';
   flow: number;
   filtered: boolean | null;
   reason: Reason;
@@ -228,12 +231,12 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
     const sp = speedOf(sid);
     // A driver works in whichever direction its drawn connections allow: the side that reaches a source is upstream.
     const best0 = (r: Reach, ns: { node: string }[]) => ns.reduce((m2, q) => Math.max(m2, anyOf(r, q.node)), 0);
-    const works = (u: string, d: string) => { const ru = reach(adj, u, c.id), rd = reach(adj, d, c.id); return (best0(ru, srcN) > 0 && best0(rd, snkN) > 0) || (best0(ru, exSrcN) > 0 && best0(rd, exSnkN) > 0); };
+    const works = (u: string, d: string) => { const ru = reach(adj, u, c.id), rd = reach(adj, d, c.id); return (best0(ru, srcN) > 0 && best0(rd, snkN) > 0) || (best0(ru, exSrcN) > 0 && (best0(rd, exSnkN) > 0 || best0(rd, snkN) > 0)); };
     const pa = nodeOfPort(c.id, 'a'), pb = nodeOfPort(c.id, 'b');
     const [aN, bN] = !works(pa, pb) && works(pb, pa) ? [pb, pa] : [pa, pb];
     const dm = driveMode(sid);
     const canRun = driverRuns(sid, powered);
-    const st: DriverStatus = { id: c.id, power: powered, switchOn: sp > 0, drive: dm.mode, cranking: dm.cranking, effective: false, role: 'none', flow: 0, filtered: null, reason: 'ok' };
+    const st: DriverStatus = { id: c.id, power: powered, switchOn: sp > 0, drive: dm.mode, cranking: dm.cranking, effective: false, up: aN === pa ? 'a' : 'b', role: 'none', flow: 0, filtered: null, reason: 'ok' };
     out.drivers[c.id] = st;
     // Structural checks first: is there any connection at all, regardless of valve positions?
     const upA = reach(adj, aN, c.id), dnA = reach(adj, bN, c.id);
@@ -241,14 +244,14 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
     const best = (r: Reach, ns: { node: string }[]) => ns.reduce((m2, q) => Math.max(m2, anyOf(r, q.node)), 0);
     const bestSplit = (r: Reach, ns: { node: string }[]) => ns.reduce((m2, q) => { const v = r.val.get(q.node); return v ? { free: Math.max(m2.free, v.free), filt: Math.max(m2.filt, v.filt) } : m2; }, { free: 0, filt: 0 });
     const supUp = best(upA, srcN), supDn = best(dnA, snkN), exUp = best(upA, exSrcN), exDn = best(dnA, exSnkN);
-    const supStr = best(upS, srcN) > 0 && best(dnS, snkN) > 0, exStr = best(upS, exSrcN) > 0 && best(dnS, exSnkN) > 0;
+    const supStr = best(upS, srcN) > 0 && best(dnS, snkN) > 0, exStr = best(upS, exSrcN) > 0 && best(dnS, exSnkN) > 0, reStr = best(upS, exSrcN) > 0 && best(dnS, snkN) > 0;
     const anyStr = supStr || exStr || best(upS, [...srcN, ...exSrcN]) > 0 || best(dnS, [...snkN, ...exSnkN]) > 0;
-    const supplyOk = supUp > 0 && supDn > 0, extractOk = exUp > 0 && exDn > 0;
+    const supplyOk = supUp > 0 && supDn > 0, extractOk = exUp > 0 && exDn > 0, recircOk = exUp > 0 && supDn > 0;
     if (sid === 'manual') st.reason = 'not-cranking';
     else if (sp === 0) st.reason = 'off';
     else if (!canRun) st.reason = 'unpowered';
-    else if (supplyOk || extractOk) st.reason = 'ok';
-    else if (!supStr && !exStr) {
+    else if (supplyOk || extractOk || recircOk) st.reason = 'ok';
+    else if (!supStr && !exStr && !reStr) {
       // Which side is missing?
       const upAny = best(upS, [...srcN, ...exSrcN]) > 0, dnAny = best(dnS, [...snkN, ...exSnkN]) > 0;
       st.reason = !anyStr ? 'disconnected' : !upAny ? 'no-source' : !dnAny ? 'no-sink' : 'disconnected';
@@ -267,8 +270,12 @@ function compute(l: Layout, states: States, powered: boolean): Analysis {
       out.flowCtls.add(c.id);
     } else if (sp > 0 && canRun && extractOk) {
       st.effective = true; st.role = 'extract'; st.flow = sp * Math.min(exUp, exDn) * 0.6; out.extractQ += st.flow;
-      for (const s of [...exSrcN]) if (anyOf(upA, s.node) > 0) { const t = traceTo(upA, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); }
+      for (const s of exSrcN) if (anyOf(upA, s.node) > 0) { const t = traceTo(upA, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); }
       for (const s of exSnkN) if (anyOf(dnA, s.node) > 0) { const t = traceTo(dnA, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); }
+      out.flowCtls.add(c.id);
+    } else if (sp > 0 && canRun && recircOk) {
+      st.effective = true; st.role = 'recirc'; st.flow = sp * Math.min(exUp, supDn);
+      for (const [r, ns] of [[upA, exSrcN], [dnA, snkN]] as const) for (const s of ns) if (anyOf(r, s.node) > 0) { const t = traceTo(r, s.node); t.edges.forEach((e) => out.flowEdges.add(e)); t.ctls.forEach((x) => out.flowCtls.add(x)); out.flowCtls.add(s.c.id); }
       out.flowCtls.add(c.id);
     }
   }

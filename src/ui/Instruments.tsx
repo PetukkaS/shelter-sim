@@ -1,12 +1,13 @@
 import type { Lang, Layout, Run } from '../engine/types';
-import { P_MAX, hasSim, P_MIN, T_MAX, T_MIN, trendOf } from '../engine/physics';
+import { hasSim, T_MAX, T_MIN, trendOf } from '../engine/physics';
 import type { Trend } from '../engine/physics';
+import { PA_PER_UNIT, referencePa, roomReadings } from '../engine/atmosphere';
 import { INK, MONO } from '../render/palette';
 import { tr } from '../i18n';
 
 /**
  * Temperature and differential pressure. Restrained analogue dials in the manual's paper-and-ink style.
- * They show the simulated environment only: they never read equipment positions, mode requirements or the card.
+ * The pressure dial is in Pa. They show the simulated environment only: they never read equipment positions, mode requirements or the card.
  * Scales are relative and illustrative (see docs/SIMULATION.md).
  */
 const A0 = -120, A1 = 120; // dial sweep in degrees from straight up
@@ -16,7 +17,7 @@ const arc = (a0: number, a1: number, r: number) => { const [x0, y0] = pt(a0, r),
 
 interface DialProps {
   id: string; title: string; sub: string; value: number; lo: number; hi: number; major: number; minor: number; label: (v: number) => string;
-  reading: string; trend: Trend; trendText: string; zero?: number;
+  reading: string; trend: Trend; trendText: string; zero?: number; note?: string;
 }
 function Dial(p: DialProps) {
   const ang = (v: number) => A0 + ((Math.min(p.hi, Math.max(p.lo, v)) - p.lo) / (p.hi - p.lo)) * (A1 - A0);
@@ -39,7 +40,7 @@ function Dial(p: DialProps) {
         <text y={35.4} x={-4} textAnchor="middle" fontFamily={MONO} fontSize={8.4} fontWeight={700} fill={INK}>{p.reading}</text>
         <text y={35.4} x={13} textAnchor="middle" fontFamily={MONO} fontSize={9} fill={INK} data-testid={`trend-${p.id}`} data-trend={p.trend}>{p.trend > 0 ? '▲' : p.trend < 0 ? '▼' : '•'}</text>
       </svg>
-      <figcaption><span>{p.title}</span><small>{p.trendText}</small></figcaption>
+      <figcaption><span>{p.title}</span><small>{p.trendText}</small>{p.note && <small data-testid={`dial-note-${p.id}`}>{p.note}</small>}</figcaption>
     </figure>
   );
 }
@@ -48,12 +49,16 @@ export function Instruments({ layout, run, lang }: { layout: Layout; run: Run; l
   if (!hasSim(layout) || !run.env) return null;
   const tr0 = trendOf(layout, run);
   const tt = (t: Trend) => (t > 0 ? tr(lang, 'rising') : t < 0 ? tr(lang, 'falling') : tr(lang, 'steady'));
-  const p = run.env.p, T = run.env.T;
-  const pRel = Math.round(p * 100);
+  const T = run.env.T;
+  // Actual pressure of the reference (largest) room. `env.p` is the same value in units of 100 Pa, limited to a range.
+  const pa = run.air ? referencePa(layout, run.air) : run.env.p * PA_PER_UNIT;
+  const shown = Math.round(pa) || 0;
+  const rooms = roomReadings(layout, run);
+  const ref = rooms.length > 1 ? rooms.reduce((a, b) => (b.volume > a.volume ? b : a)) : null;
   return (
     <aside className="instr" data-ui="1" data-testid="instruments" aria-label={tr(lang, 'instruments')}>
-      <Dial id="pressure" title={tr(lang, 'pressure')} sub={tr(lang, 'relScale')} value={p * 100} lo={P_MIN * 100 - 0} hi={P_MAX * 100} major={25} minor={5} zero={0}
-        label={(v) => String(Math.round(v))} reading={`${pRel > 0 ? '+' : ''}${pRel}`} trend={tr0.p} trendText={tt(tr0.p)} />
+      <Dial id="pressure" title={tr(lang, 'pressure')} sub="Pa" value={pa} lo={-50} hi={150} major={50} minor={10} zero={0}
+        label={(v) => String(Math.round(v))} reading={`${shown > 0 ? '+' : ''}${shown}`} trend={tr0.p} trendText={`Pa · ${tt(tr0.p)}`} note={ref?.name[lang]} />
       <Dial id="temperature" title={tr(lang, 'temperature')} sub="°C" value={T} lo={T_MIN} hi={T_MAX} major={5} minor={1}
         label={(v) => String(Math.round(v))} reading={`${T.toFixed(1)}`} trend={tr0.T} trendText={tt(tr0.T)} />
     </aside>

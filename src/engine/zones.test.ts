@@ -3,7 +3,6 @@ import { addControl } from './editorOps';
 import { mount } from './walls';
 import { mergeRooms, removeWall } from './plan';
 import { startRun, tick } from './engine';
-import { equilibrium } from './physics';
 import { EXTERIOR, conductance, linkFlux, markerEnabled, markerMass, pulse, simulateMarker, stepMarker, zoneGraph } from './zones';
 import { twoRoomFixture } from '../data/fixtures';
 import { BUNDLED } from '../data';
@@ -124,7 +123,7 @@ describe('marker isolation and invariants', () => {
       const next = stepMarker(l, states, m, 0.05);
       out += Math.abs(fx) * 0.05; m = next;
     }
-    // explicit Euler with substeps: the flux sampled at the start of each 0.05 s step matches to first order
+    // the flux sampled at the start of each 0.05 s step matches the implicit step to first order
     expect(30 - markerMass(l, m)).toBeCloseTo(out, 1);
   });
   it('a one-way device carries the marker only the allowed way', () => {
@@ -164,15 +163,16 @@ describe('engine integration and separation from the shelter model', () => {
     expect(run.marker!.c.b).toBeGreaterThan(0);
     expect(run.marker!.t).toBeCloseTo(30, 6);
   });
-  it('transfer devices do not change the shelter pressure model or the rules fingerprint', () => {
+  it('a transfer device between two rooms keeps the rules fingerprint and only evens out those two rooms', () => {
     const school = BUNDLED.find((b) => b.id === 'koulu')!;
     const td = school.controls.find((c) => c.kind === 'transferdamper')!;
     expect(td).toBeTruthy();
     const without = { ...school, controls: school.controls.filter((c) => c.id !== td.id) };
     expect(layoutFingerprint(school)).toBe(layoutFingerprint(without));
     const open = (s: Layout) => startRun({ ...s, controls: s.controls.map((c) => (c.id === td.id ? { ...c, initial: 'open' } : c)) });
-    expect(open(school).env).toEqual(startRun(without).env);
-    expect(equilibrium(school, open(school))).toEqual(equilibrium(without, startRun(without)));
+    const pa = (r: { air?: { p: Record<string, number> } }) => Math.abs(r.air!.p.pukuA - r.air!.p.pukuB);
+    expect(pa(open(school))).toBeLessThanOrEqual(pa(startRun(without)) + 1e-9);
+    expect(open(school).env!.p).toBeCloseTo(startRun(without).env!.p, 3);
   });
   it('bundled examples: the school has a controllable transfer opening, the rock hall several zones', () => {
     const school = zoneGraph(BUNDLED.find((b) => b.id === 'koulu')!);

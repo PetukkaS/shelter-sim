@@ -1,9 +1,10 @@
 import type { NamesMode } from './engine/names';
 import { importJson, exportJson, roundTrips } from './engine/io';
-import { challengeFingerprint, layoutFingerprint, priorRules } from './engine/fingerprint';
+import { challengeFingerprint, layoutFingerprint } from './engine/fingerprint';
 import { activeModeHolds, startRun, withDerived } from './engine/engine';
-import { equilibrium, hasSim, sanitiseEnv } from './engine/physics';
-import type { Layout, Run } from './engine/types';
+import { sanitiseAir } from './engine/atmosphere';
+import { dialOf, hasSim, sanitiseEnv, steadyState } from './engine/physics';
+import type { Challenge, Layout, Run } from './engine/types';
 
 /** Storage keys keep the original namespace so existing browsers keep their data. */
 const NS = 'shelter-sim:v1:';
@@ -18,7 +19,14 @@ function del(k: string) { try { localStorage.removeItem(NS + k); } catch { /* ig
 
 /* ----------------------------------------------------------------------------- run saves */
 
-export const SAVE_VERSION = 2;
+/**
+ * v3 (v1.7): a run stores the pressure of every room (`air`). v2 stored one shelter-level value from another model, so its
+ * environment is not reused. Positions, history and completion of a v2 save stay valid when the rules are unchanged.
+ */
+export const SAVE_VERSION = 3;
+const RULES_COMPATIBLE = [2, SAVE_VERSION];
+/** Does the goal of a challenge measure pressure or temperature? Then progress made under the old air model means nothing. */
+const measuresEnv = (c: Challenge): boolean => JSON.stringify([c.extra, c.milestones]).includes('"t":"env"');
 
 export interface SaveBlob {
   mode: 'free' | 'challenge';
@@ -37,7 +45,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object
  * Reconcile a stored run with the current definitions.
  * Valid parts are kept, anything the rules no longer support is reset or recomputed.
  */
-export function reconcileRun(layout: Layout, r0: unknown, trustedFp: boolean): Run | null {
+export function reconcileRun(layout: Layout, r0: unknown, trustedFp: boolean, keepAir = true): Run | null {
   if (!isObj(r0) || !isObj(r0.states)) return null;
   const r = r0 as unknown as Run;
   const ch = r.challengeId ? layout.challenges.find((c) => c.id === r.challengeId) : undefined;
@@ -64,8 +72,12 @@ export function reconcileRun(layout: Layout, r0: unknown, trustedFp: boolean): R
     broken: trustedFp ? !!r.broken : false,
   };
   run = withDerived(layout, run);
-  // The environment is kept when it is valid for this layout; otherwise it restarts in the steady state of the stored positions.
-  if (hasSim(layout)) run = { ...run, env: sanitiseEnv(r.env) ?? equilibrium(layout, run) }; else delete run.env;
+  // Stored pressures are kept when they fit this layout; otherwise the air restarts in the steady state of the stored positions.
+  if (hasSim(layout)) {
+    const now = steadyState(layout, run), env = sanitiseEnv(r.env);
+    const air = keepAir && env ? sanitiseAir(layout, r.air, now.air) : null;
+    run = { ...run, ...(air && env ? { air, env: { p: dialOf(layout, air), T: env.T } } : now) };
+  } else { delete run.env; delete run.air; }
   // The synthetic event clock only survives when it lies inside the stored simulated time.
   run = { ...run, reverseAt: typeof r.reverseAt === 'number' && Number.isFinite(r.reverseAt) && r.reverseAt >= 0 && r.reverseAt <= run.simMs ? r.reverseAt : null };
   // Even with a matching fingerprint an active mode must still hold; recompute rather than trust.
@@ -81,16 +93,16 @@ export function loadSave(layout: Layout): LoadedSave | null {
   try { b = JSON.parse(t) as StoredSave; } catch { return null; }
   if (!isObj(b)) return null;
   const dropped: string[] = [];
-  const prior = priorRules(layout);
-  const sameRules = b.v === SAVE_VERSION && (b.fp === layoutFingerprint(layout) || (!!prior && b.fp === layoutFingerprint(prior)));
+  const known = RULES_COMPATIBLE.includes(b.v ?? 1), sameAir = b.v === SAVE_VERSION;
+  const sameRules = known && b.fp === layoutFingerprint(layout);
   if (!sameRules) dropped.push('rules');
-  const free = reconcileRun(layout, b.free, sameRules);
+  const free = reconcileRun(layout, b.free, sameRules, sameAir);
   if (!free) return null;
   // A challenge run survives only if the very same challenge definition produced it.
   const stored = isObj(b.ch) ? (b.ch as unknown as Run) : null;
   const chDef = stored?.challengeId ? layout.challenges.find((c) => c.id === stored.challengeId) : undefined;
-  const chTrusted = !!chDef && b.v === SAVE_VERSION && (b.chFp === challengeFingerprint(layout, chDef) || (!!prior && b.chFp === challengeFingerprint(prior, chDef)));
-  let ch = reconcileRun(layout, b.ch, chTrusted);
+  const chTrusted = !!chDef && known && (sameAir || !measuresEnv(chDef)) && b.chFp === challengeFingerprint(layout, chDef);
+  let ch = reconcileRun(layout, b.ch, chTrusted, sameAir);
   if (stored && !chTrusted) dropped.push('challenge');
   if (ch && !chTrusted) ch = startRun(layout, ch.challengeId); // restart: partial progress under old rules means nothing
   const ids = new Set(layout.challenges.map((c) => c.id));

@@ -16,9 +16,12 @@ if (!base) {
 const out = process.env.OUT ?? 'e2e/out';
 fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
-let passed = 0;
+// SHARD=1/3 runs every third check, so that the suite can run in parallel processes. Unset runs everything.
+const [shard, shards] = (process.env.SHARD ?? '1/1').split('/').map(Number);
+let passed = 0, seen = 0;
 const results = [];
 async function check(name, fn, { real = false } = {}) {
+  if (seen++ % shards !== shard - 1) return;
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
   const page = await ctx.newPage();
   const errs = [];
@@ -32,6 +35,7 @@ async function check(name, fn, { real = false } = {}) {
     passed++; results.push(['PASS', name]);
   } catch (e) {
     results.push(['FAIL', name + ' :: ' + (e.message ?? e).toString().split('\n')[0]]);
+    if (process.env.VERBOSE) console.log(name, e.stack);
     await page.screenshot({ path: `${out}/fail-${name.replace(/\W+/g, '_')}.png` }).catch(() => {});
   }
   await ctx.close();
@@ -580,9 +584,10 @@ await check('v1.3 real clock: a change is saved by itself and a reload restores 
 
 await (await import('./checks14.mjs')).default({ check, assert, fs, base, stage, ctl, stateOf, goTo, setTo, request, adv, run, activateBtn, saveOf, KEY, PROOFS: JSON.parse(fs.readFileSync('e2e/out/proofs.json', 'utf8')), FIXTURES: JSON.parse(fs.readFileSync('e2e/out/fixtures.json', 'utf8')), seedUser, noOverflow, out });
 await (await import('./checks15.mjs')).default({ check, assert, fs, base, stage, FIXTURES2: JSON.parse(fs.readFileSync('e2e/out/fixtures2.json', 'utf8')), out });
-await (await import('./checks16.mjs')).default({ check, assert, goTo, ctl, stateOf, adv, run, out });
+await (await import('./checks16.mjs')).default({ check, assert, goTo, ctl, stateOf, setTo, adv, run, out });
 
 await (await import('./checks161.mjs')).default({ check, assert, fs, stage, ctl, stateOf, setTo, request, adv, run, activateBtn, openEditor, roomAt, noOverflow, out });
+await (await import('./checks17.mjs')).default({ check, assert, fs, stage, ctl, stateOf, setTo, request, adv, run, activateBtn, openEditor, roomAt, goTo, gotoChallenge, out });
 
 await browser.close();
 for (const r of results) console.log(r.join('  '));

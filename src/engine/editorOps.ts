@@ -1,7 +1,8 @@
 import { detachControl } from './netOps';
 import { CONTROL_KINDS, DECOR_KINDS, isInertKind } from './kinds';
 import { LIMITS } from './limits';
-import type { Challenge, Control, ControlKind, DecorKind, Layout, Light, Line, Pred, SimDef } from './types';
+import { predControls } from './engine';
+import type { Challenge, Control, ControlKind, DecorKind, Layout, Light, Line, Mode, Pred, SimDef } from './types';
 
 export const GRID = 10;
 export const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -23,7 +24,7 @@ export const newLayoutId = () => `u-${Date.now().toString(36)}${Math.floor(Math.
 
 export function blankLayout(): Layout {
   return {
-    schema: 8, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
+    schema: 9, id: newLayoutId(), name: { fi: 'Uusi suoja', en: 'New shelter' }, fictional: true,
     world: { w: 1200, h: 800 }, rooms: [], walls: [], openings: [],
     decor: [{ id: 'indikaattori', kind: 'indicator', x: 600, y: 50, rot: 0 }],
     groups: [], controls: [], modes: [], challenges: [],
@@ -78,15 +79,31 @@ const mapPred = (p: Pred, f: (id: string) => string): Pred => {
     default: return p;
   }
 };
+const mapKeys = <T,>(o: Record<string, T>, f: (id: string) => string): Record<string, T> => Object.fromEntries(Object.entries(o).map(([k, v]) => [f(k), v]));
+const modeRefs = (m: Mode, f: <T>(o: Record<string, T>) => Record<string, T>): Mode => {
+  const { permits, temporary, ...rest } = m;
+  const p = permits ? f(permits) : {}, t = temporary ? f(temporary) : {};
+  return { ...rest, requires: f(m.requires), ...(Object.keys(p).length ? { permits: p } : {}), ...(Object.keys(t).length ? { temporary: t } : {}) };
+};
+/** Remove what a mode says about objects that `keep` rejects. A condition that names one of them goes as a whole. */
+export function pruneMode(m: Mode, keep: (id: string) => boolean): Mode {
+  const { condition, ...rest } = modeRefs(m, (o) => Object.fromEntries(Object.entries(o).filter(([k]) => keep(k))));
+  return { ...rest, ...(condition && predControls(condition).every(keep) ? { condition } : {}) };
+}
+/** Set one cell of the mode matrix: a required state, or '' for unconstrained. Replaces accepted alternatives of that object. */
+export function setRequirement(m: Mode, cid: string, sid: string): Mode {
+  const n = modeRefs(m, (o) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== cid)));
+  return sid === '' ? n : { ...n, requires: { ...n.requires, [cid]: sid } };
+}
 export const predsOf = (c: Challenge): Pred[] => [...(c.extra ? [c.extra] : []), ...(c.milestones ?? []).map((m) => m.when)];
 
 export function renameControl(l: Layout, from: string, to: string): Layout {
   const f = (id: string) => (id === from ? to : id);
-  const rk = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [f(k), v]));
+  const rk = (o: Record<string, string>) => mapKeys(o, f);
   return {
     ...l,
     controls: l.controls.map((c) => { const r = c.id === from ? { ...c, id: to } : c; return r.observe ? { ...r, observe: { ...r.observe, rules: r.observe.rules.map((q) => ({ ...q, when: rk(q.when) })) } } : r; }),
-    modes: l.modes.map((m) => ({ ...m, requires: rk(m.requires) })),
+    modes: l.modes.map((m) => ({ ...modeRefs(m, (o) => mapKeys(o, f)), ...(m.condition ? { condition: mapPred(m.condition, f) } : {}) })),
     ...(l.lines ? { lines: l.lines.map((ln) => ({ ...ln, cabinet: f(ln.cabinet), members: ln.members.map((m) => ({ ...m, c: f(m.c) })), ...(ln.links ? { links: ln.links.map(([a, b]) => [f(a), f(b)] as [string, string]) } : {}), ...(ln.pos ? { pos: Object.fromEntries(Object.entries(ln.pos).map(([k, v]) => [f(k), v])) } : {}) })) } : {}),
     ...(l.power ? { power: { generator: f(l.power.generator) } } : {}),
     ...(l.sim ? { sim: mapSim(l.sim, f) } : {}),
@@ -107,7 +124,7 @@ export function deleteControl(l0: Layout, id: string): Layout {
     ...l, controls: l.controls.filter((c) => c.id !== id).map((c) => (c.observe
       ? { ...c, observe: { ...c.observe, rules: c.observe.rules.filter((r) => !(id in r.when)) } }
       : c)),
-    modes: l.modes.map((m) => ({ ...m, requires: drop(m.requires) })),
+    modes: l.modes.map((m) => modeRefs(m, (o) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== id)))),
     challenges: l.challenges.map((c) => ({ ...c, start: drop(c.start) })),
     // A deleted cabinet takes its line card with it; a deleted member leaves its line.
     ...(l.lines ? { lines: (l.net ? l.lines.map((ln) => (ln.cabinet === id ? { ...ln, cabinet: '' } : ln)) : l.lines.filter((ln) => ln.cabinet !== id)).map((ln) => ({ ...ln, members: ln.members.filter((m) => m.c !== id), ...(ln.links ? { links: ln.links.filter(([a, b]) => a !== id && b !== id) } : {}), ...(ln.pos ? { pos: Object.fromEntries(Object.entries(ln.pos).filter(([k]) => k !== id)) } : {}) })) } : {}),

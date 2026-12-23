@@ -1,4 +1,5 @@
-import { air, base, ch, ctrl, dec, junction, L, line, mode, mountOn, room, sewer, water } from './build';
+import { air, base, ch, ctrl, dec, junction, L, line, mountOn, room, sewer, water } from './build';
+import { shelterModes } from './modes';
 import { withDrive } from '../engine/drive';
 import type { Control, Layout } from '../engine/types';
 
@@ -9,11 +10,12 @@ import type { Control, Layout } from '../engine/types';
  * the valve and the ventilation unit splits into a bypass damper and a filter and joins again at the supply terminal.
  * Equipment, numbering and the four operating columns are invented for play and describe no real facility or procedure.
  */
-// WV1 is the one external opening that no duct or valve accounts for, and it can be closed by hand: every mode requires
-// it shut (a game assumption, see docs/equipment-sources.md).
+// WV1 is the one external opening that no duct or valve accounts for, and it can be closed by hand: it is treated like
+// a hatch (a game assumption, see docs/equipment-sources.md).
 const DOORS = { PO1: 'closed', KO1: 'closed', PL1: 'closed', WV1: 'closed' };
+// Start positions. What each mode requires or permits is in modes.ts.
 const READY = { ...DOORS, IK1: 'low', PE1: 'open', PE2: 'open', SU1: 'idle', VA1: 'open', VG1: 'off', VV1: 'open', VJ1: 'open' };
-const BYPASS = { ...DOORS, IK1: 'high', PE1: 'open', PE2: 'open', SU1: 'idle', VA1: 'open', VV1: 'open', VJ1: 'open' };
+const BYPASS = { ...DOORS, IK1: 'high', PE1: 'open', PE2: 'open', SU1: 'idle', VA1: 'open', VV1: 'open', VJ1: 'closed' };
 const SEALED = { ...DOORS, IK1: 'off', PE1: 'closed', PE2: 'closed', VA1: 'closed', VV1: 'closed', VJ1: 'closed' };
 const FILTER = { ...DOORS, IK1: 'high', PE1: 'closed', PE2: 'half', SU1: 'inline', VA1: 'open', VV1: 'closed', VJ1: 'closed' };
 const REST = { SK1: 'mains', VG1: 'off', SU1: 'idle' };
@@ -39,7 +41,7 @@ const panel: Control = {
 };
 
 const START: Record<string, string> = { ...READY, SK1: 'mains' };
-const P_FILTER = { t: 'env', k: 'p', op: '>=', v: 0.3 } as const;
+const P_FILTER = { t: 'env', k: 'p', op: '>=', v: 0.5 } as const;
 
 let l: Layout = base({
   id: 'kerrostalo',
@@ -96,27 +98,22 @@ let l: Layout = base({
   power: { generator: 'VG1' },
   sim: { entrances: [['PO1', 'KO1']], seals: ['PL1'], electrical: 'SK1' },
   net: { edges: [], junctions: [] },
-  modes: [
-    { ...mode('valmius', 'Valmiustila', 'Readiness', READY), term: 'valmiustila' },
-    { ...mode('ohitus', 'Ohituskäyttö', 'Bypass operation', BYPASS), term: 'ohituskaytto' },
-    { ...mode('sulku', 'Sulkukäyttö', 'Sealed operation', SEALED), term: 'sulkukaytto' },
-    { ...mode('suodatus', 'Suodatuskäyttö', 'Filtered operation', FILTER), term: 'suodatuskaytto' },
-  ],
+  modes: shelterModes({ openings: ['PO1', 'KO1', 'PL1', 'WV1'], filters: ['SU1'] }),
   challenges: [
     ch({
-      id: 'sulku', title: L('Valmiustilasta sulkukäyttöön', 'From readiness to sealed operation'), target: 'sulku', startMode: 'valmius', start: { ...READY, ...REST },
+      id: 'sulku', title: L('Valmiustilasta sulkukäyttöön', 'From readiness to sealed operation'), target: 'sulku', startMode: 'valmius', start: { ...REST, ...READY },
       hint: L('Pyydä sulkukäyttö ja tutki suoja.', 'Request sealed operation and inspect the shelter.'),
     }),
     ch({
-      id: 'suodatus', title: L('Sulkukäytöstä suodatuskäyttöön', 'From sealed to filtered operation'), target: 'suodatus', startMode: 'sulku', start: { ...SEALED, ...REST },
+      id: 'suodatus', title: L('Sulkukäytöstä suodatuskäyttöön', 'From sealed to filtered operation'), target: 'suodatus', startMode: 'sulku', start: { ...REST, ...SEALED },
       extra: P_FILTER, hint: L('Paine-eron on noustava ennen aktivointia.', 'The differential pressure has to rise before activation.'),
     }),
     ch({
-      id: 'sahkokatko', title: L('Suodatuskäyttö sähkökatkossa', 'Filtered operation in a blackout'), target: 'suodatus', startMode: 'ohitus', start: { ...BYPASS, ...REST },
+      id: 'sahkokatko', title: L('Suodatuskäyttö sähkökatkossa', 'Filtered operation in a blackout'), target: 'suodatus', startMode: 'ohitus', start: { ...REST, ...BYPASS },
       extra: P_FILTER, blackoutAt: 10, hint: L('Sähkö katkeaa. Tarkkaile mittareita.', 'Mains power will fail. Watch the instruments.'),
     }),
     ch({
-      id: 'valmius', title: L('Suodatuskäytöstä takaisin valmiustilaan', 'Back to readiness from filtered operation'), target: 'valmius', startMode: 'suodatus', start: { ...FILTER, ...REST },
+      id: 'valmius', title: L('Suodatuskäytöstä takaisin valmiustilaan', 'Back to readiness from filtered operation'), target: 'valmius', startMode: 'suodatus', start: { ...REST, ...FILTER },
       hint: L('Palauta suoja valmiustilaan.', 'Return the shelter to readiness.'),
     }),
   ],

@@ -46,9 +46,15 @@ export function withClosable(c: Control, on: boolean): Control {
 
 /** Length of the synthetic reverse event, simulated seconds. Fixture value, not a real event model. */
 export const EVENT_S = 12;
-/** Relative conductance of a fully open passage, and how strongly an open passage admits the synthetic event. Game values. */
-export const G_DEV = 0.5;
-export const EV_GAIN = 0.6;
+/**
+ * A relief device opens over a narrow band just below its threshold and is fully open at the threshold, so it holds the
+ * pressure instead of chattering. Band width on the relative scale (0.005 = 0.5 Pa). Game value.
+ */
+export const RELIEF_BAND = 0.005;
+export function reliefFraction(c: Control, p: number): { fraction: number; slope: number } {
+  const f = (p - paramsOf(c).threshold + RELIEF_BAND) / RELIEF_BAND;
+  return f <= 0 ? { fraction: 0, slope: 0 } : f >= 1 ? { fraction: 1, slope: 0 } : { fraction: f, slope: 1 / RELIEF_BAND };
+}
 
 export const DEFAULT_PARAMS: DeviceParams = { threshold: 0.4, delay: 2, residual: 0, recovery: 'auto', recoveryTime: 6 };
 
@@ -135,12 +141,12 @@ export function deviceState(c: Control, p: number, simMs: number, reverseAt: num
 
 function autoState(c: Control, p: number, simMs: number, reverseAt: number | null | undefined): DeviceState {
   const q = paramsOf(c);
-  const relieving = hasRelief(c.kind) && p >= q.threshold;
+  const relief = hasRelief(c.kind) ? reliefFraction(c, p).fraction : 0, relieving = relief > 0;
   // Normal (no event) passage
-  const normal = c.kind === 'backflow' ? 1 : relieving ? 1 : q.residual;
+  const normal = c.kind === 'backflow' ? 1 : q.residual + (1 - q.residual) * relief;
   const dt = eventTime(simMs, reverseAt);
   const base = (f: number): DeviceState => ({
-    phase: f >= 0.999 ? 'open' : f <= 0 ? 'closed' : 'residual', fraction: f, progress: 0,
+    phase: f >= 0.999 || relieving ? 'open' : f <= 0 ? 'closed' : 'residual', fraction: f, progress: 0,
     direction: f > 0 && (c.kind === 'backflow' ? p > 0.02 : relieving) ? 'outward' : 'unknown', eventActive: false,
   });
   if (!hasClosure(c.kind) || dt === null) {
@@ -154,9 +160,14 @@ function autoState(c: Control, p: number, simMs: number, reverseAt: number | nul
     const f = normal + (q.residual - normal) * prog;
     return { phase: 'closing', fraction: f, progress: prog, direction: f > 0 ? 'event' : 'unknown', eventActive: evOn };
   }
-  const recovered = q.recovery === 'auto' && dt >= Math.max(EVENT_S, q.delay) + q.recoveryTime;
-  if (recovered) return { ...base(normal), eventActive: false };
+  if (recoveredAt(c, dt)) return { ...base(normal), eventActive: false };
   return { phase: q.residual > 0 ? 'residual' : 'closed', fraction: q.residual, progress: 1, direction: evOn && q.residual > 0 ? 'event' : 'unknown', eventActive: evOn };
+}
+
+/** Has a closing device reopened by itself `t` seconds after the event started? */
+export function recoveredAt(c: Control, t: number): boolean {
+  const q = paramsOf(c);
+  return q.recovery === 'auto' && t >= Math.max(EVENT_S, q.delay) + q.recoveryTime;
 }
 
 export const PHASE_LABEL: Record<Phase, L10n> = {

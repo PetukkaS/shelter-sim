@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Lang, Layout, Run } from '../engine/types';
-import { challengeOf, transitionOf } from '../engine/engine';
+import { challengeOf, modeStatus, outstandingOf, outstandingText, transitionOf } from '../engine/engine';
 import type { Transition } from '../engine/engine';
 import { lt, tr } from '../i18n';
 import type { UiKey } from '../i18n';
@@ -27,6 +27,11 @@ export function ModeBar(p: Props) {
   const active = layout.modes.find((m) => m.id === run.activeMode);
   const t = transitionOf(layout, run);
   const fails = run.failures;
+  const st = modeStatus(layout, run);
+  const open = outstandingOf(layout, run);
+  const fi = lang === 'fi';
+  const modeName = (id: string) => layout.modes.find((m) => m.id === id)?.name[lang] ?? id;
+  const measured = open?.env.filter((e) => e.k === 'p' && e.met).map((e) => ` (${fi ? 'vaatimus' : 'required'} ${e.op === '>=' ? '≥' : '≤'} ${Math.round(e.need)} Pa)`).join('') ?? '';
   return (
     <section className="modebar" data-ui="1" data-guide="modebar" data-testid="modebar" aria-label={tr(lang, p.mode === 'challenge' ? 'challenge' : 'free')}>
       <div className="mb-row">
@@ -61,6 +66,15 @@ export function ModeBar(p: Props) {
           ) : <button onClick={p.onReset}>{tr(lang, 'reset')}</button>}
         </div>
       </div>
+      {open && (
+        <dl className="modestatus" data-testid="mode-status" aria-live="polite">
+          <div><dt>{fi ? 'Pyydetty' : 'Requested'}</dt><dd data-testid="ms-requested">{modeName(st.requested!)}{st.active === st.requested ? (fi ? ' (aktiivinen)' : ' (active)') : ''}</dd></div>
+          <div><dt>{fi ? 'Laitteet' : 'Equipment'}</dt><dd data-testid="ms-config" data-ok={open.positions === 0 ? '1' : '0'}>{open.positions === 0 ? `✓ ${fi ? 'asennot tilan mukaiset' : 'positions match the mode'}` : (fi ? `${open.positions} poikkeaa` : `${open.positions} differ`)}</dd></div>
+          {st.atmosphere && <div><dt>{fi ? 'Mitattu' : 'Measured'}</dt><dd data-testid="ms-air">{fi ? 'Paine-ero' : 'Pressure'} {Math.round(st.atmosphere.p * 100) || 0} Pa{measured}</dd></div>}
+          <div><dt>{fi ? 'Aktivointiehdot' : 'Activation'}</dt>
+            <dd data-testid="ms-open" data-ok={st.satisfied?.positions && st.satisfied.conditions ? '1' : '0'}>{st.satisfied?.positions && st.satisfied.conditions ? `✓ ${fi ? 'täyttyvät' : 'met'}` : outstandingText(open).map((x) => x[lang]).join(' · ') || (fi ? 'ei ehtoja' : 'no conditions')}</dd></div>
+        </dl>
+      )}
       {p.sim && <div className="mb-row mb-sim" data-testid="simbar"><span className="k">{tr(lang, 'simulation')}</span>{p.sim}</div>}
       {fails && fails.length > 0 && (
         <div className="fail" role="alert" data-testid="fail">

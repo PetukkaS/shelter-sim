@@ -24,13 +24,15 @@ export function hash53(s: string): string {
 
 /**
  * Gameplay definition only: object IDs, their state IDs and initial state, mode requirements.
+ * Fields added in schema 9 count only when present, so older definitions keep their fingerprint.
  * Names, labels, positions, artwork kind, rooms and decoration are cosmetic and excluded.
  */
 function rules(l: Layout) {
   const base = {
-    // Transfer devices are air-zone links only (v1.6): they never change the rules, so old saves keep their progress.
+    // Transfer devices were added as air-zone links (v1.6) and no mode or goal of the bundled shelters reads them, so old saves keep their progress.
     controls: l.controls.filter((c) => c.kind !== 'transfer' && c.kind !== 'transferdamper').map((c) => ({ id: c.id, initial: c.initial, states: c.states.map((s) => s.id), observe: c.observe })).sort((a, b) => a.id.localeCompare(b.id)),
-    modes: l.modes.map((m) => ({ id: m.id, requires: m.requires })),
+    modes: l.modes.map((m) => ({ id: m.id, requires: m.requires, permits: m.permits, temporary: m.temporary, condition: m.condition })),
+    leakage: l.leakage,
   };
   // The drawn network decides the simulated response, so it is part of the rules. Legacy layouts keep their old fingerprint.
   if (!l.net) return base;
@@ -45,16 +47,6 @@ function rules(l: Layout) {
   };
 }
 export const layoutFingerprint = (l: Layout): string => hash53(canon(rules(l)));
-
-/**
- * The same layout under the rules of an earlier release, when the only change added requirements. A save made under
- * those rules stays trusted (active mode, completion and challenge progress); the active mode is re-checked on load.
- * v1.6.1: the bundled apartment's modes now also require the wall vent WV1 closed.
- */
-export function priorRules(l: Layout): Layout | null {
-  if (!l.bundled || l.id !== 'kerrostalo') return null;
-  return { ...l, modes: l.modes.map((m) => { const { WV1: _w, ...requires } = m.requires; void _w; return { ...m, requires }; }) };
-}
 
 /** A challenge run is valid only against the same challenge text and the same rules it was played under. */
 export function challengeFingerprint(l: Layout, ch: Challenge): string {

@@ -141,8 +141,14 @@ export interface Mode {
   id: string; name: L10n;
   /** Optional label from the ministry terminology. It classifies the mode, it never defines what equipment must do. */
   term?: TermId;
-  /** control id -> required state id. Missing control = unconstrained. */
+  /** control id -> required state id (mandatory). A control in none of these fields is unconstrained. */
   requires: Record<string, string>;
+  /** control id -> accepted states (schema 9). Any of them satisfies the mode; the first is the usual one. */
+  permits?: Record<string, string[]>;
+  /** control id -> further states tolerated while the mode is already active, e.g. a drain opened for use (schema 9). */
+  temporary?: Record<string, string[]>;
+  /** Positions that depend on each other (schema 9): only `is`, `and`, `or`, `not`, `count` and `same`. */
+  condition?: Pred;
 }
 
 // Tiny typed predicate vocabulary. Data only, never evaluated as code.
@@ -224,7 +230,7 @@ export interface SimDef {
 }
 
 export interface Layout {
-  schema: 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  schema: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
   id: string; name: L10n; fictional: boolean; bundled?: boolean;
   blurb?: L10n;
   world: { w: number; h: number };
@@ -240,17 +246,23 @@ export interface Layout {
   scale?: number;
   /** Default ceiling height in metres (schema 8). */
   height?: number;
+  /** Shell leakage in cm2 per m2 of exterior wall (schema 9). Missing = the documented default, 0 = perfectly tight. */
+  leakage?: number;
   /** Logical rooms made of merged cells (schema 8). */
   spaces?: Space[];
 }
 
-/** Illustrative environment: p is relative differential pressure (0 = equalised with outside), T is an illustrative temperature in degrees C. */
+/** Pressures of the air model in Pa relative to the outside, by room id and duct node (v1.7). See atmosphere.ts. */
+export interface AirState { p: Record<string, number> }
+/** Instrument reading: p is the pressure of the largest room (1 = 100 Pa, limited to the dial), T an illustrative temperature in degrees C. */
 export interface EnvState { p: number; T: number }
 
 export interface Run {
   states: Record<string, string>;
   /** Simulated environment. Present only when the layout defines `sim`. Evolves with time, independent of Aktivoi. */
   env?: EnvState;
+  /** Pressure of every room and duct. Changes only through calculated flows, never through a mode. */
+  air?: AirState;
   activeMode: string | null;
   requestedMode: string | null;
   challengeId: string | null;

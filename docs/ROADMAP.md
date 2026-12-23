@@ -11,7 +11,7 @@ or instructor tools. Preserve the existing React/TypeScript engine, Vite
 and GitHub Pages path /shelter-sim/. Implement working slices in
 sequence, each with a separate commit. No rewrite.
 
-## Status (2026-12-17)
+## Status (2026-12-23)
 
 | Milestone | State |
 | --- | --- |
@@ -20,6 +20,8 @@ sequence, each with a separate commit. No rewrite.
 | v0.9 lines, editor, blackout | done |
 | v1.0 | released from PR #1 |
 | v1.1 gameplay realism: darkness, line card document, instruments, simulation | implemented, see CHANGELOG |
+| v1.2 to v1.6 ducts, equipment, guided exercise, editor, air zones | released, see CHANGELOG |
+| v1.7 room air simulation, map layers, readings, editor settings | released (2026-12-23) |
 
 Open items: semantic zoom (Codex visual note), editor panel files are large, real-device touch testing, and the release decision itself.
 
