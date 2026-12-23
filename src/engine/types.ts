@@ -271,6 +271,8 @@ export interface Run {
   occupants?: Record<string, number>;
   /** CO2 as a volume fraction (1e-6 = 1 ppm) by room id and duct node. Present with `air`. See co2.ts. */
   co2?: Record<string, number>;
+  /** Bounded record of CO2, pressure, flow and people over simulated time. Present with `air`. See history.ts. */
+  history?: import('./history').EnvHistory;
   /** Pressure of every room and duct. Changes only through calculated flows, never through a mode. */
   air?: AirState;
   activeMode: string | null;

@@ -23,6 +23,7 @@ import { LayerPanel, MapOverlay } from './MapLayers';
 import type { MapLayer } from './MapLayers';
 import { RoomCard } from './RoomCard';
 import { pulse as markerPulse } from '../engine/zones';
+import { setOccupants } from '../engine/occupancy';
 import { useGuide } from './useGuide';
 import { useSimClock } from './useSimClock';
 import type { SimClock } from './useSimClock';
@@ -40,7 +41,7 @@ interface Props {
   guide?: { onExit: () => void };
 }
 
-declare global { interface Window { __suojasim?: { advance: (ms: number) => void; run: () => Run; manual: boolean; flush: () => void; renders: () => number; lit: () => string[] | null; layout: () => Layout; clock: () => SimClock } } }
+declare global { interface Window { __suojasim?: { advance: (ms: number) => void; run: () => Run; manual: boolean; flush: () => void; renders: () => number; lit: () => string[] | null; layout: () => Layout; clock: () => SimClock; occupy: (zone: string, n: number) => void } } }
 
 /** Upper bound on how stale the stored copy may be while the game is running. */
 export const SAVE_INTERVAL_MS = 250;
@@ -167,9 +168,9 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
   const fl = useFlashlight({ stage: stageEl, layout, power, dark, camRef, sizeRef });
   const lit = fl.lit;
   useEffect(() => {
-    window.__suojasim = { manual, run: () => runRef.current, advance, flush, renders: () => renders.current, lit: () => (fl.lit ? [...fl.lit] : null), layout: () => layout, clock: () => clockRef.current };
+    window.__suojasim = { manual, run: () => runRef.current, advance, flush, renders: () => renders.current, lit: () => (fl.lit ? [...fl.lit] : null), layout: () => layout, clock: () => clockRef.current, occupy: (zone, n) => update((r) => setOccupants(layout, r, zone, n)) };
     return () => { delete window.__suojasim; };
-  }, [manual, advance, flush, fl.lit]);
+  }, [manual, advance, flush, fl.lit, update, layout]);
   // Nothing may stay hovered, selected or open once its object is no longer lit.
   useEffect(() => {
     if (!lit) return;

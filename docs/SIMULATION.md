@@ -85,6 +85,10 @@ Sources (figures taken from search extracts of these documents, which were not o
 
 Pause, 1x, 5x, 30x and 60x (`src/engine/clock.ts`). Speed sets how many 50 ms steps run per real second and never changes the step, so equal simulated time gives bit-identical results at every speed. Each screen update computes for at most about 16 ms per 50 ms; what does not fit is dropped, and the simulation then runs slower than chosen. Challenges and the guide run at pause or 1x, because their meters and power cuts are meant to be met in real time. The clock stands still while nothing changes.
 
+## Environmental history (v1.8)
+
+`run.history` holds CO2 (ppm), pressure (Pa), incoming air (l/s) and people per room, and the outdoor air entering the shelter. Samples start at 1 s intervals of simulated time. When the record is full (240 samples, down to 60 in shelters with many rooms), every other sample is dropped and the interval doubles, so it always covers the whole run. It is saved with the run and restarts with it. `historySeries` returns one chart line.
+
 ## Occupancy (v1.8)
 
 A whole number of people per air volume (`run.occupants`), from `Room.occupants` at the start. It affects CO2 only: no heat, moisture or movement. `Layout.capacity` is shown and compared, never enforced.
