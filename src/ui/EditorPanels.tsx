@@ -9,11 +9,12 @@ import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, connOf, isInertKind, isReadonlyKi
 import { OUT, defaultFlow, wallInfo } from '../engine/wallconn';
 import { TERMS, TERM_IDS } from '../engine/terminology';
 import { KindPreview } from './Catalogue';
-import { addLight, addLine, addMember, clone, copyLine, defaultDrawing, deleteControl, duplicateItem, moveMember, removeLight, removeLine, removeMember, renameControl, renameLine, rotate90, seedLineFromGroup, setCabinet, setPos, setTag, uniqueId, updateLight } from '../engine/editorOps';
+import { addLight, addLine, addMember, clone, copyLine, defaultDrawing, deleteControl, duplicateItem, moveMember, pruneMode, removeLight, removeLine, removeMember, renameControl, renameLine, rotate90, seedLineFromGroup, setCabinet, setPos, setRequirement, setTag, uniqueId, updateLight } from '../engine/editorOps';
 import type { Issue } from '../engine/validate';
 import { validateChallenge } from '../engine/validate';
-import { solvedAtStart } from '../engine/engine';
-import { isDoorLike } from '../engine/physics';
+import { modeControls, solvedAtStart, startFrom, stateLabel } from '../engine/engine';
+import { modeNotes } from '../engine/lines';
+import { isDoorLike } from '../engine/kinds';
 import { DEFAULT_PARAMS, PARAM_RANGE, PROVENANCE, closableKind, hasClosure, hasRelief, isClosable, isDevice, paramIssues, paramsOf, withClosable } from '../engine/devices';
 import { envRoleOf, setEnvRole } from '../engine/editorOps';
 import type { DeviceParams } from '../engine/types';
@@ -190,7 +191,7 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
     const up = (p: Partial<Control>) => commit({ ...draft, controls: draft.controls.map((x) => (x.id === c.id ? { ...x, ...p } : x)) });
     const k = CONTROL_KINDS[c.kind];
     const refsOf = [
-      ...draft.modes.filter((m) => c.id in m.requires).map((m) => `${t('tila', 'mode')} ${m.name[lang]}`),
+      ...draft.modes.filter((m) => modeControls(m).includes(c.id)).map((m) => `${t('tila', 'mode')} ${m.name[lang]}`),
       ...draft.challenges.filter((x) => c.id in x.start).map((x) => `${t('haaste', 'challenge')} ${x.id}`),
       ...draft.controls.filter((x) => x.observe?.rules.some((r) => c.id in r.when)).map((x) => `${t('lukema', 'reading')} ${x.id}`),
     ];
@@ -390,17 +391,12 @@ export function GroupsPanel({ lang, draft, commit, setSel }: PanelProps) {
 }
 
 /* ---------------------------------------------------------------- modes */
+/** Select value of a cell where the mode accepts several positions. */
+const PERMIT = '\u0000permits';
 export function ModesPanel({ lang, draft, commit, setSel, issues }: PanelProps) {
   const t = tt(lang);
-  const setReq = (mid: string, cid: string, sid: string) => commit({
-    ...draft, modes: draft.modes.map((m) => {
-      if (m.id !== mid) return m;
-      const requires = { ...m.requires };
-      if (sid === '') delete requires[cid]; else requires[cid] = sid;
-      return { ...m, requires };
-    }),
-  });
-  const missing = (m: Layout['modes'][number]) => Object.keys(m.requires).filter((c) => !draft.controls.some((x) => x.id === c));
+  const setReq = (mid: string, cid: string, sid: string) => { if (sid !== PERMIT) commit({ ...draft, modes: draft.modes.map((m) => (m.id === mid ? setRequirement(m, cid, sid) : m)) }); };
+  const missing = (m: Layout['modes'][number]) => modeControls(m).filter((c) => !draft.controls.some((x) => x.id === c));
   return (
     <div className="form wide">
       <h3>{t('Tilat ja matriisi', 'Modes and matrix')}</h3>
@@ -429,8 +425,9 @@ export function ModesPanel({ lang, draft, commit, setSel, issues }: PanelProps) 
                 <th scope="row"><button className="link" onClick={() => setSel({ type: 'control', id: c.id })}><span className="rid">{c.id}</span> {c.name[lang]}</button></th>
                 {draft.modes.map((m) => (
                   <td key={m.id}>
-                    <select aria-label={`${m.name.fi} / ${c.id}`} value={m.requires[c.id] ?? ''} onChange={(e) => setReq(m.id, c.id, e.target.value)}>
+                    <select aria-label={`${m.name.fi} / ${c.id}`} value={m.requires[c.id] ?? (m.permits?.[c.id] ? PERMIT : '')} onChange={(e) => setReq(m.id, c.id, e.target.value)}>
                       <option value="">–</option>
+                      {m.permits?.[c.id] && <option value={PERMIT}>{m.permits[c.id].map((s) => stateLabel(c, s)[lang]).join(' / ')}</option>}
                       {m.requires[c.id] && !c.states.some((s) => s.id === m.requires[c.id]) && <option value={m.requires[c.id]}>{m.requires[c.id]} ?</option>}
                       {c.states.map((s) => <option key={s.id} value={s.id}>{s.label[lang]}</option>)}
                     </select>
@@ -440,11 +437,14 @@ export function ModesPanel({ lang, draft, commit, setSel, issues }: PanelProps) 
             ))}
             {draft.modes.some((m) => missing(m).length) && (
               <tr><th colSpan={draft.modes.length + 1} className="ferr error">{t('Puuttuvia kohteita: ', 'Missing objects: ')}{draft.modes.flatMap((m) => missing(m).map((c) => `${m.name.fi}/${c}`)).join(', ')}
-                <button className="link" onClick={() => commit({ ...draft, modes: draft.modes.map((m) => ({ ...m, requires: Object.fromEntries(Object.entries(m.requires).filter(([c]) => draft.controls.some((x) => x.id === c))) })) })}>{t('Poista viitteet', 'Remove references')}</button></th></tr>
+                <button className="link" onClick={() => commit({ ...draft, modes: draft.modes.map((m) => pruneMode(m, (id) => draft.controls.some((x) => x.id === id))) })}>{t('Poista viitteet', 'Remove references')}</button></th></tr>
             )}
           </tbody>
         </table>
       </div>
+      {modeNotes(draft).map(({ mode: m, text }) => (
+        <p key={m.id} className="muted">{m.name[lang]}: {text[lang]} <button className="link" onClick={() => commit({ ...draft, modes: draft.modes.map((x) => { if (x.id !== m.id) return x; const { condition: _c, ...rest } = x; void _c; return rest; }) })}>{t('Poista ehto', 'Remove condition')}</button></p>
+      ))}
       <button className="t" disabled={draft.modes.length >= 8} onClick={() => {
         const n = draft.modes.length + 1; let id = `tila${n}`; let k = n; while (draft.modes.some((m) => m.id === id)) id = `tila${++k}`;
         commit({ ...draft, modes: [...draft.modes, { id, name: { fi: `Tila ${n}`, en: `Mode ${n}` }, requires: {} }] });
@@ -471,7 +471,7 @@ export function ChallengesPanel({ lang, draft, commit, issues }: PanelProps) {
     const first = draft.modes[0];
     const id = uniqueId({ ...draft, controls: [] }, 'haaste');
     const target = draft.modes[1]?.id ?? first?.id ?? '';
-    const n: Challenge = { id, title: { fi: `Haaste ${draft.challenges.length + 1}`, en: `Challenge ${draft.challenges.length + 1}` }, target, startMode: first && first.id !== target ? first.id : null, start: first ? { ...first.requires } : {} };
+    const n: Challenge = { id, title: { fi: `Haaste ${draft.challenges.length + 1}`, en: `Challenge ${draft.challenges.length + 1}` }, target, startMode: first && first.id !== target ? first.id : null, start: first ? startFrom(draft, first) : {} };
     commit({ ...draft, challenges: [...draft.challenges, n] }); setCur(id);
   };
   const stateVal = (c: Control) => ch?.start[c.id] ?? c.initial;
@@ -519,7 +519,7 @@ export function ChallengesPanel({ lang, draft, commit, issues }: PanelProps) {
           </div>
           <details open>
             <summary>{t('Alkutilat', 'Start states')}
-              <button className="link" onClick={(e) => { e.preventDefault(); const m = draft.modes.find((x) => x.id === ch.startMode); if (m) up({ start: Object.fromEntries(Object.entries(m.requires).filter(([c, s]) => draft.controls.find((x) => x.id === c)?.initial !== s)) }); }}>{t('kopioi aktiivisesta tilasta', 'copy from active mode')}</button>
+              <button className="link" onClick={(e) => { e.preventDefault(); const m = draft.modes.find((x) => x.id === ch.startMode); if (m) up({ start: Object.fromEntries(Object.entries(startFrom(draft, m)).filter(([c, s]) => draft.controls.find((x) => x.id === c)?.initial !== s)) }); }}>{t('kopioi aktiivisesta tilasta', 'copy from active mode')}</button>
             </summary>
             <table className="mini"><tbody>
               {draft.controls.map((c) => (

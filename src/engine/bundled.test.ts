@@ -4,13 +4,14 @@ import { blankLayout, addControl } from './editorOps';
 import { addEdge, enableNetwork, removeEdge } from './netOps';
 import { analyse } from './network';
 import { equilibrium, powerAvailable } from './physics';
-import { startRun } from './engine';
+import { positionsFor, startRun } from './engine';
 import { validateLayout } from './validate';
 import type { ControlKind, Layout, Endpoint } from './types';
 
 const settle = (l: Layout, mode: string) => {
   const r0 = startRun(l); const m = l.modes.find((x) => x.id === mode)!;
-  const run = { ...r0, states: { ...r0.states, ...m.requires } };
+  const run = { ...r0, states: positionsFor(l, m, r0.states) };
+  if (mode === 'suodatus') run.states.PE2 = 'half'; // open is accepted too, but only half open holds the pressure
   return { e: equilibrium(l, run), a: analyse(l, run.states, powerAvailable(l, run)) };
 };
 const touching = (l: Layout, kind: ControlKind) => {
@@ -30,7 +31,8 @@ describe('bundled connected shelters', () => {
       const p = Object.fromEntries(l.modes.map((m) => [m.id, settle(l, m.id).e.p]));
       expect(p.sulku).toBeCloseTo(0, 3);
       expect(p.ohitus).toBeGreaterThan(0.05);
-      expect(p.suodatus).toBeGreaterThan(0.2);
+      expect(p.suodatus).toBeGreaterThanOrEqual(0.5); // the ministry's aim of at least 50 Pa
+      expect(p.ohitus).toBeLessThan(p.suodatus);
       expect(settle(l, 'suodatus').a.supplyFiltered).toBe(true);
       expect(settle(l, 'ohitus').a.supplyFiltered).toBe(false);
     });

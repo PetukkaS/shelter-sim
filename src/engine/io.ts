@@ -5,7 +5,7 @@ import type { Anchor, BoundaryCut, DeviceParams, Endpoint, Junction, Medium, Net
 
 export const FORMAT = 'suojasim-layout';
 /** Version 5 adds the functional network (`net`), typed ports, wall anchors, boundary cuts, device parameters and optional groups. Version 4 adds the illustrative environment wiring (`sim`), line links and the `env` condition. Version 3 adds lines (linjakaappi cards), lights and the blackout timer; all optional. Version 2 adds read-only instruments, flip, mode terminology and the equipment kinds. Version 1 files still import (see docs/MIGRATION.md). */
-export const FORMAT_VERSION = 8;
+export const FORMAT_VERSION = 9;
 
 const MAX = LIMITS;
 const TERMS: string[] = ['valmiustila', 'ohituskaytto', 'sulkukaytto', 'suodatuskaytto'];
@@ -87,11 +87,27 @@ function network(x: unknown): Network {
   return { edges, junctions };
 }
 
+const POSITION_PREDS = ['is', 'and', 'or', 'not', 'count', 'same'];
+const onlyPositions = (p: Pred): boolean => POSITION_PREDS.includes(p.t) && (p.t === 'and' ? p.all.every(onlyPositions) : p.t === 'or' ? p.any.every(onlyPositions) : p.t === 'not' ? onlyPositions(p.p) : true);
+/** Optional parts of a mode (schema 9): accepted positions, temporary positions and a position condition. */
+function accepts(o: Record<string, unknown>): Pick<Mode, 'permits' | 'temporary' | 'condition'> {
+  const lists = (x: unknown): Record<string, string[]> => {
+    const src = isObj(x) ? Object.entries(x) : bad('tila: sallitut asennot');
+    if (src.length > MAX.controls) bad('tila: sallitut asennot');
+    return Object.fromEntries(src.map(([k, v]) => { const a = arr(v, 'tila: sallitut asennot', MAX.states).map((s) => id(s, 'tila')); if (!a.length) bad('tila: sallitut asennot'); return [id(k, 'tila'), a]; }));
+  };
+  const out: Pick<Mode, 'permits' | 'temporary' | 'condition'> = {};
+  if (o.permits !== undefined) { const v = lists(o.permits); if (Object.keys(v).length) out.permits = v; }
+  if (o.temporary !== undefined) { const v = lists(o.temporary); if (Object.keys(v).length) out.temporary = v; }
+  if (o.condition !== undefined) { const p = pred(o.condition, { n: 0 }); if (!onlyPositions(p)) bad('tila: ehto saa koskea vain asentoja'); out.condition = p; }
+  return out;
+}
+
 /** Whitelisting parser: copies only known fields, rejects anything else of concern. */
 export function parseLayout(raw: unknown): Layout {
   if (!isObj(raw)) return bad('Tiedosto ei ole suojamääritys');
   // Migration: schemas 1 to 4 are strict subsets of schema 5, so they are read as is and written back as 5. Nothing is converted: old links stay reference-only and a layout without `net` keeps its legacy simulation.
-  if (raw.schema !== undefined && raw.schema !== 1 && raw.schema !== 2 && raw.schema !== 3 && raw.schema !== 4 && raw.schema !== 5 && raw.schema !== 6 && raw.schema !== 7 && raw.schema !== 8) bad(`Tuntematon skeema ${String(raw.schema)}`);
+  if (raw.schema !== undefined && raw.schema !== 1 && raw.schema !== 2 && raw.schema !== 3 && raw.schema !== 4 && raw.schema !== 5 && raw.schema !== 6 && raw.schema !== 7 && raw.schema !== 8 && raw.schema !== 9) bad(`Tuntematon skeema ${String(raw.schema)}`);
   const world = isObj(raw.world) ? { w: num(raw.world.w, 'maailma', 200, 6000), h: num(raw.world.h, 'maailma', 200, 6000) } : bad('maailma puuttuu');
   const rooms: Room[] = arr(raw.rooms, 'huoneet', MAX.rooms).map((r) => {
     const o = isObj(r) ? r : bad('huone');
@@ -134,7 +150,7 @@ export function parseLayout(raw: unknown): Layout {
       ...(isObj(o.note) ? { note: l10n(o.note, 'huomautus') } : {}), ...(observe ? { observe } : {}), states, initial: id(o.initial, 'ohjain'),
     };
   });
-  const modes: Mode[] = arr(raw.modes, 'tilat', MAX.modes).map((r) => { const o = isObj(r) ? r : bad('tila'); return { id: id(o.id, 'tila'), name: l10n(o.name, 'tila'), ...(typeof o.term === 'string' && TERMS.includes(o.term as TermId) ? { term: o.term as TermId } : {}), requires: record(o.requires ?? {}, 'vaatimukset') }; });
+  const modes: Mode[] = arr(raw.modes, 'tilat', MAX.modes).map((r) => { const o = isObj(r) ? r : bad('tila'); return { id: id(o.id, 'tila'), name: l10n(o.name, 'tila'), ...(typeof o.term === 'string' && TERMS.includes(o.term as TermId) ? { term: o.term as TermId } : {}), requires: record(o.requires ?? {}, 'vaatimukset'), ...accepts(o) }; });
   const challenges: Challenge[] = arr(raw.challenges ?? [], 'haasteet', MAX.challenges).map((r) => {
     const o = isObj(r) ? r : bad('haaste');
     const budget = { n: 0 };
@@ -191,19 +207,20 @@ export function parseLayout(raw: unknown): Layout {
   const spaces: Space[] = arr(raw.spaces ?? [], 'tilat', MAX.rooms).map((r) => { const q = isObj(r) ? r : bad('tila'); return { id: id(q.id, 'tila'), name: l10n(q.name, 'tila'), cells: arr(q.cells, 'tila', MAX.rooms).map((c) => id(c, 'tila')) }; });
   const scale = raw.scale !== undefined ? num(raw.scale, 'mittakaava', 0.0001, 10) : undefined;
   const height = raw.height !== undefined ? num(raw.height, 'korkeus', 0.5, 50) : undefined;
+  const leakage = raw.leakage !== undefined ? num(raw.leakage, 'vuoto', 0, 1000) : undefined;
   return {
-    schema: 8, id: id(raw.id, 'suoja'), name: l10n(raw.name, 'suoja'), fictional: true,
+    schema: 9, id: id(raw.id, 'suoja'), name: l10n(raw.name, 'suoja'), fictional: true,
     ...(isObj(raw.blurb) ? { blurb: l10n(raw.blurb, 'kuvaus') } : {}), world, ...(raw.rock === true ? { rock: true } : {}), ...(raw.overview === true ? { overview: true } : {}),
     rooms, walls, openings, decor, groups, controls: withConn, modes, challenges,
     ...(lines.length ? { lines } : {}), ...(lights.length ? { lights } : {}), ...(power ? { power } : {}), ...(sim ? { sim } : {}), ...(net ? { net } : {}), ...(cuts.length ? { cuts } : {}),
-    ...(spaces.length ? { spaces } : {}), ...(scale !== undefined ? { scale } : {}), ...(height !== undefined ? { height } : {}),
+    ...(spaces.length ? { spaces } : {}), ...(scale !== undefined ? { scale } : {}), ...(height !== undefined ? { height } : {}), ...(leakage !== undefined ? { leakage } : {}),
   };
 }
 
 export function exportJson(layout: Layout): string {
   const { bundled: _b, ...rest } = layout;
   void _b;
-  return JSON.stringify({ format: FORMAT, version: FORMAT_VERSION, layout: { ...rest, schema: 8 } }, null, 2);
+  return JSON.stringify({ format: FORMAT, version: FORMAT_VERSION, layout: { ...rest, schema: 9 } }, null, 2);
 }
 
 export type ImportResult = { ok: true; layout: Layout } | { ok: false; error: string };

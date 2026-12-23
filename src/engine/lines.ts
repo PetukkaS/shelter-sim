@@ -1,4 +1,4 @@
-import { stateLabel } from './engine';
+import { acceptedBy, describePred, predControls, stateLabel } from './engine';
 import { isInertKind } from './kinds';
 import type { Control, L10n, Lang, Layout, Line, Mode } from './types';
 
@@ -9,7 +9,18 @@ export const lineTitle = (line: Pick<Line, 'id'>, lang: Lang): string => `${lang
  * The reference data of the line card: one entry per line, one row per member, one cell per operating mode.
  * It is derived from the layout alone. It takes no run, so it cannot contain a live state, a match or a count.
  */
-export interface MatrixCell { mode: string; required: L10n | null }
+export interface MatrixCell {
+  mode: string;
+  /** Accepted positions as text, "Kiinni / Auki" when several do. Null = the mode does not constrain the object. */
+  required: L10n | null;
+  /** More than one position does: the mode permits, it does not demand. */
+  optional: boolean;
+  /** The accepted position depends on another object, see `modeNotes`. */
+  linked: boolean;
+}
+const join = (xs: L10n[]): L10n => ({ fi: xs.map((x) => x.fi).join(' / '), en: xs.map((x) => x.en).join(' / ') });
+/** Printed below the card: the coupled positions of each mode that has them. */
+export const modeNotes = (layout: Layout): { mode: Mode; text: L10n }[] => layout.modes.filter((m) => m.condition).map((mode) => ({ mode, text: describePred(layout, mode.condition!) }));
 export interface MatrixRow { id: string; tag: string; control: Control; cells: MatrixCell[] }
 export interface MatrixLine { line: Line; title: L10n; rows: MatrixRow[] }
 
@@ -22,8 +33,13 @@ export function referenceMatrix(layout: Layout): MatrixLine[] {
       const control = layout.controls.find((c) => c.id === m.c);
       if (!control || isInertKind(control.kind)) return [];
       const cells = modes.map((md) => {
-        const req = md.requires[control.id];
-        return { mode: md.id, required: req === undefined ? null : stateLabel(control, req) };
+        const ok = acceptedBy(md, control.id), extra = md.temporary?.[control.id];
+        const base = ok ? join(ok.map((s) => stateLabel(control, s))) : null;
+        const more = base && extra ? join(extra.map((s) => stateLabel(control, s))) : null;
+        return {
+          mode: md.id, optional: !!ok && ok.length > 1, linked: !!md.condition && predControls(md.condition).includes(control.id),
+          required: base && more ? { fi: `${base.fi} (tarvittaessa ${more.fi})`, en: `${base.en} (${more.en} when needed)` } : base,
+        };
       });
       return [{ id: control.id, tag: m.tag, control, cells }];
     }),

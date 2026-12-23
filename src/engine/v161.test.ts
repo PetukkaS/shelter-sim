@@ -4,11 +4,9 @@ import { apartment } from '../data/apartment';
 import { OPENING_DEFAULT, addOpeningAt, followOpenings, openingConflict, resizeOpening, snapOpening, wallRuns } from './aperture';
 import { EVENT_S, eventStatus } from './devices';
 import { startRun, triggerEvent } from './engine';
-import { challengeFingerprint, layoutFingerprint, priorRules } from './fingerprint';
 import { exportJson, importJson } from './io';
 import { moveSharedWall, removeWall } from './plan';
 import { base, room } from '../data/build';
-import { loadSave, writeSave } from '../storage';
 import type { Layout } from './types';
 
 const two = (): Layout => base({ id: 't', name: { fi: 't', en: 't' }, world: { w: 600, h: 400 }, rooms: [room('a', 'A', 'A', 0, 0, 200, 200), room('b', 'B', 'B', 200, 0, 200, 200)], bundled: false });
@@ -61,22 +59,10 @@ describe('Aukko snapping', () => {
 });
 
 describe('WV1 in the bundled modes', () => {
-  it('every apartment mode requires the wall vent closed; no other bundled shelter has one', () => {
-    for (const m of apartment.modes) expect(m.requires.WV1).toBe('closed');
+  it('counts as an opening: closed in every protected mode, free in readiness; no other bundled shelter has one', () => {
+    for (const m of apartment.modes.filter((x) => x.id !== 'valmius')) expect(m.requires.WV1).toBe('closed');
+    expect(apartment.modes.find((m) => m.id === 'valmius')!.permits!.WV1).toEqual(['closed', 'open']);
     for (const l of BUNDLED.filter((b) => b !== apartment)) expect(l.controls.some((c) => c.kind === 'wallvent')).toBe(false);
-  });
-  it('keeps a v1.6.0 save trusted', () => {
-    const mem = new Map<string, string>();
-    globalThis.localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v); }, removeItem: (k: string) => { mem.delete(k); } } as Storage;
-    const old = priorRules(apartment)!;
-    const ch = { ...startRun(old, 'sulku'), moves: 3 };
-    writeSave(old, { mode: 'challenge', free: { ...startRun(old), activeMode: 'valmius' }, ch, order: ['sulku'], idx: 0, refCol: null, done: ['sulku'] });
-    expect(layoutFingerprint(old)).not.toBe(layoutFingerprint(apartment));
-    expect(challengeFingerprint(old, old.challenges[0])).not.toBe(challengeFingerprint(apartment, apartment.challenges[0]));
-    const s = loadSave(apartment)!;
-    expect(s.dropped).toEqual([]);
-    expect(s.blob.free.activeMode).toBe('valmius');
-    expect(s.blob.ch?.moves).toBe(3);
   });
 });
 

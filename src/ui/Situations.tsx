@@ -3,6 +3,7 @@ import type { Lang, Layout, Run } from '../engine/types';
 import { deviceState, eventStatus, hasClosure, hasEventResponse, manualClosed, paramsOf, PHASE_LABEL } from '../engine/devices';
 import { stateLabel } from '../engine/engine';
 import { envMoving } from '../engine/physics';
+import { localAir } from '../engine/atmosphere';
 
 /**
  * Tilanteet: free-play situations. Today it holds the Vastavirtaustesti (synthetic reverse-flow test). It is not
@@ -40,7 +41,7 @@ export function Situations({ layout, run, lang, hidden, onStart }: { layout: Lay
               if (!hidden) {
                 if (c.kind === 'wallvent') text = stateLabel(c, run.states[c.id])[lang];
                 else {
-                  const d = deviceState(c, run.env?.p ?? 0, run.simMs, run.reverseAt, manualClosed(c, run.states));
+                  const d = deviceState(c, localAir(layout, run, c.id).p, run.simMs, run.reverseAt, manualClosed(c, run.states));
                   text = PHASE_LABEL[d.phase][lang];
                   if (d.manual) text = stateLabel(c, 'closed')[lang];
                   else if (hasClosure(c.kind) && d.phase !== 'open' && paramsOf(c).recovery === 'manual') text += T(' (ei palaudu itsestään)', ' (does not recover by itself)');

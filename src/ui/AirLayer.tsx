@@ -3,6 +3,7 @@ import type { Lang, Layout, Run } from '../engine/types';
 import { EXTERIOR, MARKER_STOPS, linkFlux, markerColour, markerEnabled, passage, pct, simulateMarker, zoneGraph } from '../engine/zones';
 import type { Link } from '../engine/zones';
 import { fmtNum } from '../engine/plan';
+import { linkFlows } from '../engine/atmosphere';
 import { INK, TEAL } from '../render/palette';
 
 const L = (lang: Lang, fi: string, en: string) => (lang === 'fi' ? fi : en);
@@ -25,7 +26,7 @@ export function AirOverlay({ layout, run, z }: { layout: Layout; run: Run; lang?
   const g = useMemo(() => zoneGraph(layout), [layout]);
   const s = Math.max(0.6, 1 / z);
   const m = run.marker;
-  const flux = m ? linkFlux(layout, run.states, m) : null;
+  const flux = m ? linkFlux(layout, run.states, m, linkFlows(layout, run)) : null;
   const maxFlux = flux ? Math.max(1e-9, ...Object.values(flux).map(Math.abs)) : 1;
   return (
     <g data-testid="air-layer" style={{ pointerEvents: 'none' }}>

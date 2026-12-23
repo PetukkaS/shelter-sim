@@ -9,6 +9,7 @@ import { previewBox } from './Catalogue';
 import { tr } from '../i18n';
 import { analyse } from '../engine/network';
 import { powerAvailable } from '../engine/physics';
+import { localAir } from '../engine/atmosphere';
 import { DIRECTION_LABEL, PHASE_LABEL, deviceState, isClosable, isDevice, manualClosed, paramsOf } from '../engine/devices';
 import { reasonText } from './status';
 
@@ -65,7 +66,7 @@ function Status({ layout, run, c, lang }: { layout: Layout; run: Run; c: Control
   const d = an.drivers[c.id];
   const reason = an.reason[c.id];
   if (isDevice(c.kind)) {
-    const ds = deviceState(c, run.env?.p ?? 0, run.simMs, run.reverseAt, manualClosed(c, run.states));
+    const ds = deviceState(c, localAir(layout, run, c.id).p, run.simMs, run.reverseAt, manualClosed(c, run.states));
     const p = paramsOf(c);
     return (
       <div className="insp-status" data-testid="insp-device">
@@ -93,12 +94,12 @@ function Status({ layout, run, c, lang }: { layout: Layout; run: Run; c: Control
 const FLOW_TEXT: Record<WallFlow, [string, string]> = {
   out: ['Ulospäin', 'Outward'], in: ['Sisäänpäin', 'Inward'], none: ['Ei virtausta', 'No flow'],
   blocked: ['Estetty: suunta ei ole sallittu', 'Blocked: the direction is not allowed'],
-  internal: ['Sisäinen yhteys: sisätilojen paineita ei eroteta', 'Internal connection: interior pressures are not distinguished'],
+  internal: ['Sisäinen yhteys huoneiden välillä', 'Internal connection between rooms'],
   unresolved: ['Seinä tai puolet ratkaisematta', 'Wall or sides unresolved'],
 };
 /** Setting, automatic position and observed flow of a standalone wall device, kept apart. */
 function WallStatus({ layout, run, c, lang }: { layout: Layout; run: Run; c: Control; lang: Lang }) {
-  const o = observeWall(layout, c, run);
+  const o = observeWall(layout, c, { ...run, local: localAir(layout, run, c.id) });
   const nm = (id: string | null) => (id === null ? '?' : id === OUT ? L(lang, 'Ulkopuoli', 'Outside') : layout.rooms.find((r) => r.id === id)?.name[lang] ?? id);
   return (
     <div className="insp-status" data-testid="insp-wall">

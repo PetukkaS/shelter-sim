@@ -300,16 +300,16 @@ describe('v1.2 relief and reverse-event closure (fictional game parameters)', ()
   }
   const settle = (l: Layout, ms = 30000) => tick(l, startRun(l), ms);
 
-  it('delayed closure: a longer delay lets the synthetic event pull the pressure down further', () => {
-    const dip = (delay: number) => {
-      const l = withFlap('backflow', { delay });
+  it('delayed closure: a longer delay lets the synthetic event push more air in', () => {
+    const peak = (delay: number) => {
+      const l = withState(withFlap('backflow', { delay }), 'BL', 'off'); // only the event moves air
       let r = settle(l);
       r = triggerEvent(l, r);
-      let min = r.env!.p;
-      for (let i = 0; i < 400; i++) { r = tick(l, r, 50); min = Math.min(min, r.env!.p); }
-      return min;
+      let max = r.env!.p;
+      for (let i = 0; i < 400; i++) { r = tick(l, r, 50); max = Math.max(max, r.env!.p); }
+      return max;
     };
-    expect(dip(10)).toBeLessThan(dip(0.5));
+    expect(peak(10)).toBeGreaterThan(peak(0.5));
   });
 
   it('residual passage keeps leaking after closure, a perfect seal does not', () => {

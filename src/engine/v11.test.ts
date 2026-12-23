@@ -36,11 +36,13 @@ describe('illustrative simulation', () => {
       const w = play(l, r0, PROOFS[l.id][id].filter((a) => a.t === 'set'));
       expect(w.env!.p).toBeLessThan(equilibrium(l, w).p); // still rising after the sets, before the wait
     });
-    it(`${n}: power loss with no backup stops the fans and pressure decays`, () => {
+    it(`${n}: power loss with no backup stops the fans; the pressure only leaves through what is still open`, () => {
       let r = startRun(l); r = setState(l, r, fan(l), 'high'); r = tick(l, r, 30000);
       const before = r.env!.p; expect(before).toBeGreaterThan(0.01);
       r = { ...r, outage: true }; r = tick(l, r, 30000);
-      expect(r.env!.p).toBeLessThan(before / 2);
+      if (l === hall) { // its exhaust runs through a fan, which blocks when it stops: the pressure is retained and leaks away slowly
+        expect(r.env!.p).toBeGreaterThan(before / 2); expect(r.env!.p).toBeLessThan(before);
+      } else expect(r.env!.p).toBeLessThan(before / 2);
     });
     it(`${n}: stored env round-trips and is sanitised`, () => {
       const r = tick(l, startRun(l), 3000);
@@ -51,8 +53,9 @@ describe('illustrative simulation', () => {
   }
   it('temperature has more inertia than pressure', () => {
     const l = hall; const e0 = equilibrium(l, startRun(l)); const hot = { ...e0, T: e0.T + 8 };
-    const e1 = stepEnv(l, startRun(l), hot, 5000);
-    expect(Math.abs(e1.T - e0.T)).toBeGreaterThan(4);
+    const s0 = startRun(l);
+    const e1 = stepEnv(l, s0, hot, s0.air, 5000);
+    expect(Math.abs(e1.env.T - e0.T)).toBeGreaterThan(4);
   });
   it('opening both doors of an entrance pair drops pressure far more than opening one', () => {
     const l = apartment; const ent = l.sim!.entrances![0];
@@ -151,7 +154,7 @@ describe('schema 4 migration', () => {
       const o = JSON.parse(exportJson(l)); o.version = 3; o.layout.schema = 3; delete o.layout.sim;
       const r = importJson(JSON.stringify(o));
       expect(r.ok).toBe(true);
-      if (r.ok) { expect(r.layout.schema).toBe(8); expect(r.layout.controls.length).toBe(l.controls.length); expect(r.layout.lines!.length).toBe(l.lines!.length); }
+      if (r.ok) { expect(r.layout.schema).toBe(9); expect(r.layout.controls.length).toBe(l.controls.length); expect(r.layout.lines!.length).toBe(l.lines!.length); }
     });
   }
   it('a file with an unknown environment condition field is rejected safely', () => {

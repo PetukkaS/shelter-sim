@@ -19,16 +19,16 @@ The Temet product pages and the Ministry of the Interior publication were used f
 
 ## Game parameters
 
-All values are in `src/engine`. I compared them with the code on 17 December 2026.
+All values are in `src/engine`. The air model's sizes are listed in `SIMULATION.md`.
 
 | Parameter | Value | Code |
 |---|---|---|
 | Hand crank output | 0.35 | `SPEED_FACTOR.crank` in `drive.ts` |
 | Electric speeds low, mid, high | 0.4, 0.7, 1.0 | `SPEED_FACTOR` in `drive.ts` |
 | Damper passage at 0, 22, 45, 67, 90 degrees | 0, 0.15, 0.5, 0.82, 1 | `DAMPER_FACTOR` in `drive.ts` |
-| Air leak through one ineffective trap with a continuous open drain | 0.06 | `DRAIN_AIR_G` in `airpaths.ts` |
+| Air passage of one ineffective trap with a continuous open drain | 20 cm2 | `AREA.drain` in `atmosphere.ts` |
 
-The damper curve is not proportional to the angle. These are game indices and have no physical unit. They are not Temet figures.
+The damper curve is not proportional to the angle. Speeds and damper values are game indices without a unit. They are not Temet figures.
 
 ## Plumbing rules in the game
 
@@ -41,18 +41,27 @@ The damper curve is not proportional to the angle. These are game indices and ha
 
 ## Mode requirements in the bundled shelters
 
-The required positions in every mode are puzzle rules. In the apartment shelter all four modes require the wall damper WV1 to be closed (since 1.6.1): it is the only opening to outside air that the other mode requirements did not account for. This is a game assumption and is not taken from SM 2026:1.
+The mode rules are puzzle rules. Since v1.7 they follow SM 2026:1, section 5.3 where the game has the equipment. They are defined once in `src/data/modes.ts`. A rule is **required** (one position), **permitted** (any listed position), **temporary** (tolerated only while the mode is active) or absent (unconstrained).
 
 ### Comparison with SM 2026:1, section 5.3 (read 23 December 2026)
 
-Source: SM_2026_1.pdf, pages 47 to 54, from the publication page listed above. The mode rules stay game rules; this list records where they agree and differ.
+Source: SM_2026_1.pdf, pages 47 to 54, from the publication page listed above.
 
-- Sulkukäyttö (5.3.3): doors, hatches and valves closed, ventilation stopped, water and drain shut-off valves closed. All three bundled shelters agree. The text also closes overpressure valves; no bundled shelter has one. It describes no air intake or exhaust, so the game asks for no pressurisation in this mode.
-- Suodatuskäyttö (5.3.4, table 2): ventilation running, special filter in use, water and drain valves closed. The bundled rules agree.
-- Ohituskäyttö (5.3.2, table 1): the drain shut-off valve is kept closed and opened when needed. **The bundled rules differ: they require VJ1 open.**
-- Valmiustila (5.3.1): doors, hatches and overpressure valves may be kept open where possible, and the pressure valve is kept closed while the ventilation unit is not in use. **The bundled rules differ: they require doors closed and run the fan on low with VA1 open.**
+| Mode | Source | Game rule since v1.7 |
+|---|---|---|
+| Valmiustila 5.3.1 | Doors, hatches and overpressure valves may be kept open. The unit is run regularly in bypass. The pressure valve is closed while the unit is not in use. | Openings and PE2 free. IK1 running with VA1 open, or IK1 stopped with VA1 closed. Water, drain and generator unconstrained. |
+| Ohituskäyttö 5.3.2 | Outer door and hatches closed. Electric or hand drive at full power. Pressure valve fully open, overpressure valves open. Water valve open when needed. Drain valve closed and opened when needed. Special filter not in use. | IK1 high or crank. VV1 free. VJ1 closed, and may be opened while the mode is active. |
+| Sulkukäyttö 5.3.3 | Doors, hatches and valves closed, unit not in use. | The same. No pressure is demanded; retained pressure stays. |
+| Suodatuskäyttö 5.3.4 | Doors closed. Electric or hand drive. Pressure valve sets the flow. Overpressure valves open. Aim at least 50 Pa. Water and drain closed. Special filter in use. | IK1 high or crank, PE2 half or open. Challenges ask for 50 Pa. |
 
-The two differences are open. Changing them would change the puzzles and the rules fingerprint.
+Both differences recorded in v1.6.1 (drain valve in Ohituskäyttö, Valmiustila positions) are resolved.
+
+### Game assumptions in these rules
+
+- VA1 stands for the pressure valve, PE2 for the exhaust that an overpressure valve would control, PE1 for the bypass damper around the special filter.
+- PE1 open and the filter idle in Valmiustila, because the unit is run in bypass.
+- WV1 counts as an opening to the outside: closed in the three protected modes, free in Valmiustila.
+- With the game's own fan curve the hand crank gives about 10 Pa in Suodatuskäyttö, so the 50 Pa challenges need electric or backup power. This says nothing about real hand drives.
 
 ## Open points
 

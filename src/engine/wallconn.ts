@@ -3,11 +3,10 @@
  * outside. Nothing here needs a duct. The spaces are derived from the wall geometry on every call, so moving,
  * resizing or deleting a wall changes the answer at once; an explicit correction (`Control.sides`) wins.
  *
- * STATUS: game-design model. The engine has one protected zone, so it cannot tell internal zone pressures apart. An
- * internal wall connection is shown as a connection but never produces an exterior flow. Direction, passage and flow
- * values are illustrative game responses, not engineering results.
+ * STATUS: game-design model. The air exchanged through these openings is calculated in atmosphere.ts; this file only says
+ * what an opening joins, how far it is open and which way it may pass air.
  */
-import { connOf, isWallDevKind } from './kinds';
+import { connOf } from './kinds';
 import { EVENT_S, deviceState, eventTime, hasRelief, isClosable, manualClosed, paramsOf } from './devices';
 import type { DeviceState } from './devices';
 import { WALL_T, anchorPos } from './walls';
@@ -79,14 +78,6 @@ export function wallInfo(l: Layout, c: Control): WallInfo {
   return { ...base, exterior, internal, counted: exterior, problem: internal ? 'internal' : exterior ? null : 'same-space' };
 }
 
-/** Standalone wall devices that count once as an exterior opening. */
-export const exteriorWallDevices = (l: Layout): { c: Control; info: WallInfo }[] => {
-  const out: { c: Control; info: WallInfo }[] = [];
-  // Transfer devices never enter the shelter-level pressure model (they are only air zone links).
-  for (const c of l.controls) { if (!isWallDevKind(c.kind) || connOf(c) !== 'wall' || c.kind === 'transfer' || c.kind === 'transferdamper') continue; const info = wallInfo(l, c); if (info.counted) out.push({ c, info }); }
-  return out;
-};
-
 /** Passage of a standalone wall device as a fraction of fully open. Keeps the user setting apart from the automatic position. */
 export function wallFraction(c: Control, sid: string | undefined, p: number, simMs: number, reverseAt: number | null | undefined): { fraction: number; auto: DeviceState | null } {
   if (c.kind === 'wallvent' || c.kind === 'transferdamper') return { fraction: sid === 'open' ? 1 : 0, auto: null };
@@ -110,12 +101,16 @@ export interface WallObs {
   event: boolean;
 }
 
-export interface WallRun { states: Record<string, string>; env?: { p: number }; simMs: number; reverseAt?: number | null }
+export interface WallRun {
+  states: Record<string, string>; env?: { p: number }; simMs: number; reverseAt?: number | null;
+  /** Calculated pressure across this opening and its flow (localAir in atmosphere.ts). Missing = judged from `env`. */
+  local?: { p: number; outLps: number | null };
+}
 
 /** The state of one wall device as three separate things: setting, automatic position, observed flow. */
 export function observeWall(l: Layout, c: Control, run: WallRun): WallObs {
   const info = wallInfo(l, c);
-  const p = run.env?.p ?? 0;
+  const p = run.local?.p ?? run.env?.p ?? 0;
   const { fraction, auto } = wallFraction(c, run.states[c.id], p, run.simMs, run.reverseAt);
   const setting = c.kind === 'wallvent' || c.kind === 'transferdamper' || isClosable(c) ? run.states[c.id] ?? c.initial : null;
   const mk = (flow: WallFlow, event = false): WallObs => ({ info, setting, auto, fraction, flow, event });
@@ -123,6 +118,8 @@ export function observeWall(l: Layout, c: Control, run: WallRun): WallObs {
   if (!info.exterior) return mk('internal');
   if (fraction <= 0) return mk('none');
   const t = eventTime(run.simMs, run.reverseAt);
+  const q = run.local?.outLps;
+  if (typeof q === 'number' && Math.abs(q) > 0.05) return mk(q > 0 ? 'out' : 'in', q < 0 && t !== null && t < EVENT_S);
   if (t !== null && t < EVENT_S && info.allowIn) return mk('in', true);
   const cand = p > 0.02 ? 'out' : p < -0.02 ? 'in' : 'none';
   if (cand === 'none') return mk('none');

@@ -20,6 +20,7 @@ import { pieces } from '../engine/walls';
 import type { NetHighlight } from './NetLayer';
 import { analyse, networkOfControl, networkOf as networkOfEdge } from '../engine/network';
 import { powerAvailable } from '../engine/physics';
+import { localAir } from '../engine/atmosphere';
 import { PHASE_LABEL, deviceState, isDevice } from '../engine/devices';
 import { connOf, isWallDevKind } from '../engine/kinds';
 import { passOf } from '../engine/wallconn';
@@ -314,7 +315,7 @@ function SceneImpl(p: SceneProps) {
                   </g>
                 )}
                 {run && isDevice(c.kind) && (() => {
-                  const ds = deviceState(c, run.env?.p ?? 0, run.simMs, run.reverseAt);
+                  const ds = deviceState(c, localAir(layout, run, c.id).p, run.simMs, run.reverseAt);
                   const k = Math.max(1, s * 0.9);
                   return (
                     <g data-device={c.id} data-phase={ds.phase} transform={`translate(0 ${b.h / 2 + 8 * k}) scale(${k})`}>

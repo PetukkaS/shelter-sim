@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased: 1.7 air simulation engine (schema 9)
+
+* Every room has its own pressure, volume and airflow. Air moves through doors, openings, wall devices, ducts, drains and leakage, and is conserved between rooms. Stopping ventilation retains the pressure.
+* The marker follows the calculated airflow.
+* Bundled modes follow SM 2026:1, 5.3: VJ1 closed in Ohituskäyttö, several valid configurations in Valmiustila, hand drive accepted where the source accepts it, 50 Pa aim in Suodatuskäyttö. Modes can permit several positions.
+* Saves move to v3, layouts to schema 9. See `docs/MIGRATION.md`.
+
 ## 1.6.1 (2026-12-23) Guided exercise, opening placement, mode check
 
 * Opastus is now one continuous exercise on the apartment shelter: Valmiustila, Sulkukäyttö and back. It starts with "Avaa linjakaappi LK1.", takes the equipment from the mode requirements, accepts correct actions in any order, skips what is already right and gives less help on the way back. "Näytä seuraava laite" is optional. The exercise has no inspections, forced view changes, blackouts or test events. It runs on a private copy and is not resumed after a reload.

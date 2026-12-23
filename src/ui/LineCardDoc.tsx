@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Lang, Layout } from '../engine/types';
-import { referenceMatrix } from '../engine/lines';
+import { modeNotes, referenceMatrix } from '../engine/lines';
 import { PlanLegend, TechPlan } from '../render/TechPlan';
 import { lt, tr } from '../i18n';
 
@@ -22,6 +22,7 @@ export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, on
   const filtered = !!cabinet && !all && own.length > 0;
   const layout = useMemo(() => (filtered ? { ...full, lines: own } : full), [full, own, filtered]);
   const matrix = useMemo(() => referenceMatrix(layout), [layout]);
+  const notes = useMemo(() => modeNotes(layout), [layout]);
   const [sel, setSel] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -121,8 +122,8 @@ export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, on
                       <td className="c-id"><span className="rid">{r.id}</span></td>
                       <td className="c-name">{r.control.name[lang]}</td>
                       {r.cells.map((c) => (
-                        <td key={c.mode} className={`c-mode ${c.required ? '' : 'dash'} ${c.mode === refCol ? 'ref' : ''}`} data-mode={c.mode} data-req={c.required ? c.required.fi : ''}>
-                          {c.required ? c.required[lang] : <span aria-label={tr(lang, 'noReq')}>–</span>}
+                        <td key={c.mode} className={`c-mode ${c.required ? '' : 'dash'} ${c.mode === refCol ? 'ref' : ''}`} data-mode={c.mode} data-req={c.required ? c.required.fi : ''} data-optional={c.optional ? '1' : '0'}>
+                          {c.required ? c.required[lang] : c.linked ? null : <span aria-label={tr(lang, 'noReq')}>–</span>}{c.linked ? ' *' : ''}
                         </td>
                       ))}
                     </tr>
@@ -130,6 +131,7 @@ export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, on
                 </tbody>
               ))}
             </table>
+            {notes.map(({ mode, text }) => <p key={mode.id} className="muted" data-testid="mode-note">* {mode.name[lang]}: {text[lang]}</p>)}
           </div>
         </section>
       </div>

@@ -1,6 +1,7 @@
 import { stepMarker } from './zones';
+import type { Transport } from './zones';
 import { isReadonlyKind } from './kinds';
-import { envMoving, equilibrium, hasSim, powerAvailable, stepEnv } from './physics';
+import { envMoving, hasSim, powerAvailable, stepEnv, steadyState } from './physics';
 import { eventPending, hasEventResponse } from './devices';
 import { analyse } from './network';
 import type { Action, Challenge, Control, Failure, L10n, Layout, Mode, Pred, Run } from './types';
@@ -53,7 +54,7 @@ export function startRun(l: Layout, challengeId: string | null = null): Run {
     status: 'playing', broken: false, lastChanged: null, failures: null, attempts: 0, reverseAt: null,
   };
   // The environment starts in the steady state of the starting configuration, so a scenario begins consistently.
-  if (hasSim(l)) run.env = equilibrium(l, run);
+  if (hasSim(l)) Object.assign(run, steadyState(l, run));
   return refresh(l, run);
 }
 
@@ -98,17 +99,60 @@ export function evalPred(l: Layout, run: Run, p: Pred, optimistic = false, depth
   }
 }
 
-export interface Mismatch { c: string; required: string; current: string }
+/** `required` is the usual position, `accepted` every position that would do. */
+export interface Mismatch { c: string; required: string; accepted: string[]; current: string }
+/** Positions a condition still asks for. Of several valid alternatives the one with the fewest changes is reported. */
+function condMismatches(l: Layout, run: Run, p: Pred): Mismatch[] {
+  if (evalPred(l, run, p)) return [];
+  switch (p.t) {
+    case 'is': { const accepted = Array.isArray(p.s) ? p.s : [p.s]; return [{ c: p.c, required: accepted[0], accepted, current: run.states[p.c] }]; }
+    case 'and': return p.all.flatMap((q) => condMismatches(l, run, q));
+    case 'or': return p.any.map((q) => condMismatches(l, run, q)).reduce<Mismatch[] | null>((b, x) => (!b || x.length < b.length ? x : b), null) ?? [];
+    default: { const c = predControls(p)[0] ?? ''; return [{ c, required: '', accepted: [], current: run.states[c] }]; }
+  }
+}
+/** Objects a position predicate reads, in order of appearance. */
+export function predControls(p: Pred): string[] {
+  switch (p.t) {
+    case 'is': case 'visited': return [p.c];
+    case 'and': return [...new Set(p.all.flatMap(predControls))];
+    case 'or': return [...new Set(p.any.flatMap(predControls))];
+    case 'not': return predControls(p.p);
+    case 'count': return p.cs;
+    case 'same': return [p.a, p.b];
+    default: return [];
+  }
+}
+/** Every object whose position the mode says something about. */
+export const modeControls = (m: Mode): string[] => [...new Set([...Object.keys(m.requires), ...Object.keys(m.permits ?? {}), ...(m.condition ? predControls(m.condition) : [])])];
+export const hasRules = (m: Mode): boolean => Object.keys(m.requires).length > 0 || Object.keys(m.permits ?? {}).length > 0 || !!m.condition;
+/** Positions the mode accepts for one object, usual one first. Null = the mode does not constrain it on its own. */
+export const acceptedBy = (m: Mode, c: string): string[] | null => (m.requires[c] !== undefined ? [m.requires[c]] : m.permits?.[c] ?? null);
+
+/** One full set of positions that satisfies the mode, changing `from` as little as possible. */
+export function positionsFor(l: Layout, m: Mode, from: Record<string, string> = initialStates(l)): Record<string, string> {
+  const states = { ...from, ...m.requires };
+  for (const [c, ok] of Object.entries(m.permits ?? {})) if (!ok.includes(states[c]) && m.requires[c] === undefined) states[c] = ok[0];
+  if (m.condition) for (const x of condMismatches(l, { states } as Run, m.condition)) if (x.accepted.length) states[x.c] = x.accepted.find((s) => acceptedBy(m, x.c)?.includes(s) ?? true) ?? x.required;
+  return states;
+}
+
 export function modeMismatches(l: Layout, run: Run, modeId: string): Mismatch[] {
   const m = modeOf(l, modeId);
   if (!m) return [];
-  return Object.entries(m.requires)
-    .filter(([c, s]) => run.states[c] !== s)
-    .map(([c, s]) => ({ c, required: s, current: run.states[c] }));
+  // A temporary position (a drain opened for use) keeps an established mode, but does not establish one.
+  const extra = (c: string) => (run.activeMode === modeId ? m.temporary?.[c] ?? [] : []);
+  const out: Mismatch[] = [];
+  for (const c of new Set([...Object.keys(m.requires), ...Object.keys(m.permits ?? {})])) {
+    const accepted = acceptedBy(m, c)!;
+    if (!accepted.includes(run.states[c]) && !extra(c).includes(run.states[c])) out.push({ c, required: accepted[0], accepted, current: run.states[c] });
+  }
+  if (m.condition) for (const x of condMismatches(l, run, m.condition)) if (!out.some((y) => y.c === x.c)) out.push(x);
+  return out;
 }
 export const modeMatches = (l: Layout, run: Run, modeId: string): boolean => {
   const m = modeOf(l, modeId);
-  return !!m && Object.keys(m.requires).length > 0 && modeMismatches(l, run, modeId).length === 0;
+  return !!m && hasRules(m) && modeMismatches(l, run, modeId).length === 0;
 };
 export const matchingModes = (l: Layout, run: Run): string[] => l.modes.filter((m) => modeMatches(l, run, m.id)).map((m) => m.id);
 
@@ -206,13 +250,15 @@ export function tick(l: Layout, run: Run, dtMs: number): Run {
   let env = run.env;
   let latched = r.latched; let outage = r.outage;
   let marker = run.marker;
+  let air = run.air;
   while (acc >= STEP_MS) {
     acc -= STEP_MS; simMs += STEP_MS;
     // The scheduled interruption is applied inside the step so the environment sees power vanish at the exact tick.
     if (ch?.blackoutAt !== undefined && !latched.blackout && simMs >= ch.blackoutAt * 1000) { latched = { ...latched, blackout: true }; outage = true; }
-    if (env) env = stepEnv(l, { states: r.states, outage, reverseAt: r.reverseAt, simMs }, env, STEP_MS);
-    if (marker) marker = stepMarker(l, r.states, marker, STEP_MS / 1000);
-    r = { ...r, outage, latched, ...(env ? { env } : {}) };
+    let moved: Transport | undefined;
+    if (env) { const s = stepEnv(l, { states: r.states, outage, reverseAt: r.reverseAt, simMs }, env, air, STEP_MS); env = s.env; air = s.air; moved = s.transport; }
+    if (marker) marker = stepMarker(l, r.states, marker, STEP_MS / 1000, l.net ? moved : undefined);
+    r = { ...r, outage, latched, ...(env ? { env, air } : {}) };
     if (ch?.meter) {
       const m = ch.meter;
       const cur = meters[m.id] ?? 0;
@@ -222,7 +268,7 @@ export function tick(l: Layout, run: Run, dtMs: number): Run {
       r = { ...r, meters };
     }
   }
-  return refresh(l, { ...r, acc, simMs, meters, latched, outage, ...(env ? { env } : {}), ...(marker ? { marker } : {}) });
+  return refresh(l, { ...r, acc, simMs, meters, latched, outage, ...(env ? { env, air } : {}), ...(marker ? { marker } : {}) });
 }
 
 export interface ActivateResult { run: Run; ok: boolean }
@@ -247,7 +293,7 @@ export function diagnose(l: Layout, run: Run, req: string | null): { mismatches:
     extra: onTarget && !!ch!.extra && !evalPred(l, run, ch!.extra),
     milestones: onTarget ? (ch!.milestones ?? []).filter((m) => !run.latched[m.id]).map((m) => m.id) : [],
     meter: onTarget && !!ch!.meter && (run.meters[ch!.meter.id] ?? 0) < ch!.meter.threshold,
-    noRequirements: !!md && !Object.keys(md.requires).length,
+    noRequirements: !!md && !hasRules(md),
   };
 }
 
@@ -315,6 +361,12 @@ export function describePred(l: Layout, p: Pred): L10n {
   }
 }
 
+/** Start positions for a scenario that begins in mode `m`: only the objects the mode speaks about. */
+export function startFrom(l: Layout, m: Mode): Record<string, string> {
+  const pos = positionsFor(l, m);
+  return Object.fromEntries(modeControls(m).filter((c) => pos[c] !== undefined).map((c) => [c, pos[c]]));
+}
+
 /**
  * Where the requested mode stands. It never says whether the configuration is right: only that a request exists,
  * that the mode is actually established (after Aktivoi), or that an established mode was lost.
@@ -325,6 +377,27 @@ export function transitionOf(_l: Layout, run: Run): Transition {
   if (req && run.activeMode === req) return 'active';
   if (run.broken && !req) return 'broken';
   return req ? 'requested' : run.broken ? 'broken' : 'none';
+}
+
+/** The four things that are easy to confuse, side by side. None of them sets another. */
+export interface ModeStatus {
+  /** 1. What the player asked for. */
+  requested: string | null;
+  /** The mode that was established with Aktivoi and still holds. */
+  active: string | null;
+  /** 2. Modes whose position rules the present equipment satisfies, whatever was requested. */
+  configuration: string[];
+  /** 3. Calculated conditions (dial reading, 1 = 100 Pa). */
+  atmosphere: { p: number; T: number } | null;
+  /** 4. Whether the requested mode's requirements are met: positions, and the challenge's own conditions if it is the target. */
+  satisfied: { positions: boolean; conditions: boolean } | null;
+}
+export function modeStatus(l: Layout, run: Run): ModeStatus {
+  const req = run.requestedMode, d = req ? diagnose(l, run, req) : null;
+  return {
+    requested: req, active: run.activeMode, configuration: matchingModes(l, run), atmosphere: run.env ? { p: run.env.p, T: run.env.T } : null,
+    satisfied: d ? { positions: !d.noRequirements && !d.mismatches.length, conditions: !d.extra && !d.milestones.length && !d.meter } : null,
+  };
 }
 
 /** Apply a scripted action list (tests and proofs only; UI never uses this to guide players). */

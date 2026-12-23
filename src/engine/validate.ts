@@ -1,16 +1,15 @@
-import { startRun, evalPred, goalPred, solvedAtStart, withDerived } from './engine';
-import { isFixedKind, isInertKind, isReadonlyKind } from './kinds';
+import { startRun, evalPred, goalPred, hasRules, modeControls, solvedAtStart, withDerived } from './engine';
 import { LIMITS, ID_RE, textOk } from './limits';
 import { syncSpaces } from './plan';
 import { bodyRect } from './geometry';
-import { isDoorLike } from './physics';
 import { edgeFault } from './network';
 import { isFreeEnd, isPortEnd } from './netgeo';
 import { edgeAtPort } from './netOps';
-import { CONTROL_KINDS, connOf, isWallDevKind, portsFor } from './kinds';
+import { CONTROL_KINDS, connOf, isDoorLike, isFixedKind, isInertKind, isReadonlyKind, isWallDevKind, portsFor } from './kinds';
 import { wallInfo } from './wallconn';
 import { closableKind, isDevice, paramIssues, paramsOf } from './devices';
-import type { Challenge, Control, Layout, L10n, Pred } from './types';
+import { canon } from './fingerprint';
+import type { Challenge, Control, Layout, L10n, Mode, Pred } from './types';
 
 /** 'unverified' means the checker gave up (search budget) and could not decide. It never blocks playing. */
 export interface Issue { sev: 'error' | 'warn' | 'unverified'; target: string; msg: L10n }
@@ -32,6 +31,13 @@ function predRefs(p: Pred, out: { controls: Set<string>; modes: Set<string>; sta
   }
 }
 
+/** Every (object, state) pair a mode names. */
+function modeStates(m: Mode): [string, string][] {
+  const refs = { controls: new Set<string>(), modes: new Set<string>(), states: [] as [string, string][] };
+  if (m.condition) predRefs(m.condition, refs);
+  return [...Object.entries(m.requires), ...Object.entries(m.permits ?? {}).flatMap(([c, ss]) => ss.map((s): [string, string] => [c, s])), ...Object.entries(m.temporary ?? {}).flatMap(([c, ss]) => ss.map((s): [string, string] => [c, s])), ...refs.states];
+}
+
 export type Sat = 'yes' | 'no' | 'unknown';
 export const SEARCH_BUDGET = 300_000;
 
@@ -39,7 +45,7 @@ export const SEARCH_BUDGET = 300_000;
 export function satisfiable(l: Layout, p: Pred, budget: number = SEARCH_BUDGET, reduce = true): Sat {
   const refs = { controls: new Set<string>(), modes: new Set<string>(), states: [] as [string, string][] };
   predRefs(p, refs);
-  for (const m of refs.modes) { const md = l.modes.find((x) => x.id === m); if (md) for (const c of Object.keys(md.requires)) refs.controls.add(c); }
+  for (const m of refs.modes) { const md = l.modes.find((x) => x.id === m); if (md) for (const c of modeControls(md)) refs.controls.add(c); }
   // Read-only instruments are not free variables: their state follows from the controls named in their rules.
   const queue = [...refs.controls];
   while (queue.length) {
@@ -53,7 +59,7 @@ export function satisfiable(l: Layout, p: Pred, budget: number = SEARCH_BUDGET, 
   // any other unnamed state of the same control (the final-state predicate only reads named states), so one stand-in is enough.
   const measuresEnv = !reduce || JSON.stringify(p).includes('"t":"env"');
   const named = new Set(refs.states.map(([c, s2]) => `${c}\u0000${s2}`));
-  for (const m of refs.modes) { const md = l.modes.find((x) => x.id === m); if (md) for (const [c, s2] of Object.entries(md.requires)) named.add(`${c}\u0000${s2}`); }
+  for (const m of refs.modes) { const md = l.modes.find((x) => x.id === m); if (md) for (const [c, s2] of modeStates(md)) named.add(`${c}\u0000${s2}`); }
   for (const c of cs) for (const r of l.controls.filter((x) => isReadonlyKind(x.kind) && x.observe)) for (const ru of r.observe!.rules) if (ru.when[c.id]) named.add(`${c.id}\u0000${ru.when[c.id]}`);
   const domain = cs.map((c) => {
     if (measuresEnv) return c.states;
@@ -97,7 +103,7 @@ export function validateChallenge(l: Layout, c: Challenge): Issue[] {
   }
   if (out.some((i) => i.sev === 'error')) return out;
   const mode = l.modes.find((m) => m.id === c.target)!;
-  if (!Object.keys(mode.requires).length) out.push(E(t, `Tavoitetilalla ${mode.name.fi} ei ole vaatimuksia.`, `Target mode ${mode.name.en} has no requirements.`));
+  if (!hasRules(mode)) out.push(E(t, `Tavoitetilalla ${mode.name.fi} ei ole vaatimuksia.`, `Target mode ${mode.name.en} has no requirements.`));
   else {
     const g = satisfiable(l, goalPred(c));
     if (g === 'no') out.push(E(t, 'Lopulliset ehdot ovat ristiriitaiset, haastetta ei voi ratkaista.', 'Final conditions contradict each other; the challenge cannot be solved.'));
@@ -172,17 +178,18 @@ export function validateLayout(l: Layout): Issue[] {
   }
   for (const m of l.modes) {
     const t = `mode:${m.id}`;
-    for (const [cid, sid] of Object.entries(m.requires)) {
+    for (const [cid, sid] of modeStates(m)) {
       const c = l.controls.find((x) => x.id === cid);
       if (!c) out.push(E(t, `Tila ${m.name.fi} viittaa puuttuvaan kohteeseen ${cid}.`, `Mode ${m.name.en} refers to missing control ${cid}.`));
       else if (!c.states.some((s) => s.id === sid)) out.push(E(t, `Tila ${m.name.fi}: ${cid} ei voi olla tilassa "${sid}".`, `Mode ${m.name.en}: ${cid} cannot be in state "${sid}".`));
     }
-    if (!Object.keys(m.requires).length) out.push(W(t, `Tilalla ${m.name.fi} ei ole vaatimuksia.`, `Mode ${m.name.en} has no requirements.`));
+    for (const cid of Object.keys(m.permits ?? {})) if (m.requires[cid] !== undefined) out.push(W(t, `Tila ${m.name.fi}: ${cid} on sekä vaadittu että vapaammin sallittu. Vaadittu asento pätee.`, `Mode ${m.name.en}: ${cid} is both required and permitted. The required position applies.`));
+    if (!hasRules(m)) out.push(W(t, `Tilalla ${m.name.fi} ei ole vaatimuksia.`, `Mode ${m.name.en} has no requirements.`));
   }
   const dup = new Map<string, string>();
   for (const m of l.modes) {
-    const key = JSON.stringify(Object.entries(m.requires).sort());
-    if (Object.keys(m.requires).length && dup.has(key)) out.push(W(`mode:${m.id}`, `Tilat ${dup.get(key)} ja ${m.id} ovat identtiset.`, `Modes ${dup.get(key)} and ${m.id} are identical.`));
+    const key = canon([m.requires, m.permits ?? {}, m.temporary ?? {}, m.condition ?? null]);
+    if (hasRules(m) && dup.has(key)) out.push(W(`mode:${m.id}`, `Tilat ${dup.get(key)} ja ${m.id} ovat identtiset.`, `Modes ${dup.get(key)} and ${m.id} are identical.`));
     dup.set(key, m.id);
   }
   const lineIds = new Set<string>(); const tagOf = new Map<string, string>();
@@ -225,7 +232,7 @@ export function validateLayout(l: Layout): Issue[] {
       if (loose(c) || isInertKind(c.kind) || (!!l.net && ((isFixedKind(c.kind) && !c.closable) || c.states.length < 2)) || isReadonlyKind(c.kind) || inLine.has(c.id)) continue;
       out.push(W(c.id, 'Ohjattava kohde ei kuulu mihinkään linjaan: se puuttuu linjakortin matriisista.', 'Controllable object is on no line: it is missing from the line card matrix.'));
     }
-    for (const m of l.modes) for (const cid of Object.keys(m.requires)) if (!inLine.has(cid) && l.controls.some((c) => c.id === cid)) out.push(W(`mode:${m.id}`, `Tilan ${m.name.fi} vaatima ${cid} ei ole millään linjalla.`, `${cid}, required by ${m.name.en}, is on no line.`));
+    for (const m of l.modes) for (const cid of modeControls(m)) if (!inLine.has(cid) && l.controls.some((c) => c.id === cid)) out.push(W(`mode:${m.id}`, `Tilan ${m.name.fi} vaatima ${cid} ei ole millään linjalla.`, `${cid}, required by ${m.name.en}, is on no line.`));
     for (const ln of lines) for (const [a, b] of ln.links ?? []) {
       if (!ln.members.some((x) => x.c === a) || !ln.members.some((x) => x.c === b)) out.push(E(`line:${ln.id}`, `Linjan ${ln.id} yhteys ${a} - ${b} viittaa ei-jäseneen.`, `Line ${ln.id} link ${a} - ${b} refers to a non-member.`));
     }

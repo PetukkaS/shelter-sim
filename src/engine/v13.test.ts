@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { blankLayout, addControl } from './editorOps';
 import { addEdge, enableNetwork } from './netOps';
+import { airflows, localAir } from './atmosphere';
 import { equilibrium } from './physics';
 import { startRun, tick, triggerEvent } from './engine';
 import { mount, orphans, syncAnchors } from './walls';
@@ -59,10 +60,10 @@ describe('v1.3 standalone wall devices', () => {
     expect(j.internal).toBe(true);
   });
 
-  it('an internal connection invents no exterior flow and changes no pressure', () => {
+  it('an internal connection invents no exterior flow', () => {
     const l0 = base();
     const inn = wallDev(l0, 'WV', 'wallvent', SHARED, { initial: 'open' });
-    expect(p(inn)).toBe(p(l0));
+    expect(airflows(inn, startRun(inn)).filter((f) => f.from === 'out' || f.to === 'out').map((f) => f.id)).toEqual(airflows(l0, startRun(l0)).filter((f) => f.from === 'out' || f.to === 'out').map((f) => f.id));
     const c = inn.controls.find((x) => x.id === 'WV')!;
     expect(observeWall(inn, c, { ...startRun(inn), simMs: 0 }).flow).toBe('internal');
     expect(validateLayout(inn).some((i) => i.target === 'WV' && /sisäinen|internal/.test(i.msg.en + i.msg.fi))).toBe(true);
@@ -80,7 +81,7 @@ describe('v1.3 standalone wall devices', () => {
     const open = wallDev(base(), 'WV', 'wallvent', WEST, { initial: 'open' });
     const c = open.controls.find((x) => x.id === 'WV')!;
     const run = startRun(open);
-    const o = observeWall(open, c, run);
+    const o = observeWall(open, c, { ...run, local: localAir(open, run, 'WV') });
     expect(o.setting).toBe('open'); expect(o.auto).toBeNull(); expect(o.flow).toBe('out');
     const cl = wallDev(base(), 'WV', 'wallvent', WEST, { initial: 'closed' });
     expect(observeWall(cl, cl.controls.find((x) => x.id === 'WV')!, startRun(cl)).flow).toBe('none');
@@ -155,7 +156,7 @@ describe('v1.3 standalone wall devices', () => {
     const exp = JSON.parse(exportJson(ducted)); exp.version = 5; exp.layout.schema = 5;
     exp.layout.controls = exp.layout.controls.map((c: Control) => { if (c.id !== 'RV') return c; const { conn: _c, ...r } = c; void _c; return r; });
     const r1 = importJson(JSON.stringify(exp));
-    expect(r1.ok && r1.layout.schema).toBe(8);
+    expect(r1.ok && r1.layout.schema).toBe(9);
     // no edge touches RV.in, it is anchored: now a standalone wall opening
     expect(r1.ok && r1.layout.controls.find((c) => c.id === 'RV')!.conn).toBe('wall');
     // a device that has a duct on its port stays an explicitly ducted legacy variant
@@ -219,11 +220,11 @@ describe('v1.3 M4 plumbing and sanitation', () => {
 });
 
 describe('v1.3 M5 bundled shelters', () => {
-  it('all bundled shelters validate without errors and carry schema 8', async () => {
+  it('all bundled shelters validate without errors and carry schema 9', async () => {
     const { BUNDLED } = await import('../data') as { BUNDLED?: Layout[] };
     const list = BUNDLED ?? [];
     expect(list.length).toBeGreaterThanOrEqual(3);
-    for (const l of list) { expect(l.schema).toBe(8); expect(validateLayout(l).filter((i) => i.sev === 'error')).toEqual([]); }
+    for (const l of list) { expect(l.schema).toBe(9); expect(validateLayout(l).filter((i) => i.sev === 'error')).toEqual([]); }
   });
   it('the basement wall vent has no duct and resolves to an exterior wall', async () => {
     const { apartment } = await import('../data/apartment');

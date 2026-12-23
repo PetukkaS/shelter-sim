@@ -115,6 +115,9 @@ export const connOf = (c: Control): 'wall' | 'duct' => (!isWallDevKind(c.kind) ?
 /** Ports of this particular object: a standalone wall device has none. */
 export const portsFor = (c: Control): PortDef[] => (isWallDevKind(c.kind) && connOf(c) === 'wall' ? [] : CONTROL_KINDS[c.kind].ports ?? []);
 export const isFixedKind = (k: ControlKind): boolean => CONTROL_KINDS[k].fixed === true;
+/** Kinds that close a room or the shelter like a door. */
+export const DOORLIKE: string[] = ['pdoor', 'gdoor', 'pesc', 'phatch', 'hatch', 'door'];
+export const isDoorLike = (c: Control): boolean => DOORLIKE.includes(c.kind);
 export const isInertKind = (k: ControlKind): boolean => CONTROL_KINDS[k].inert === true;
 export const isReadonlyKind = (k: ControlKind): boolean => CONTROL_KINDS[k].readonly === true;
 

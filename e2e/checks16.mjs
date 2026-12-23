@@ -1,6 +1,6 @@
 // v1.6 browser checks: the Air movement layer and the marker comparison on the school's transfer damper.
 export default async function checks16(h) {
-  const { check, assert, goTo, ctl, stateOf, adv, run, out } = h;
+  const { check, assert, goTo, ctl, stateOf, setTo, adv, run, out } = h;
   const val = async (p, zone) => Number(await p.locator(`[data-zone-label=${zone}] text`).evaluate((e) => parseInt(e.textContent, 10)));
   const tint = (p, zone) => p.locator(`[data-zone-tint=${zone}]`).first().getAttribute('data-value').then(Number);
   const openTD = async (p, want) => {
@@ -20,6 +20,8 @@ export default async function checks16(h) {
     await setup(p);
     assert.equal(await p.locator('[data-link=TD1]').getAttribute('data-open'), '0', 'closed damper shows the closed mark');
     assert.ok((await p.locator('[data-link]').count()) >= 5, 'doors and the damper are drawn as links');
+    // a running unit would carry the marker out under the closed room door, so the comparison is made in still air
+    await p.locator('[data-testid=air-toggle]').click(); await setTo(p, 'IK1', 'off'); await adv(p, 5000); await p.locator('[data-testid=air-toggle]').click();
     await p.locator('[data-testid=marker-zone]').selectOption('pukuA');
     await p.locator('[data-testid=marker-pulse]').click(); await p.waitForTimeout(150);
     assert.equal(await val(p, 'pukuA'), 100); assert.equal(await val(p, 'pukuB'), 0);

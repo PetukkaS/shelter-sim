@@ -3,7 +3,7 @@
  * Valmiustila -> Sulkukäyttö -> Valmiustila. The current step is derived from the real run and the line card, so
  * correct actions count in any order and already satisfied requirements are skipped. Nothing here simulates success.
  */
-import { modeMismatches, modeOf, startRun } from './engine';
+import { modeControls, modeMismatches, modeOf, positionsFor, startRun } from './engine';
 import type { Mismatch } from './engine';
 import type { L10n, Layout, Run } from './types';
 
@@ -62,7 +62,9 @@ export function scenarioIssues(l: Layout): string[] {
   for (const id of [GUIDE_TARGET, GUIDE_HOME]) {
     const m = modeOf(l, id);
     if (!m) { out.push(`mode ${id} missing`); continue; }
-    for (const [c, s] of Object.entries(m.requires)) {
+    const pos = positionsFor(l, m);
+    for (const c of modeControls(m)) {
+      const s = pos[c];
       const ctl = l.controls.find((x) => x.id === c);
       if (!ctl || !ctl.states.some((x) => x.id === s)) out.push(`${id}: ${c}=${s} invalid`);
       else if (!members.has(c)) out.push(`${id}: ${c} is not on the card`);
