@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { InfoPanel } from './InfoPanel';
 import type { Lang, Layout, Run } from '../engine/types';
-import { STEP_MS, activate, triggerEvent, cycleState, powerState, requestMode, restartRun, setOutage, setState, shuffleChallenges, startRun, tick, timeMoving } from '../engine/engine';
+import { activate, triggerEvent, cycleState, powerState, requestMode, restartRun, setOutage, setState, shuffleChallenges, startRun, tick } from '../engine/engine';
 import { Scene } from '../render/Scene';
 import { useCamera } from '../render/useCamera';
 import { contentBounds } from '../render/bounds';
@@ -24,6 +24,8 @@ import type { MapLayer } from './MapLayers';
 import { RoomCard } from './RoomCard';
 import { pulse as markerPulse } from '../engine/zones';
 import { useGuide } from './useGuide';
+import { useSimClock } from './useSimClock';
+import type { SimClock } from './useSimClock';
 import { startGuideRun } from '../engine/guide';
 import type { NamesMode } from '../engine/names';
 import { loadNames, saveNames } from '../storage';
@@ -38,7 +40,7 @@ interface Props {
   guide?: { onExit: () => void };
 }
 
-declare global { interface Window { __suojasim?: { advance: (ms: number) => void; run: () => Run; manual: boolean; flush: () => void; renders: () => number; lit: () => string[] | null; layout: () => Layout } } }
+declare global { interface Window { __suojasim?: { advance: (ms: number) => void; run: () => Run; manual: boolean; flush: () => void; renders: () => number; lit: () => string[] | null; layout: () => Layout; clock: () => SimClock } } }
 
 /** Upper bound on how stale the stored copy may be while the game is running. */
 export const SAVE_INTERVAL_MS = 250;
@@ -115,30 +117,16 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
    * One fixed-step clock for whichever run is on screen, in free play and in challenges alike. The environment
    * (pressure, temperature) evolves whether or not Aktivoi has been pressed. It keeps running while the line card
    * is open and stops only when the player pauses it. Idle frames cost nothing: no state update unless something moves. */
-  const [clockPaused, setClockPaused] = useState(false);
-  const pausedRef = useRef(false); pausedRef.current = clockPaused || paused;
   const runRef = useRef(run); runRef.current = run;
   const effRef = useRef(effMode); effRef.current = effMode;
   const advance = useCallback((ms: number) => { if (effRef.current === 'challenge') setCh((r) => (r ? tick(layout, r, ms) : r)); else setFree((r) => tick(layout, r, ms)); }, [layout]);
-  useEffect(() => {
-    if (manual) return;
-    let raf = 0; let last = performance.now(); let pend = 0;
-    const loop = (t: number) => {
-      const dt = Math.min(250, t - last); last = t;
-      if (!document.hidden && !pausedRef.current) {
-        pend += dt;
-        if (pend >= STEP_MS) {
-          const n = pend - (pend % STEP_MS); pend -= n;
-          if (timeMoving(layout, runRef.current)) advance(n);
-        }
-      }
-      raf = requestAnimationFrame(loop);
-    };
-    const vis = () => { last = performance.now(); };
-    document.addEventListener('visibilitychange', vis);
-    raf = requestAnimationFrame(loop);
-    return () => { cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', vis); };
-  }, [layout, manual, advance]);
+  const clock = useSimClock({
+    layout, run, guided: !!guide, held: paused, manual,
+    // An action of the player that is still queued must not be overwritten by a step computed before it.
+    commit: (base, next, ms) => { const step = (r: Run) => (r === base ? next : tick(layout, r, ms)); if (effMode === 'challenge') setCh((r) => (r ? step(r) : r)); else setFree(step); },
+  });
+  const clockRef = useRef(clock); clockRef.current = clock;
+  const clockPaused = clock.paused, setClockPaused = clock.setPaused;
 
   /* ---------------------------------------------------------------- persistence
    * Writes are scheduled once and never cancelled by later updates. The latest state is read at write time, and
@@ -179,7 +167,7 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
   const fl = useFlashlight({ stage: stageEl, layout, power, dark, camRef, sizeRef });
   const lit = fl.lit;
   useEffect(() => {
-    window.__suojasim = { manual, run: () => runRef.current, advance, flush, renders: () => renders.current, lit: () => (fl.lit ? [...fl.lit] : null), layout: () => layout };
+    window.__suojasim = { manual, run: () => runRef.current, advance, flush, renders: () => renders.current, lit: () => (fl.lit ? [...fl.lit] : null), layout: () => layout, clock: () => clockRef.current };
     return () => { delete window.__suojasim; };
   }, [manual, advance, flush, fl.lit]);
   // Nothing may stay hovered, selected or open once its object is no longer lit.

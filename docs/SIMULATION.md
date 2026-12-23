@@ -81,6 +81,10 @@ A layout without a drawn network is one shared volume. A layout without any air 
 
 Sources (figures taken from search extracts of these documents, which were not opened in full): [1] [NIST-hosted paper on CO2 generation rates](https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=920870). [2] [ASHRAE 62.1-2016 addendum d](https://www.ashrae.org/File%20Library/Technical%20Resources/Standards%20and%20Guidelines/Standards%20Addenda/62.1-2016/62_1_2016_d_20180302.pdf). [3] [NOAA Annual Greenhouse Gas Index](https://gml.noaa.gov/aggi/aggi.html). [4] Persily and de Jonge 2017, Indoor Air, [doi:10.1111/ina.12383](https://doi.org/10.1111/ina.12383).
 
+## Simulation speed (v1.8)
+
+Pause, 1x, 5x, 30x and 60x (`src/engine/clock.ts`). Speed sets how many 50 ms steps run per real second and never changes the step, so equal simulated time gives bit-identical results at every speed. Each screen update computes for at most about 16 ms per 50 ms; what does not fit is dropped, and the simulation then runs slower than chosen. Challenges and the guide run at pause or 1x, because their meters and power cuts are meant to be met in real time. The clock stands still while nothing changes.
+
 ## Occupancy (v1.8)
 
 A whole number of people per air volume (`run.occupants`), from `Room.occupants` at the start. It affects CO2 only: no heat, moisture or movement. `Layout.capacity` is shown and compared, never enforced.
