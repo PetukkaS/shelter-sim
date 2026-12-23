@@ -6,6 +6,7 @@
 * **Aukko**: translucent preview that snaps to the nearest wall (same screen distance at every zoom), automatic direction, one-click placement, Escape cancels, move by dragging, resize from either end or by number, delete, undo and redo. Collisions with doors, other openings and wall equipment are refused. Free openings follow their room edges. **Poista väliseinä** is now **Poista seinä**.
 * Testitapahtuma is now **Vastavirtaustesti** in the free-play **Tilanteet** menu, with countdown, affected equipment and recovery. It can be started again after recovery. The menu is hidden where no equipment reacts.
 * Apartment modes now require WV1 closed (game assumption, see `docs/equipment-sources.md`). Saves and challenge progress from 1.6.0 are kept.
+* Fixed: the equipment information panel closed as soon as the mouse left the object, so its Pin button could not be reached.
 * Tests: opening snapping, mode rules, save compatibility and event timeline unit tests, and browser checks for the guided round trip and opening placement on desktop and phone width.
 
 ## 1.6.0 (2026-12-20) Separate air zones and visible exchange between rooms
