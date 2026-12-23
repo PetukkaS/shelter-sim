@@ -9,7 +9,6 @@ interface Props {
   cabinet?: string;
   layout: Layout; lang: Lang; refCol: string | null; setRefCol: (m: string | null) => void; onClose: () => void;
   /** Opastus: a row or a symbol was selected. One id, so row and drawing refer to the same object. */
-  onLocate?: (id: string) => void;
 }
 
 /**
@@ -17,7 +16,7 @@ interface Props {
  * derived from the layout alone. This component is never given a run, so it cannot show a live state, a match or a
  * count, and it has no way to operate anything. Selection and highlighting are purely spatial identification.
  */
-export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, onClose, onLocate }: Props) {
+export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, onClose }: Props) {
   const [all, setAll] = useState(false);
   const own = useMemo(() => (full.lines ?? []).filter((ln) => ln.cabinet === cabinet), [full.lines, cabinet]);
   const filtered = !!cabinet && !all && own.length > 0;
@@ -52,7 +51,6 @@ export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, on
   const select = (id: string | null, from: 'plan' | 'row') => {
     setSel(id);
     if (!id) return;
-    onLocate?.(id);
     if (from === 'plan') rows.current[id]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     else {
       const el = root.current?.querySelector<SVGGElement>(`.psym[data-cid="${id}"]`);
@@ -72,7 +70,7 @@ export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, on
         <div className="doc-ref" role="group" data-guide="refcol" aria-label={tr(lang, 'highlightCol')}>
           <span className="k">{tr(lang, 'highlightCol')}</span>
           {layout.modes.map((m) => (
-            <button key={m.id} data-mode={m.id} className={`col ${m.id === refCol ? 'on' : ''}`} aria-pressed={m.id === refCol} onClick={() => setRefCol(m.id === refCol ? null : m.id)}>{m.name[lang]}</button>
+            <button key={m.id} data-mode={m.id} data-guide={`col-${m.id}`} className={`col ${m.id === refCol ? 'on' : ''}`} aria-pressed={m.id === refCol} onClick={() => setRefCol(m.id === refCol ? null : m.id)}>{m.name[lang]}</button>
           ))}
         </div>
         {cabinet && (full.lines?.length ?? 0) > 1 && (

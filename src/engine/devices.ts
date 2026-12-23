@@ -109,6 +109,20 @@ export function eventPending(controls: Control[], simMs: number, reverseAt: numb
   return controls.some((c) => hasEventResponse(c.kind) && t < settleSeconds(c));
 }
 
+export type EventPhase = 'idle' | 'active' | 'recovery' | 'done';
+/**
+ * Where the reverse-flow test stands. `active` while the flow runs, `recovery` while devices or the pressure are still
+ * returning, then `done`. `left` is the whole seconds left in the phase (0 when there is no known countdown).
+ */
+export function eventStatus(controls: Control[], simMs: number, reverseAt: number | null | undefined, envBusy: boolean): { phase: EventPhase; left: number } {
+  const t = eventTime(simMs, reverseAt);
+  if (t === null) return { phase: 'idle', left: 0 };
+  if (t < EVENT_S) return { phase: 'active', left: Math.ceil(EVENT_S - t) };
+  const settle = Math.max(EVENT_S, ...controls.filter((c) => hasEventResponse(c.kind)).map(settleSeconds));
+  if (t < settle) return { phase: 'recovery', left: Math.ceil(settle - t) };
+  return { phase: envBusy && t < settle + 60 ? 'recovery' : 'done', left: 0 };
+}
+
 /**
  * Pure function of the device, the relative pressure and the simulated time. `relieving` is the pressure condition
  * for relief: p at or above the threshold.

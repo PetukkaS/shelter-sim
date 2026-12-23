@@ -19,6 +19,7 @@ import { envRoleOf, setEnvRole } from '../engine/editorOps';
 import type { DeviceParams } from '../engine/types';
 import { assignLine, bestSuggestion, suggestLines } from '../engine/editorOps';
 import { sharedBoundaries, sharedCut } from '../engine/walls';
+import { OPENING_MAX, OPENING_MIN, resizeOpening } from '../engine/aperture';
 import { conflictsOf, fmtArea, fmtLen, fmtNum, fmtVolume, fullyCut, isCalibrated, lengthM, mergeRooms, parseDecimal, removeWall, restoreWall, roomDims, spaceDims, spaceOf, splitSpace } from '../engine/plan';
 import { detachControl, dissolveJunction, mediumName, removeEdge, removeJunction } from '../engine/netOps';
 import { edgeFault } from '../engine/network';
@@ -128,6 +129,7 @@ const IssueList = ({ issues, lang }: { issues: Issue[]; lang: Lang }) => (
 /* ---------------------------------------------------------------- props */
 export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelProps) {
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
   const t = tt(lang);
   if (!sel) return (
     <>
@@ -275,7 +277,7 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
       <div className="form"><h3>{t('Seinä', 'Wall')}</h3>
         {idField((to) => ({ ...draft, walls: draft.walls.map((x) => (x.id === w.id ? { ...x, id: to } : x)) }))}
         <p className="muted">{Math.round(Math.hypot(w.x2 - w.x1, w.y2 - w.y1))} {t('yksikköä', 'units')}</p>
-        <div className="btnrow"><button className="t danger" onClick={() => { commit({ ...draft, walls: draft.walls.filter((x) => x.id !== w.id) }); setSel(null); }}>{t('Poista', 'Delete')}</button></div>
+        <div className="btnrow"><button className="t danger" onClick={() => { commit({ ...draft, walls: draft.walls.filter((x) => x.id !== w.id) }); setSel(null); }}>{t('Poista seinä', 'Remove wall')}</button></div>
       </div>
     );
   }
@@ -296,7 +298,7 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
         {lost.length > 0 && <p className="warn" data-testid="boundary-conflict">{t('Seinällä on kiinnitettyjä kohteita:', 'Objects are mounted on this wall:')} <b>{lost.join(', ')}</b></p>}
         {together && sp && <p className="muted" data-testid="space-dims">{sp.name[lang]}: {(() => { const d = spaceDims(draft, sp); return `${d.area === null ? '' : fmtArea(d.area, lang)}${d.volume === null ? '' : ` · ${fmtVolume(d.volume, lang)}`}`; })()}</p>}
         <div className="btnrow">
-          {!cut && <button className="t danger" data-testid="remove-shared" onClick={() => commit(after)}>{t('Poista väliseinä', 'Remove shared wall')}</button>}
+          {!cut && <button className="t danger" data-testid="remove-shared" onClick={() => commit(after)}>{t('Poista seinä', 'Remove wall')}</button>}
           {cut && <button className="t" data-testid="restore-shared" onClick={() => commit(restoreWall(draft, s.key))}>{t('Palauta väliseinä', 'Restore wall')}</button>}
           {!together && <button className="t" data-testid="merge-rooms" onClick={() => { const r = mergeRooms(draft, s.rooms[0], s.rooms[1]); if (r.ok) commit(r.layout); }}>{t('Yhdistä huoneet', 'Merge rooms')}</button>}
           {together && sp && <button className="t" data-testid="split-rooms" onClick={() => commit(splitSpace(draft, sp.id))}>{t('Erota huoneet', 'Split rooms')}</button>}
@@ -331,11 +333,21 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
     );
   }
   const o = draft.openings.find((x) => x.id === sel.id); if (!o) return null;
+  const resize = (len: number) => {
+    const next = resizeOpening(draft, o.id, Math.round(len));
+    setRefused(next ? null : o.id);
+    if (next) commit(next);
+  };
+  const metres = lengthM(draft, o.len);
   return (
     <div className="form"><h3>{t('Aukko', 'Opening')}</h3>
+      <p className="muted">{t('Pysyvä kulkuaukko. Huoneet säilyvät erillisinä.', 'A permanent passage. The rooms stay separate rooms.')}</p>
       {idField((to) => ({ ...draft, openings: draft.openings.map((x) => (x.id === o.id ? { ...x, id: to } : x)) }))}
-      <Field label={t('Leveys', 'Width')}><NumIn v={o.len} min={20} max={400} on={(n) => commit({ ...draft, openings: draft.openings.map((x) => (x.id === o.id ? { ...x, len: n } : x)) })} /></Field>
-      {isCalibrated(draft) && <p className="muted" data-testid="opening-width">{fmtLen(lengthM(draft, o.len) as number, lang)}</p>}
+      {metres !== null
+        ? <Field label={t('Leveys (m)', 'Width (m)')}><DecIn v={Math.round(metres * 100) / 100} lang={lang} min={0.1} max={50} data-testid="opening-width-m" on={(n) => { if (n !== undefined) resize(n / (draft.scale as number)); }} /></Field>
+        : <Field label={t('Leveys', 'Width')}><NumIn v={o.len} min={OPENING_MIN} max={OPENING_MAX} on={resize} /></Field>}
+      {metres !== null && <p className="muted" data-testid="opening-width">{fmtLen(metres, lang)}</p>}
+      {refused === o.id && <p className="warn" role="alert" data-testid="opening-refused">{t('Tämä leveys ei mahdu: tiellä on seinän pää, ovi, laite tai toinen aukko.', 'That width does not fit: a wall end, door, device or another opening is in the way.')}</p>}
       <Field label={t('Korkeus (m)', 'Height (m)')}><DecIn v={o.h} lang={lang} min={0.1} max={50} data-testid="opening-height" on={(n) => commit({ ...draft, openings: draft.openings.map((x) => { if (x.id !== o.id) return x; const { h: _h, ...r } = x; void _h; return n === undefined ? r : { ...r, h: n }; }) })} /></Field>
       <Field label={t('Kynnyksen korkeus (m)', 'Sill height (m)')}><DecIn v={o.sill} lang={lang} min={0} max={50} data-testid="opening-sill" on={(n) => commit({ ...draft, openings: draft.openings.map((x) => { if (x.id !== o.id) return x; const { sill: _s, ...r } = x; void _s; return n === undefined ? r : { ...r, sill: n }; }) })} /></Field>
       <div className="btnrow"><button className="t danger" onClick={() => { commit({ ...draft, openings: draft.openings.filter((x) => x.id !== o.id) }); setSel(null); }}>{t('Poista', 'Delete')}</button></div>

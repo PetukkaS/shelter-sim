@@ -579,6 +579,8 @@ await (await import('./checks14.mjs')).default({ check, assert, fs, base, stage,
 await (await import('./checks15.mjs')).default({ check, assert, fs, base, stage, FIXTURES2: JSON.parse(fs.readFileSync('e2e/out/fixtures2.json', 'utf8')), out });
 await (await import('./checks16.mjs')).default({ check, assert, goTo, ctl, stateOf, adv, run, out });
 
+await (await import('./checks161.mjs')).default({ check, assert, fs, stage, ctl, stateOf, setTo, request, adv, run, activateBtn, openEditor, roomAt, noOverflow, out });
+
 await browser.close();
 for (const r of results) console.log(r.join('  '));
 console.log(`${passed}/${results.length} browser checks passed`);

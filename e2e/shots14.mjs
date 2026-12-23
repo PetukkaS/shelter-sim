@@ -16,12 +16,7 @@ for (const [vp, w, h] of [['desktop', 1440, 900], ['phone', 390, 844]]) {
     await p.goto(base + '?manualClock'); await p.waitForSelector('[data-testid=stage] svg');
     if (lang === 'en') await p.locator('header button.lang', { hasText: 'English' }).click();
     await p.waitForTimeout(300); await shot('1-invite');
-    await p.click('[data-testid=guide-start]'); await p.waitForTimeout(500); await shot('2-guide-explore');
-    const hov = async (id) => { const b = await ctl(p, id).boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 3 }); await p.waitForTimeout(120); };
-    if (vp === 'desktop') await hov('PL1'); else await ctl(p, 'PL1').focus();
-    await p.waitForTimeout(300); await shot('3-guide-done');
-    for (let i = 0; i < 2; i++) { await p.click('[data-testid=guide-skip]'); await p.waitForTimeout(250); }
-    await p.waitForTimeout(400); await shot('4-guide-cabinet');
+    await p.click('[data-testid=guide-start]'); await p.waitForTimeout(500); await shot('2-guide');
     await p.click('[data-testid=guide-exit]'); await p.waitForTimeout(300);
     const sel = p.locator('[data-testid=names-select]');
     for (const m of ['none', 'ids', 'short', 'full']) { await sel.selectOption(m); await p.waitForTimeout(250); await shot('5-names-' + m); }
