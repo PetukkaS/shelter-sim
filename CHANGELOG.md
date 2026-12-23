@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.0 (unreleased) Occupancy, CO2 and simulation speed (schema 10)
+
+Engine only: the panels and map layer follow. See `docs/V1.8-HANDOFF.md`.
+
+* People per room: initial numbers in the layout, changes and moves between rooms in free play, optional design capacity, floor area and volume per person. Existing shelters stay empty.
+* CO2 per room and duct from a mass balance on the calculated airflow. Outdoor level, initial level and output per person can be set. Filters and recirculation remove none.
+* Pause, 1x, 5x, 30x and 60x with identical results for the same simulated time and a bounded amount of work per frame. Challenges and the guide stay at 1x.
+* Bounded history of CO2, pressure, airflow and people, saved with the run.
+* Saves move to v4 and layouts to schema 10. Older ones load. See `docs/MIGRATION.md`.
+
 ## 1.7.1 (2026-12-23) Geometry corrections
 
 * Fixed: a device on an inside wall reported "seinän molemmin puolin on sama tila" although the wall separated two spaces. A free wall drawn across a room, or walls that close off part of it, now divide the room into separate air volumes. A room drawn inside another one, and rooms that overlap slightly, are told apart as well. At a wall joint two different rooms are reported as ambiguous instead of as an outside connection.

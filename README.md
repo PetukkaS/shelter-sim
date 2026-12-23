@@ -127,6 +127,10 @@ Every room has its own pressure and airflow. The map layer selector shows Pohjak
 
 Saves from 1.6.1: completed challenges stay marked, but the active mode and a running challenge in the bundled shelters restart because the mode rules changed. See `docs/MIGRATION.md`.
 
+## v1.8 (engine)
+
+Rooms can hold people, whose CO2 follows the calculated airflow. The simulation can run at 1x, 5x, 30x or 60x and keeps a short history. The figures are illustrative and state no health or shelter limits. Panels are not built yet: `docs/V1.8-HANDOFF.md`.
+
 `reference/` and `private/` are ignored by git on purpose.
 
 ## Screenshots
