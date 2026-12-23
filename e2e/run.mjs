@@ -35,6 +35,7 @@ async function check(name, fn, { real = false } = {}) {
     passed++; results.push(['PASS', name]);
   } catch (e) {
     results.push(['FAIL', name + ' :: ' + (e.message ?? e).toString().split('\n')[0]]);
+    if (process.env.VERBOSE) console.log(name, e.stack);
     await page.screenshot({ path: `${out}/fail-${name.replace(/\W+/g, '_')}.png` }).catch(() => {});
   }
   await ctx.close();
@@ -586,6 +587,7 @@ await (await import('./checks15.mjs')).default({ check, assert, fs, base, stage,
 await (await import('./checks16.mjs')).default({ check, assert, goTo, ctl, stateOf, setTo, adv, run, out });
 
 await (await import('./checks161.mjs')).default({ check, assert, fs, stage, ctl, stateOf, setTo, request, adv, run, activateBtn, openEditor, roomAt, noOverflow, out });
+await (await import('./checks17.mjs')).default({ check, assert, fs, stage, ctl, stateOf, setTo, request, adv, run, activateBtn, openEditor, roomAt, goTo, gotoChallenge, out });
 
 await browser.close();
 for (const r of results) console.log(r.join('  '));

@@ -97,7 +97,7 @@ Open **Piirrä**. Start blank, or duplicate any bundled example from **Uusi** (t
 
 ## Data model
 
-One JSON-serialisable `Layout` (src/engine/types.ts) holds rooms, walls, openings, decor, groups, controls, modes and challenges with stable IDs. The plain TypeScript engine (src/engine/engine.ts) has no dependency on React, rendering, storage or the clock: all functions take a layout and a run and return a new run, and time is injected through `tick(layout, run, dtMs)` with a fixed 50 ms step. Layouts are `schema: 4` (files `version: 4`; versions 1 to 3 still import, see `docs/MIGRATION.md`). Optional `lines` (each with a cabinet, ordered members and per-line tags), `lights` and `power` describe the technical gameplay; a challenge may set `blackoutAt`. Read-only instruments derive their state from `observe` rules. `src/engine/terminology.ts` holds the four section 5.3 names with their page references, `src/engine/physics.ts` holds the deterministic, illustrative pressure and temperature model (`sim` block of the layout) and `src/engine/lighting.ts` the visibility rules. Neither is a validated physical model. Challenge conditions use a tiny typed predicate vocabulary (`is`, `mode`, `and`, `or`, `not`, `visited`, `milestone`, `meter`, `count`, `same`, `env`); there is no `eval` and no scripting.
+One JSON-serialisable `Layout` (src/engine/types.ts) holds rooms, walls, openings, decor, groups, controls, modes and challenges with stable IDs. The plain TypeScript engine (src/engine/engine.ts) has no dependency on React, rendering, storage or the clock: all functions take a layout and a run and return a new run, and time is injected through `tick(layout, run, dtMs)` with a fixed 50 ms step. Layouts are `schema: 9` (files `version: 9`; older versions still import, see `docs/MIGRATION.md`). Optional `lines` (each with a cabinet, ordered members and per-line tags), `lights` and `power` describe the technical gameplay; a challenge may set `blackoutAt`. Read-only instruments derive their state from `observe` rules. `src/engine/terminology.ts` holds the four section 5.3 names with their page references, `src/engine/physics.ts` holds the deterministic, illustrative pressure and temperature model (`sim` block of the layout) and `src/engine/lighting.ts` the visibility rules. Neither is a validated physical model. Challenge conditions use a tiny typed predicate vocabulary (`is`, `mode`, `and`, `or`, `not`, `visited`, `milestone`, `meter`, `count`, `same`, `env`); there is no `eval` and no scripting.
 
 Known winning sequences for every bundled challenge live in `src/data/proofs.ts`. They are used by the unit tests only and are never shown to players.
 
@@ -119,7 +119,13 @@ The editor draws adjacent rooms with a shared-wall preview, splits rooms with a 
 
 ## v1.6
 
-Rooms are separate air zones unless a wall is removed or a door, transfer grille or transfer damper joins them. The **Ilman liike** layer shows connections and a harmless virtual marker that spreads between rooms, so closed and open passages can be compared. The marker shows mixing, not real ventilation. `npm run shots:v16` writes screenshots to `e2e/out/v16`; committed set `docs/screenshots/v1.6/`.
+Rooms are separate air zones unless a wall is removed or a door, transfer grille or transfer damper joins them. The map layer (**Merkkiaine** since v1.7) shows connections and a harmless virtual marker that spreads between rooms, so closed and open passages can be compared. The marker shows mixing, not real ventilation. `npm run shots:v16` writes screenshots to `e2e/out/v16`; committed set `docs/screenshots/v1.6/`.
+
+## v1.7
+
+Every room has its own pressure and airflow. The map layer selector shows Pohjakuva, Ilmavirtaus (flow arrows), Paine-ero (Pa per room) and Merkkiaine (a harmless virtual marker). Selecting a room or a device shows its readings, and a requested mode lists what is still unmet. The editor sets leakage, permitted and temporary positions and measured challenge conditions. Figures are illustrative game values. Screenshots: `docs/screenshots/v1.7/`.
+
+Saves from 1.6.1: completed challenges stay marked, but the active mode and a running challenge in the bundled shelters restart because the mode rules changed. See `docs/MIGRATION.md`.
 
 `reference/` and `private/` are ignored by git on purpose.
 

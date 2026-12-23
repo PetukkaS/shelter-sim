@@ -53,7 +53,7 @@ export function parseDecimal(s: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 export function fmtNum(n: number, lang: 'fi' | 'en', digits = 1): string {
-  const s = (Math.round(n * 10 ** digits) / 10 ** digits).toFixed(digits).replace(/\.?0+$/, '');
+  const s = (Math.round(n * 10 ** digits) / 10 ** digits).toFixed(digits).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
   return lang === 'fi' ? s.replace('.', ',') : s;
 }
 export const fmtArea = (n: number, lang: 'fi' | 'en') => `${fmtNum(n, lang)} m²`;

@@ -4,7 +4,7 @@ import type { DriveCfg } from '../engine/drive';
 import { useMemo, useState } from 'react';
 import type { Observation, TermId } from '../engine/types';
 import type { ReactNode } from 'react';
-import type { Challenge, Control, Lang, Layout, Pred } from '../engine/types';
+import type { Challenge, Control, Lang, Layout } from '../engine/types';
 import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, connOf, isInertKind, isReadonlyKind, isWallDevKind } from '../engine/kinds';
 import { OUT, defaultFlow, wallInfo } from '../engine/wallconn';
 import { TERMS, TERM_IDS } from '../engine/terminology';
@@ -25,6 +25,7 @@ import { conflictsOf, fmtArea, fmtLen, fmtNum, fmtVolume, fullyCut, isCalibrated
 import { detachControl, dissolveJunction, mediumName, removeEdge, removeJunction } from '../engine/netOps';
 import { edgeFault } from '../engine/network';
 import type { Endpoint } from '../engine/types';
+import { AtmosphereCondition, LeakageSettings, ModeRulesEditor, extraParts, joinExtra } from './AtmosphereEditor';
 
 export type SelType = 'room' | 'control' | 'decor' | 'wall' | 'opening' | 'edge' | 'junction' | 'boundary';
 export interface Sel { type: SelType; id: string }
@@ -139,6 +140,7 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
         <p className="muted" data-testid="scale-note">{isCalibrated(draft) ? t(`Mittakaava ${fmtNum(draft.scale as number, lang, 4)} m / yksikkö.`, `Scale ${fmtNum(draft.scale as number, lang, 4)} m per unit.`) : t('Ei kalibroitu: mittoja ei näytetä. Käytä Kalibroi-työkalua.', 'Not calibrated: no dimensions are shown. Use the Calibrate tool.')}</p>
         <Field label={t('Oletuskorkeus (m)', 'Default height (m)')}><DecIn v={draft.height} lang={lang} min={0.5} max={50} data-testid="layout-height" on={(n) => commit({ ...draft, height: n })} /></Field>
         {isCalibrated(draft) && <div className="btnrow"><button className="t" data-testid="clear-scale" onClick={() => commit({ ...draft, scale: undefined })}>{t('Poista kalibrointi', 'Clear calibration')}</button></div>}
+        <LeakageSettings draft={draft} commit={commit} lang={lang} />
       </div>
     </>
   );
@@ -445,6 +447,7 @@ export function ModesPanel({ lang, draft, commit, setSel, issues }: PanelProps) 
       {modeNotes(draft).map(({ mode: m, text }) => (
         <p key={m.id} className="muted">{m.name[lang]}: {text[lang]} <button className="link" onClick={() => commit({ ...draft, modes: draft.modes.map((x) => { if (x.id !== m.id) return x; const { condition: _c, ...rest } = x; void _c; return rest; }) })}>{t('Poista ehto', 'Remove condition')}</button></p>
       ))}
+      <ModeRulesEditor draft={draft} commit={commit} lang={lang} />
       <button className="t" disabled={draft.modes.length >= 8} onClick={() => {
         const n = draft.modes.length + 1; let id = `tila${n}`; let k = n; while (draft.modes.some((m) => m.id === id)) id = `tila${++k}`;
         commit({ ...draft, modes: [...draft.modes, { id, name: { fi: `Tila ${n}`, en: `Mode ${n}` }, requires: {} }] });
@@ -483,7 +486,9 @@ export function ChallengesPanel({ lang, draft, commit, issues }: PanelProps) {
   };
   const ms = ch?.milestones?.[0];
   const msW = ms && ms.when.t === 'visited' ? ms.when : null;
-  const extra = ch?.extra && ch.extra.t === 'count' ? ch.extra : null;
+  const parts = extraParts(ch?.extra);
+  const extra = parts.count ?? null;
+  const setCount = (count: typeof parts.count) => up({ extra: joinExtra({ ...parts, count }) });
   const grpOf = (cs: string[]) => draft.groups.find((g) => { const m = draft.controls.filter((c) => c.group === g.id).map((c) => c.id); return m.length === cs.length && m.every((x) => cs.includes(x)); })?.id ?? '';
   return (
     <div className="form wide">
@@ -559,22 +564,23 @@ export function ChallengesPanel({ lang, draft, commit, issues }: PanelProps) {
           <details>
             <summary>{t('Lisäehto (ryhmien yli)', 'Extra requirement (across groups)')}</summary>
             <label className="chk"><input type="checkbox" checked={!!extra} onChange={(e) => {
-              if (!e.target.checked) { up({ extra: undefined }); return; }
+              if (!e.target.checked) { setCount(undefined); return; }
               const g = draft.groups.find((x) => draft.controls.some((c) => c.group === x.id)); if (!g) return;
               const cs = draft.controls.filter((c) => c.group === g.id);
-              up({ extra: { t: 'count', cs: cs.map((c) => c.id), s: commonStates(cs)[0] ?? cs[0].states[0].id, op: '>=', n: 1 } as Pred });
+              setCount({ t: 'count', cs: cs.map((c) => c.id), s: commonStates(cs)[0] ?? cs[0].states[0].id, op: '>=', n: 1 });
             }} /> {t('Käytössä', 'Enabled')}</label>
             {extra && (
               <div className="grid2">
-                <Field label={t('Ryhmä', 'Group')}><select value={grpOf(extra.cs)} onChange={(e) => { const cs = draft.controls.filter((c) => c.group === e.target.value); up({ extra: { ...extra, cs: cs.map((c) => c.id), s: commonStates(cs)[0] ?? extra.s } }); }}>
+                <Field label={t('Ryhmä', 'Group')}><select value={grpOf(extra.cs)} onChange={(e) => { const cs = draft.controls.filter((c) => c.group === e.target.value); setCount({ ...extra, cs: cs.map((c) => c.id), s: commonStates(cs)[0] ?? extra.s }); }}>
                   <option value="" disabled>–</option>{draft.groups.map((g) => <option key={g.id} value={g.id}>{g.name[lang]}</option>)}</select></Field>
-                <Field label={t('Tila', 'State')}><select value={extra.s} onChange={(e) => up({ extra: { ...extra, s: e.target.value } })}>
+                <Field label={t('Tila', 'State')}><select value={extra.s} onChange={(e) => setCount({ ...extra, s: e.target.value })}>
                   {commonStates(draft.controls.filter((c) => extra.cs.includes(c.id))).map((s) => <option key={s} value={s}>{s}</option>)}</select></Field>
-                <Field label={t('Ehto', 'Condition')}><select value={extra.op} onChange={(e) => up({ extra: { ...extra, op: e.target.value as '>=' | '<=' | '==' } })}><option value=">=">{t('vähintään', 'at least')}</option><option value="<=">{t('enintään', 'at most')}</option><option value="==">{t('tasan', 'exactly')}</option></select></Field>
-                <Field label="N"><NumIn v={extra.n} min={0} max={50} step={1} on={(n) => up({ extra: { ...extra, n } })} /></Field>
+                <Field label={t('Ehto', 'Condition')}><select value={extra.op} onChange={(e) => setCount({ ...extra, op: e.target.value as '>=' | '<=' | '==' })}><option value=">=">{t('vähintään', 'at least')}</option><option value="<=">{t('enintään', 'at most')}</option><option value="==">{t('tasan', 'exactly')}</option></select></Field>
+                <Field label="N"><NumIn v={extra.n} min={0} max={50} step={1} on={(n) => setCount({ ...extra, n })} /></Field>
               </div>
             )}
           </details>
+          <AtmosphereCondition draft={draft} ch={ch} up={up} lang={lang} />
           <ul className="issues">{probs.map((i, k) => <li key={k} className={i.sev}>{i.msg[lang]}</li>)}{!probs.length && <li className="ok">{t('Haaste on kelvollinen ja ratkaisematta alussa.', 'Challenge is valid and unsolved at the start.')}{solvedAtStart(draft, ch) ? '' : ''}</li>}</ul>
         </>
       )}

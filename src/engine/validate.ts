@@ -93,7 +93,7 @@ export function validateChallenge(l: Layout, c: Challenge): Issue[] {
   }
   const refs = { controls: new Set<string>(), modes: new Set<string>(), states: [] as [string, string][] };
   if (c.extra) predRefs(c.extra, refs);
-  if (!l.sim && JSON.stringify(c.extra ?? null).includes('"t":"env"')) out.push(E(t, 'Ehto mittaa ympäristöä, mutta suojalla ei ole simulaatiota.', 'A condition measures the environment, but the shelter has no simulation.'));
+  if (!l.sim && !l.net && JSON.stringify(c.extra ?? null).includes('"t":"env"')) out.push(E(t, 'Ehto mittaa ympäristöä, mutta suojalla ei ole simulaatiota.', 'A condition measures the environment, but the shelter has no simulation.'));
   for (const m of c.milestones ?? []) predRefs(m.when, refs);
   for (const id of refs.controls) if (!l.controls.some((x) => x.id === id)) out.push(E(t, `Ehto viittaa puuttuvaan kohteeseen ${id}.`, `Condition refers to missing control ${id}.`));
   for (const id of refs.modes) if (!l.modes.some((x) => x.id === id)) out.push(E(t, `Ehto viittaa puuttuvaan tilaan ${id}.`, `Condition refers to missing mode ${id}.`));

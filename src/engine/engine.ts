@@ -2,6 +2,7 @@ import { stepMarker } from './zones';
 import type { Transport } from './zones';
 import { isReadonlyKind } from './kinds';
 import { envMoving, hasSim, powerAvailable, stepEnv, steadyState } from './physics';
+import { PA_PER_UNIT } from './atmosphere';
 import { eventPending, hasEventResponse } from './devices';
 import { analyse } from './network';
 import type { Action, Challenge, Control, Failure, L10n, Layout, Mode, Pred, Run } from './types';
@@ -273,12 +274,6 @@ export function tick(l: Layout, run: Run, dtMs: number): Run {
 
 export interface ActivateResult { run: Run; ok: boolean }
 
-const generic: Failure = {
-  code: 'mode',
-  text: { fi: 'Tilaa ei saatu aktivoitua. Tarkkaile laitteita ja mittareita.', en: 'The mode could not be activated. Observe the equipment and the instruments.' },
-  detail: [],
-};
-
 /**
  * Full diagnosis of a requested mode: which objects, conditions and milestones are not met. It exists for automated
  * tests and the editor. The player-facing game never calls it, and `activate` never returns its content.
@@ -297,8 +292,56 @@ export function diagnose(l: Layout, run: Run, req: string | null): { mismatches:
   };
 }
 
+export interface Outstanding {
+  /** Number of objects whose position differs from the requested mode. Objects are never named here. */
+  positions: number;
+  /** Measured conditions of the challenge. Pressure in Pa, temperature in degrees C. */
+  env: { k: 'p' | 'T'; op: '>=' | '<='; now: number; need: number; met: boolean }[];
+  /** A requirement of the challenge other than a measured value or a position is still open. */
+  other: boolean;
+  milestones: L10n[];
+  meter: { now: number; need: number; label: L10n } | null;
+}
+/** What still stands between the present run and the requested mode, in values an instrument or the card shows. */
+export function outstandingOf(l: Layout, run: Run): Outstanding | null {
+  const req = run.requestedMode;
+  if (!req || !modeOf(l, req)) return null;
+  const d = diagnose(l, run, req), ch = challengeOf(l, run);
+  const envs = ch && req === ch.target ? collectEnv(ch.extra) : [];
+  const env = envs.map((e) => {
+    const v = run.env ? (e.k === 'p' ? run.env.p : run.env.T) : 0;
+    const unit = e.k === 'p' ? PA_PER_UNIT : 1;
+    return { k: e.k, op: e.op, now: v * unit, need: e.v * unit, met: evalPred(l, run, e) };
+  });
+  const meter = d.meter && ch?.meter ? { now: run.meters[ch.meter.id] ?? 0, need: ch.meter.threshold, label: ch.meter.label } : null;
+  return {
+    positions: d.mismatches.length, env, other: d.extra && env.every((e) => e.met),
+    milestones: (ch?.milestones ?? []).filter((m) => d.milestones.includes(m.id)).map((m) => m.label), meter,
+  };
+}
+
+/** One line per open requirement. It never names an object, a line or a required position. */
+export function outstandingText(o: Outstanding): L10n[] {
+  const both = (f: (k: 'fi' | 'en') => string): L10n => ({ fi: f('fi'), en: f('en') });
+  const out: L10n[] = [];
+  const n = o.positions;
+  if (n) out.push(both((k) => (k === 'fi' ? (n === 1 ? '1 laitteen asento poikkeaa tilasta' : `${n} laitteen asento poikkeaa tilasta`) : (n === 1 ? '1 position differs from the mode' : `${n} positions differ from the mode`))));
+  for (const e of o.env) {
+    if (e.met) continue;
+    // Never round a value onto the limit it has not reached.
+    const now = Math.round(e.op === '>=' ? Math.floor(e.now * 10) / 10 : Math.ceil(e.now * 10) / 10), need = Math.round(e.need);
+    const shown = now === need ? (e.op === '>=' ? need - 1 : need + 1) : now;
+    const lim = e.op === '<=' ? '≤ ' : '';
+    out.push(both((k) => `${e.k === 'p' ? (k === 'fi' ? 'Paine-ero' : 'Differential pressure') : (k === 'fi' ? 'Lämpötila' : 'Temperature')} ${shown} / ${lim}${need} ${e.k === 'p' ? 'Pa' : '°C'}`));
+  }
+  if (o.other) out.push({ fi: 'Haasteen lisäehto ei täyty', en: 'An extra requirement of the challenge is not met' });
+  for (const m of o.milestones) out.push({ fi: `Välitavoite: ${m.fi}`, en: `Milestone: ${m.en}` });
+  if (o.meter) { const m = o.meter; out.push(both((k) => `${m.label[k]} ${Math.floor(m.now)} / ${Math.round(m.need)}`)); }
+  return out;
+}
+
 /**
- * Press Aktivoi. The result tells the player only whether the mode was established, plus a coarse observable symptom.
+ * Press Aktivoi. A failure lists what is still open: the number of differing positions and measured values.
  * It never names an object, a line or a required position.
  */
 export function activate(l: Layout, run: Run): ActivateResult {
@@ -309,16 +352,7 @@ export function activate(l: Layout, run: Run): ActivateResult {
   } else {
     const d = diagnose(l, run, req);
     if (d.noRequirements) fails.push({ code: 'mode', text: { fi: 'Tälle tilalle ei ole määritelty ehtoja.', en: 'No conditions are defined for this mode.' }, detail: [] });
-    else if (d.mismatches.length || d.extra || d.milestones.length || d.meter) {
-      fails.push(generic);
-      // Coarse symptoms from the measured environment only. They describe what an instrument shows, never why.
-      const ch = challengeOf(l, run);
-      if (run.env && ch && req === ch.target) {
-        const envs = collectEnv(ch.extra);
-        if (envs.some((e) => e.k === 'p' && !evalPred(l, run, e))) fails.push({ code: 'goal', text: { fi: 'Havainto: paine-ero ei ole vielä riittävä.', en: 'Observation: the differential pressure is not yet sufficient.' }, detail: [] });
-        if (envs.some((e) => e.k === 'T' && !evalPred(l, run, e))) fails.push({ code: 'goal', text: { fi: 'Havainto: lämpötila ei ole vielä tavoitealueella.', en: 'Observation: the temperature is not yet in the intended range.' }, detail: [] });
-      }
-    }
+    else for (const t of outstandingText(outstandingOf(l, run)!)) fails.push({ code: 'goal', text: { fi: `${t.fi}.`, en: `${t.en}.` }, detail: [] });
   }
   if (fails.length) return { ok: false, run: { ...run, failures: fails, attempts: run.attempts + 1 } };
   const ch = challengeOf(l, run);

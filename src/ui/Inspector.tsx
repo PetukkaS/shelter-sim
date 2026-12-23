@@ -9,7 +9,8 @@ import { previewBox } from './Catalogue';
 import { tr } from '../i18n';
 import { analyse } from '../engine/network';
 import { powerAvailable } from '../engine/physics';
-import { localAir } from '../engine/atmosphere';
+import { PA_PER_UNIT, localAir } from '../engine/atmosphere';
+import { AirReading } from './AirReading';
 import { DIRECTION_LABEL, PHASE_LABEL, deviceState, isClosable, isDevice, manualClosed, paramsOf } from '../engine/devices';
 import { reasonText } from './status';
 
@@ -43,6 +44,7 @@ export function Inspector({ layout, lang, run, id, onClose, onSet, onCabinet }: 
         <button className="icon" onClick={onClose} aria-label={tr(lang, 'closeInspector')} title={tr(lang, 'closeInspector')}>×</button>
       </div>
       {layout.net && isWallDevKind(c.kind) && connOf(c) === 'wall' ? <WallStatus layout={layout} run={run} c={c} lang={lang} /> : layout.net && <Status layout={layout} run={run} c={c} lang={lang} />}
+      {!ro && !inert && <AirReading layout={layout} run={run} c={c} lang={lang} />}
       {c.note && <p className="insp-note">{c.note[lang]}</p>}
       {inert && <div className="insp-states"><button data-testid="open-card" onClick={() => onCabinet?.(c.id)}>{tr(lang, 'openCard')}</button></div>}
       {!ro && !inert && (
@@ -76,7 +78,7 @@ function Status({ layout, run, c, lang }: { layout: Layout; run: Run; c: Control
         {isClosable(c) && <div><span>{L(lang, 'Automaattinen asento', 'Automatic position')}</span> <b data-testid="insp-autopos">{Math.round((ds.autoFraction ?? ds.fraction) * 100)} %</b></div>}
         <div><span>{L(lang, 'Todellinen aukko', 'Effective passage')}</span> <b data-testid="insp-passage">{Math.round(ds.fraction * 100)} %</b> <small>({L(lang, 'peli, ei mitattu arvo', 'game value, not a measurement')})</small></div>
         {ds.phase === 'closing' && <progress max={1} value={ds.progress} aria-label={L(lang, 'Sulkeutumisen eteneminen', 'Closing progress')} />}
-        <small>{L(lang, 'Kynnys', 'Threshold')} {p.threshold} · {L(lang, 'viive', 'delay')} {p.delay} s ({L(lang, 'pelin yksikköjä', 'game units')})</small>
+        <small>{L(lang, 'Kynnys', 'Threshold')} {Math.round(p.threshold * PA_PER_UNIT)} Pa · {L(lang, 'viive', 'delay')} {p.delay} s ({L(lang, 'peliarvoja', 'game values')})</small>
       </div>
     );
   }
@@ -108,7 +110,7 @@ function WallStatus({ layout, run, c, lang }: { layout: Layout; run: Run; c: Con
       {o.auto && <div><span>{L(lang, 'Automaattinen asento', 'Automatic position')}</span> <b data-testid="wall-auto">{o.auto.manual ? `${Math.round((o.auto.autoFraction ?? 0) * 100)} %` : PHASE_LABEL[o.auto.phase][lang]}</b> <small>({o.auto.manual ? '' : `${Math.round(o.fraction * 100)} %, `}{L(lang, 'peliarvo', 'game value')})</small></div>}
       <div><span>{L(lang, 'Todellinen aukko', 'Effective passage')}</span> <b data-testid="wall-passage">{Math.round(o.fraction * 100)} %</b> <small>({L(lang, 'peliarvo', 'game value')})</small></div>
       {c.kind === 'transfer' || c.kind === 'transferdamper'
-        ? <div><span>{L(lang, 'Ilmanvaihto huoneiden välillä', 'Exchange between rooms')}</span> <b data-testid="wall-transfer">{o.fraction > 0 ? L(lang, 'Avoin yhteys', 'Open connection') : L(lang, 'Suljettu', 'Closed')}</b> <small>({L(lang, 'näkyy Ilman liike -tasolla, ei vaikuta suojan paineeseen', 'shown in the Air movement layer, does not affect the shelter pressure')})</small></div>
+        ? <div><span>{L(lang, 'Ilmanvaihto huoneiden välillä', 'Exchange between rooms')}</span> <b data-testid="wall-transfer">{o.fraction > 0 ? L(lang, 'Avoin yhteys', 'Open connection') : L(lang, 'Suljettu', 'Closed')}</b> <small>({L(lang, 'näkyy Ilmavirtaus- ja Merkkiaine-tasoilla', 'shown in the Airflow and Marker layers')})</small></div>
         : <div><span>{L(lang, 'Havaittu virtaus', 'Observed flow')}</span> <b data-testid="wall-flow-obs">{FLOW_TEXT[o.flow][lang === 'fi' ? 0 : 1]}</b></div>}
     </div>
   );

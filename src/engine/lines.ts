@@ -15,6 +15,8 @@ export interface MatrixCell {
   required: L10n | null;
   /** More than one position does: the mode permits, it does not demand. */
   optional: boolean;
+  /** The accepted positions alone, and the further ones tolerated while the mode is active. */
+  base: L10n | null; temporary: L10n | null;
   /** The accepted position depends on another object, see `modeNotes`. */
   linked: boolean;
 }
@@ -38,6 +40,7 @@ export function referenceMatrix(layout: Layout): MatrixLine[] {
         const more = base && extra ? join(extra.map((s) => stateLabel(control, s))) : null;
         return {
           mode: md.id, optional: !!ok && ok.length > 1, linked: !!md.condition && predControls(md.condition).includes(control.id),
+          base, temporary: more,
           required: base && more ? { fi: `${base.fi} (tarvittaessa ${more.fi})`, en: `${base.en} (${more.en} when needed)` } : base,
         };
       });

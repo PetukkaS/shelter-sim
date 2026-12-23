@@ -74,6 +74,8 @@ export interface AirLink {
   /** The synthetic reverse event acts on this exterior end. */
   gust: boolean;
   cond: (x: Ctx) => Cond;
+  /** Equipment ports at the a and b end, for drawing the direction of a flow. One entry for a terminal. */
+  ports?: string[];
   /** The opening depends on time or pressure, so it is evaluated every step. */
   device?: Control;
 }
@@ -189,11 +191,14 @@ function build(l0: Layout): Topology {
     if (!airPorts.length) continue;
     if (airPorts.length === 1) {
       const d = duct(c, airPorts[0].id); if (d === null) continue;
+      const before = links.length;
       if (c.kind === 'intake') add(c.id, 'terminal', EXT, d, open, { control: c.id });
       else if (c.kind === 'diffuser') add(c.id, 'terminal', d, zoneNear(c), open, { control: c.id });
       else if (c.kind === 'exhin') add(c.id, 'terminal', zoneNear(c), d, open, { control: c.id });
       else if (c.kind === 'outlet') add(c.id, 'terminal', d, EXT, open, { control: c.id, gust: true });
       else if (isDevice(c.kind)) add(c.id, 'device', d, EXT, none, { control: c.id, device: c, gust: true });
+      // The port is at the duct end of the link.
+      for (const k of links.slice(before)) k.ports = k.a === d ? [airPorts[0].id, ''] : ['', airPorts[0].id];
       continue;
     }
     if (isDriverKind(c.kind)) {
@@ -203,7 +208,7 @@ function build(l0: Layout): Topology {
         if (!d?.effective) return none();
         const s = speedOf(x.states[c.id]);
         return { ...none(), fan: d.up === 'a' ? s : -s, fanRate: d.role === 'extract' ? EXTRACT : 1 };
-      }, { control: c.id });
+      }, { control: c.id, ports: ['a', 'b'] });
       continue;
     }
     for (const q of passages(c, undefined, true)) {
@@ -212,7 +217,7 @@ function build(l0: Layout): Topology {
       add(airPorts.length > 2 ? `${c.id}.${q.b}` : c.id, 'duct', a, b, (x) => {
         const now = passages(c, x.states[c.id]).find((y) => y.a === q.a && y.b === q.b);
         return area(now ? full * (c.kind === 'filter' ? 1 : now.f) : 0);
-      }, { control: c.id });
+      }, { control: c.id, ports: [q.a, q.b] });
     }
   }
   /* an ineffective trap with an open drain route to the outside */
@@ -446,7 +451,7 @@ export function roomReadings(l: Layout, run: Pick<Run, 'states' | 'outage' | 'ai
   });
 }
 
-export interface Airflow { id: string; kind: AirLinkKind; /** Room id, `duct:...` or 'out'. */ from: string; to: string; /** Always from `from` to `to`, never negative. */ lps: number; control?: string; x?: number; y?: number }
+export interface Airflow { id: string; kind: AirLinkKind; /** Room id, `duct:...` or 'out'. */ from: string; to: string; /** Always from `from` to `to`, never negative. */ lps: number; control?: string; x?: number; y?: number; /** Equipment ports at the `from` and `to` end ('' where that end is a room or outside). */ ports?: string[] }
 /** Every passage that exists, with the direction air takes through it now. */
 export function airflows(l: Layout, run: AirRun & { air?: AirState }): Airflow[] {
   const { topo, q } = now(l, run);
@@ -454,7 +459,7 @@ export function airflows(l: Layout, run: AirRun & { air?: AirState }): Airflow[]
   const nm = (i: number) => (i < 0 ? OUT : topo.nodes[i].id);
   return topo.links.map((k, i) => {
     const back = q[i] < 0, c = k.control ? l.controls.find((x) => x.id === k.control) : undefined, pos = at.get(k.id) ?? c;
-    return { id: k.id, kind: k.kind, from: nm(back ? k.b : k.a), to: nm(back ? k.a : k.b), lps: lps(Math.abs(q[i])), ...(k.control ? { control: k.control } : {}), ...(pos ? { x: pos.x, y: pos.y } : {}) };
+    return { id: k.id, kind: k.kind, from: nm(back ? k.b : k.a), to: nm(back ? k.a : k.b), lps: lps(Math.abs(q[i])), ...(k.control ? { control: k.control } : {}), ...(pos ? { x: pos.x, y: pos.y } : {}), ...(k.ports ? { ports: back ? [...k.ports].reverse() : k.ports } : {}) };
   });
 }
 

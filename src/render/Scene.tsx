@@ -206,6 +206,9 @@ export interface SceneProps {
   camRef?: MutableRefObject<Cam>; sizeRef?: MutableRefObject<{ w: number; h: number }>; beam?: MutableRefObject<Beam>;
   /** Objects the player can currently see (null: all of them). Only these get interaction targets. */
   lit?: Set<string> | null;
+  /** The floor of a room was selected. */
+  onRoom?: (id: string) => void;
+  roomSelected?: string | null;
   /** A line cabinet was activated (click, tap or Enter). */
   onCabinet?: (id: string) => void;
   /** The line card is open: cabinet doors are drawn open. */
@@ -366,6 +369,15 @@ function SceneImpl(p: SceneProps) {
         {/* ---- interaction targets: transparent, and present only for objects the player can currently see ---- */}
         {interactive && (
           <g data-layer="targets">
+            {p.onRoom && !dark && layout.rooms.map((r) => {
+              const pick = () => { p.setOpen(null); p.onSelect?.(null); p.onRoom!(r.id); };
+              return (
+                <rect key={r.id} data-room={r.id} className="roomhit" x={r.x} y={r.y} width={r.w} height={r.h} fill="transparent" tabIndex={0} role="button"
+                  aria-label={`${lang === 'fi' ? 'Huone' : 'Room'}: ${r.name[lang]}`} stroke={p.roomSelected === r.id ? TEAL : 'none'} strokeWidth={2 * s}
+                  onClick={(e) => { if (p.dragged.current) return; e.stopPropagation(); pick(); }}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pick(); } }} />
+              );
+            })}
             {ordered.filter((c) => visible(c.id)).map((c) => {
               const sid = stateOf(c);
               const b = controlBox(c);

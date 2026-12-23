@@ -1,11 +1,22 @@
 # Changelog
 
-## Unreleased: 1.7 air simulation engine (schema 9)
+## 1.7.0 (2026-12-23) Room air simulation and its views (schema 9)
+
+### Simulation
 
 * Every room has its own pressure, volume and airflow. Air moves through doors, openings, wall devices, ducts, drains and leakage, and is conserved between rooms. Stopping ventilation retains the pressure.
 * The marker follows the calculated airflow.
 * Bundled modes follow SM 2026:1, 5.3: VJ1 closed in Ohituskäyttö, several valid configurations in Valmiustila, hand drive accepted where the source accepts it, 50 Pa aim in Suodatuskäyttö. Modes can permit several positions.
 * Saves move to v3, layouts to schema 9. See `docs/MIGRATION.md`.
+
+### Interface
+* Map layers **Pohjakuva**, **Ilmavirtaus**, **Paine-ero** and **Merkkiaine** replace the Ilman liike switch. Arrows show calculated flows, room shading and labels show pressure in Pa. Layouts without room readings show an explanation or one shelter-level value.
+* Selecting a room shows area, ceiling height, volume, pressure and incoming and outgoing flow. The equipment panel separates selected setting, actual position, automatic behaviour, airflow and the reason it is not running.
+* A requested mode shows equipment configuration, atmosphere and unmet requirements, for example "Paine-ero 32 / 50 Pa". The generic failure message is gone.
+* The pressure dial reads Pa. Line cards mark required, permitted and temporary positions.
+* Editor: leakage, permitted and temporary positions, coupled alternatives and measured challenge conditions.
+* Fixed: whole numbers lost their trailing zero in plan measurements (50 printed as 5).
+* Tests: unit tests for requirement texts, number formatting and flow ports, browser checks for the layers, readings, doors, pressure retention, valve isolation, editor settings and the three shelters.
 
 ## 1.6.1 (2026-12-23) Guided exercise, opening placement, mode check
 

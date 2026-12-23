@@ -116,4 +116,5 @@ Run saves are stored per layout under `shelter-sim:v1:save:<layoutId>`. The key 
 
 * A run stores the pressure of every room (`air`). A v2 value came from another model, so the air restarts from the steady state of the saved positions.
 * Where the rules are unchanged, positions, active mode, history and completed challenges are kept. A running challenge whose goal reads the instruments restarts.
-* The bundled modes changed, so runs saved in the bundled shelters by v1.6.1 are checked against new rules: valid positions are kept, active mode and the running challenge restart, completed challenges stay marked.
+* The bundled modes changed, so runs saved in the bundled shelters by v1.6.1 are checked against new rules. Free play keeps equipment positions and the requested mode but drops the active mode. A running challenge restarts from its starting positions. Completed challenges stay marked.
+* Saves written by v1.7.0 cannot be resumed by an older release.

@@ -12,16 +12,16 @@ export default async function checks16(h) {
   const setup = async (p) => {
     await p.locator('[data-testid=guide-dismiss]').click().catch(() => {});
     await goTo(p, 'Kuusimäen');
-    await p.locator('[data-testid=air-toggle]').click();
+    await p.locator('[data-testid=layer-marker]').click();
     await p.locator('[data-testid=air-legend]').waitFor();
   };
 
-  await check('v1.6 Ilman liike: legend, connection marks, and a visible two-room marker comparison (closed versus open)', async (p) => {
+  await check('v1.6 Merkkiaine: legend, connection marks, and a visible two-room marker comparison (closed versus open)', async (p) => {
     await setup(p);
     assert.equal(await p.locator('[data-link=TD1]').getAttribute('data-open'), '0', 'closed damper shows the closed mark');
     assert.ok((await p.locator('[data-link]').count()) >= 5, 'doors and the damper are drawn as links');
     // a running unit would carry the marker out under the closed room door, so the comparison is made in still air
-    await p.locator('[data-testid=air-toggle]').click(); await setTo(p, 'IK1', 'off'); await adv(p, 5000); await p.locator('[data-testid=air-toggle]').click();
+    await p.locator('[data-testid=layer-plan]').click(); await setTo(p, 'IK1', 'off'); await adv(p, 5000); await p.locator('[data-testid=layer-marker]').click();
     await p.locator('[data-testid=marker-zone]').selectOption('pukuA');
     await p.locator('[data-testid=marker-pulse]').click(); await p.waitForTimeout(150);
     assert.equal(await val(p, 'pukuA'), 100); assert.equal(await val(p, 'pukuB'), 0);
@@ -57,7 +57,7 @@ export default async function checks16(h) {
     assert.equal((await run(p)).marker, undefined);
   });
 
-  await check('v1.6 Ilman liike on a phone (390 px): the panel fits, the marker works, nothing overflows', async (p) => {
+  await check('v1.6 Merkkiaine on a phone (390 px): the panel fits, the marker works, nothing overflows', async (p) => {
     await p.setViewportSize({ width: 390, height: 844 });
     await setup(p);
     await p.locator('[data-testid=marker-pulse]').click(); await p.waitForTimeout(150);
@@ -71,7 +71,7 @@ export default async function checks16(h) {
     await p.locator('[data-testid=guide-dismiss]').click().catch(() => {});
     await goTo(p, 'Kalliohalli');
     assert.equal(await p.locator('[data-testid=air-layer]').count(), 0, 'off by default');
-    await p.locator('[data-testid=air-toggle]').click();
+    await p.locator('[data-testid=layer-marker]').click();
     await p.locator('[data-testid=marker-zone]').selectOption({ index: 0 }); await p.locator('[data-testid=marker-pulse]').click();
     await p.evaluate(() => window.__suojasim.flush());
     const saved = await p.evaluate(() => Object.entries(localStorage).filter(([k]) => k.includes('save:')).map(([, v]) => v).join('|'));

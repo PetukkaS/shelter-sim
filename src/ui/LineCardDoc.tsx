@@ -122,8 +122,9 @@ export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, on
                       <td className="c-id"><span className="rid">{r.id}</span></td>
                       <td className="c-name">{r.control.name[lang]}</td>
                       {r.cells.map((c) => (
-                        <td key={c.mode} className={`c-mode ${c.required ? '' : 'dash'} ${c.mode === refCol ? 'ref' : ''}`} data-mode={c.mode} data-req={c.required ? c.required.fi : ''} data-optional={c.optional ? '1' : '0'}>
-                          {c.required ? c.required[lang] : c.linked ? null : <span aria-label={tr(lang, 'noReq')}>–</span>}{c.linked ? ' *' : ''}
+                        <td key={c.mode} className={`c-mode ${c.required ? (c.optional ? 'permit' : 'must') : 'dash'} ${c.mode === refCol ? 'ref' : ''}`} data-mode={c.mode} data-temp={c.temporary ? c.temporary.fi : undefined} data-req={c.required ? c.required.fi : ''} data-optional={c.optional ? '1' : '0'}>
+                          {c.base ? <>{c.optional && <span className="pk">{lang === 'fi' ? 'sallittu' : 'allowed'} </span>}{c.base[lang]}</> : c.linked ? null : <span aria-label={tr(lang, 'noReq')}>–</span>}{c.linked ? ' *' : ''}
+                          {c.temporary && <span className="tmp">{lang === 'fi' ? 'tarvittaessa' : 'when needed'}: {c.temporary[lang]}</span>}
                         </td>
                       ))}
                     </tr>
@@ -131,6 +132,7 @@ export function LineCardDoc({ layout: full, cabinet, lang, refCol, setRefCol, on
                 </tbody>
               ))}
             </table>
+            <p className="muted" data-testid="pos-legend">{lang === 'fi' ? <><b>Lihavoitu</b> = pakollinen asento. <i>sallittu</i> = mikä tahansa luetelluista käy. <i>tarvittaessa</i> = saa käyttää tilapäisesti, kun tila on jo aktiivinen.</> : <><b>Bold</b> = mandatory position. <i>allowed</i> = any listed position will do. <i>when needed</i> = may be used temporarily while the mode is already active.</>}</p>
             {notes.map(({ mode, text }) => <p key={mode.id} className="muted" data-testid="mode-note">* {mode.name[lang]}: {text[lang]}</p>)}
           </div>
         </section>

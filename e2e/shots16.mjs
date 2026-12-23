@@ -15,7 +15,7 @@ for (const [vp, w, h] of [['desktop', 1440, 900], ['phone', 390, 844]]) for (con
   await p.click(lang === 'en' ? 'text=Shelters' : 'text=Suojat'); await p.locator('.menu .mmain').nth(1).click(); await p.waitForTimeout(400);
   const ctl = (id) => p.locator(`[data-testid=stage] g.ctl[data-cid=${id}]`);
   const adv = async (ms) => { await p.evaluate((m) => window.__suojasim.advance(m), ms); await p.waitForTimeout(150); };
-  await p.locator('[data-testid=air-toggle]').click(); await p.waitForTimeout(200);
+  await p.locator('[data-testid=layer-marker]').click(); await p.waitForTimeout(200);
   await shot('1-legend-connections');
   await p.locator('[data-testid=marker-zone]').selectOption('pukuA'); await p.locator('[data-testid=marker-pulse]').click(); await adv(120000);
   await shot('2-closed-after-120s');
