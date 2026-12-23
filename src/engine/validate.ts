@@ -301,7 +301,6 @@ export function validateNet(l: Layout): Issue[] {
         const w = wallInfo(l, c);
         if (w.problem === 'ambiguous') out.push(W(c.id, `${c.id}: seinän kaksi puolta ovat epäselvät. Valitse puolet käsin.`, `${c.id}: the two sides of the wall are ambiguous. Choose the sides by hand.`));
         else if (w.problem === 'same-space') out.push(W(c.id, `${c.id}: seinän molemmin puolin on sama tila. Laite ei yhdistä mitään.`, `${c.id}: the same space lies on both sides of the wall. The device connects nothing.`));
-        else if (w.problem === 'internal') out.push(W(c.id, `${c.id}: sisäinen seinäyhteys. Pelin yksi paineylue ei erota sisätilojen paineita, joten ulkoista virtausta ei synny.`, `${c.id}: internal wall connection. The game has one pressure zone, so no exterior flow is produced.`));
       }
     }
     if (ports.length && spec.equipment && !ports.some((p) => edgeAtPort(l, c.id, p.id))) out.push(W(c.id, `${c.id} ei ole liitetty mihinkään: se ei vaikuta simulaatioon.`, `${c.id} is not connected to anything: it does not affect the simulation.`));

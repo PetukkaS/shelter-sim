@@ -5,6 +5,7 @@ import { airflows, localAir } from './atmosphere';
 import { equilibrium } from './physics';
 import { startRun, tick, triggerEvent } from './engine';
 import { mount, orphans, syncAnchors } from './walls';
+import { roomReadings } from './atmosphere';
 import { OUT, observeWall, passOf, wallInfo } from './wallconn';
 import { validateLayout } from './validate';
 import { exportJson, importJson } from './io';
@@ -66,7 +67,8 @@ describe('v1.3 standalone wall devices', () => {
     expect(airflows(inn, startRun(inn)).filter((f) => f.from === 'out' || f.to === 'out').map((f) => f.id)).toEqual(airflows(l0, startRun(l0)).filter((f) => f.from === 'out' || f.to === 'out').map((f) => f.id));
     const c = inn.controls.find((x) => x.id === 'WV')!;
     expect(observeWall(inn, c, { ...startRun(inn), simMs: 0 }).flow).toBe('internal');
-    expect(validateLayout(inn).some((i) => i.target === 'WV' && /sisäinen|internal/.test(i.msg.en + i.msg.fi))).toBe(true);
+    // Rooms have their own pressure since v1.7: an internal device works, so it gets no warning.
+    expect(validateLayout(inn).filter((i) => i.target === 'WV')).toEqual([]);
   });
 
   it('a pressure relief opens only above its threshold and needs no duct', () => {
@@ -145,8 +147,9 @@ describe('v1.3 standalone wall devices', () => {
     expect(p(amb)).toBe(p(overlap));
     const fixed = { ...amb, controls: amb.controls.map((x) => (x.id === 'WV' ? { ...x, sides: { front: 'A' } } : x)) };
     expect(wallInfo(fixed, fixed.controls.find((x) => x.id === 'WV')!).counted).toBe(true);
-    const once = p(fixed);
-    const twice = p(wallDev(fixed, 'WV2', 'wallvent', { ...WEST, at: 160 }, { initial: 'open', sides: { front: 'A' } }));
+    const inA = (x: Layout) => roomReadings(x, startRun(x)).find((r) => r.id === 'A')!.pressurePa;
+    const once = inA(fixed);
+    const twice = inA(wallDev(fixed, 'WV2', 'wallvent', { ...WEST, at: 160 }, { initial: 'open', sides: { front: 'A' } }));
     expect(twice).toBeLessThan(once); // a second physical opening is a second opening
   });
 

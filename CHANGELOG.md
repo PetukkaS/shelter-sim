@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.1 (2026-12-23) Geometry corrections
+
+* Fixed: a device on an inside wall reported "seinän molemmin puolin on sama tila" although the wall separated two spaces. A free wall drawn across a room, or walls that close off part of it, now divide the room into separate air volumes. A room drawn inside another one, and rooms that overlap slightly, are told apart as well. At a wall joint two different rooms are reported as ambiguous instead of as an outside connection.
+* The warning stays where it is true: a wall that ends inside the room, and the inside of a merged room.
+* Devices keep their place and connection when their wall becomes a room edge. Corrected sides turn with the device and are dropped when it moves to another wall.
+* Floor area, volume and shell leakage of nested rooms count each square metre and each wall once.
+* Removed an outdated warning that inside wall devices have no effect. `deviceVolumes` in `src/engine/zones.ts` names the volume on each side of a wall device.
+* The airflow legend says that arrows show calculated flow in the simulation.
+
 ## 1.7.0 (2026-12-23) Room air simulation and its views (schema 9)
 
 ### Simulation

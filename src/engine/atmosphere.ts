@@ -20,9 +20,9 @@ import { connOf, isDoorLike, isWallDevKind, portsFor } from './kinds';
 import { solveDense } from './linalg';
 import { analyse, edgeNodes, isDriverKind, nodeOfPort, passages } from './network';
 import type { Analysis, Reason } from './network';
-import { BUNDLED_HEIGHT, BUNDLED_SCALE } from './plan';
+import { BUNDLED_HEIGHT, BUNDLED_SCALE, floorUnits } from './plan';
 import { powerAvailable } from './power';
-import { OUT, passOf, roomsAt, wallInfo, wallSides } from './wallconn';
+import { OUT, exteriorUnits, passOf, roomsAt, wallInfo, wallSides } from './wallconn';
 import { sharedBoundaries } from './walls';
 import { DEFAULT_OPEN_H, passage, zoneGraph } from './zones';
 import type { Link, LinkKind, Transport } from './zones';
@@ -147,13 +147,11 @@ function build(l0: Layout): Topology {
   }
 
   /* shell leakage: only where a wall really faces the outside */
-  const shared = sharedBoundaries(l);
   g.zones.forEach((z, i) => {
     let wall = 0, metres = 0;
     for (const id of z.cells) {
       const r = l.rooms.find((q) => q.id === id)!;
-      const inner = shared.filter((s) => s.rooms.includes(id)).reduce((s, q) => s + (q.b - q.a), 0);
-      const m = Math.max(0, 2 * (r.w + r.h) - inner) * scale;
+      const m = exteriorUnits(l, r) * scale;
       metres += m; wall += m * (r.height ?? (l.height as number));
     }
     topo.exterior[i] = metres;
@@ -439,7 +437,7 @@ export function roomReadings(l: Layout, run: Pick<Run, 'states' | 'outage' | 'ai
   const g = zoneGraph(l), s = l.scale && l.scale > 0 ? l.scale : BUNDLED_SCALE;
   return g.zones.map((z) => {
     const i = topo.index.get(z.id)!;
-    const a = z.cells.reduce((m, id) => { const r = l.rooms.find((x) => x.id === id)!; return m + r.w * r.h * s * s; }, 0);
+    const a = z.cells.reduce((m, id) => { const r = l.rooms.find((x) => x.id === id)!; return m + floorUnits(l, r) * s * s; }, 0);
     let inn = 0, out = 0, ein = 0, eout = 0;
     topo.links.forEach((k, n) => {
       if (k.a !== i && k.b !== i) return;

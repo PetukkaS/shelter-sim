@@ -4,7 +4,7 @@ import type { ControlKind, DecorKind, Lang, Layout, Medium } from '../engine/typ
 import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, isInertKind } from '../engine/kinds';
 import { Catalogue, KindPreview } from './Catalogue';
 import {
-  GRID, assignLine, bestSuggestion, addControl, addDecor, blankLayout, clone, deleteControl, duplicateItem, edgeCoords, editableCopy, growWorld,
+  GRID, assignLine, bestSuggestion, addControl, addDecor, blankLayout, clone, deleteControl, duplicateItem, edgeCoords, editableCopy,
   newLayoutId, rotate90, snapVal, uniqueId,
 } from '../engine/editorOps';
 import { validateLayout } from '../engine/validate';
@@ -21,8 +21,9 @@ import { edgePoints, endpointPos } from '../engine/netgeo';
 import { apertureClash, detach, mount, orphans, rotFor, sharedBoundaries, sharedCut, snapToWall, syncAnchors } from '../engine/walls';
 import { OPENING_DEFAULT, OPENING_MAX, OPENING_MIN, WALL_SNAP_PX, addOpeningAt, followOpenings, placeOpening, snapOpening, spanOpening } from '../engine/aperture';
 import type { OpeningSnap } from '../engine/aperture';
+import { divideRooms, settleEdit } from '../engine/partition';
 import { DimLabels, ScaleBar } from './PlanOverlay';
-import { calibrate, fmtLen, lengthM, moveSharedWall, overlappingRooms, parseDecimal, partitionAt, sharedWith, splitRoom, syncSpaces, wallRange } from '../engine/plan';
+import { calibrate, fmtLen, lengthM, moveSharedWall, overlappingRooms, parseDecimal, partitionAt, sharedWith, splitRoom, wallRange } from '../engine/plan';
 import type { Partition } from '../engine/plan';
 import type { WallSnap } from '../engine/walls';
 import { SNAP_PX, useWiring } from './useWiring';
@@ -49,7 +50,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const t = tt(lang);
   const initial = useRef<ReturnType<typeof loadDraft> | null>(null);
   if (!initial.current) initial.current = loadDraft();
-  const [draft, setDraft] = useState<Layout>(() => initial.current!.layout ?? blankLayout());
+  const [draft, setDraft] = useState<Layout>(() => divideRooms(initial.current!.layout ?? blankLayout()));
   const [past, setPast] = useState<Layout[]>([]);
   const [future, setFuture] = useState<Layout[]>([]);
   const [live, setLive] = useState<Layout | null>(null);
@@ -90,7 +91,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const apply = useCallback((next: Layout) => {
     setPast((p) => [...p.slice(-79), draft]);
     setFuture([]);
-    setDraft(growWorld(syncSpaces(syncAnchors(followNet(draft, followOpenings(draft, next))))));
+    setDraft(settleEdit(draft, next));
   }, [draft]);
   /** Every edit goes through here. Wall-mounted objects that would lose their wall stop the edit until the user decides. */
   const commit = useCallback((next: Layout) => {
@@ -127,7 +128,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const lastSeed = useRef(0); // 0, not seed.n: a duplicate requested before the editor first mounted must still apply
   useEffect(() => {
     if (seed.n !== lastSeed.current && seed.layout) {
-      lastSeed.current = seed.n; setDraft(editableCopy(seed.layout)); setPast([]); setFuture([]); setSel(null); setMsg({ kind: 'ok', text: t('Kopio luotu. Alkuperäinen pysyy ennallaan.', 'Copy created. The original is untouched.') });
+      lastSeed.current = seed.n; setDraft(divideRooms(editableCopy(seed.layout))); setPast([]); setFuture([]); setSel(null); setMsg({ kind: 'ok', text: t('Kopio luotu. Alkuperäinen pysyy ennallaan.', 'Copy created. The original is untouched.') });
     }
   }, [seed]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -484,7 +485,10 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
       const w = cur.walls.find((x) => x.id === '_new');
       if (w && Math.hypot(w.x2 - w.x1, w.y2 - w.y1) >= 20) {
         const id = uniqueId(draft, 'seina');
-        commit({ ...draft, walls: [...draft.walls, { ...w, id }] }); setSel({ type: 'wall', id });
+        const next = { ...draft, walls: [...draft.walls, { ...w, id }] }, settled = settleEdit(draft, next);
+        commit(next);
+        if (settled.walls.some((x) => x.id === id)) setSel({ type: 'wall', id });
+        else { setSel(null); setMsg({ kind: 'ok', text: t('Seinä jakaa huoneen: molemmilla puolilla on nyt oma tila. Kumoa palauttaa yhden huoneen.', 'The wall divides the room: each side is now a space of its own. Undo restores one room.') }); }
       }
     } else if (JSON.stringify(cur) !== JSON.stringify(d.base)) commit(cur);
   };

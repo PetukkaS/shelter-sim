@@ -229,7 +229,7 @@ export function LayerPanel({ layout, run, lang, layer, setLayer, onMarker, pulse
         <div className="airbody">
           <details key={layer} className="airlegend" data-testid="air-legend" open={wide}><summary>{L(lang, 'Selite', 'Legend')}</summary>
             {layer === 'flow' && <>
-              <div><svg width="30" height="12" viewBox="0 0 30 12" aria-hidden="true"><path d="M1 6H22" stroke={FLOW} strokeWidth="3" strokeDasharray="7 3" /><path d="M20 1L29 6L20 11Z" fill={FLOW} /></svg> {L(lang, 'Ilman todellinen suunta. Paksuus kertoo virran, numero l/s.', 'Actual direction of the air. Width shows the flow, the number is l/s.')}</div>
+              <div><svg width="30" height="12" viewBox="0 0 30 12" aria-hidden="true"><path d="M1 6H22" stroke={FLOW} strokeWidth="3" strokeDasharray="7 3" /><path d="M20 1L29 6L20 11Z" fill={FLOW} /></svg> {L(lang, 'Laskettu ilmavirran suunta simulaatiossa. Paksuus kertoo virran, numero l/s.', 'Calculated airflow direction in the simulation. Width shows the flow, the number is l/s.')}</div>
               <div>{L(lang, `Alle ${MIN_LPS} l/s virtoja ja vaipan vuotoja ei piirretä.`, `Flows below ${MIN_LPS} l/s and shell leakage are not drawn.`)}</div>
             </>}
             {layer === 'pressure' && <>

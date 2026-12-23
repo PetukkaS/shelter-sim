@@ -836,7 +836,7 @@ function WallPanel({ c, draft, commit, lang }: { c: Control; draft: Layout; comm
         <>
           <p className="muted" data-testid="wall-summary">
             {info.sides.valid
-              ? `${SPACE_NAME(draft, info.sides.front, lang)} ⇄ ${SPACE_NAME(draft, info.sides.back, lang)} · ${info.exterior ? t('ulkoseinä', 'exterior wall') : info.internal ? t('sisäseinä: ei ulkoista virtausta', 'interior wall: no exterior flow') : t('epäselvä', 'ambiguous')}`
+              ? `${SPACE_NAME(draft, info.sides.front, lang)} ⇄ ${SPACE_NAME(draft, info.sides.back, lang)} · ${info.exterior ? t('ulkoseinä', 'exterior wall') : info.internal ? t('sisäseinä: yhdistää kaksi tilaa', 'interior wall: joins two rooms') : info.problem === 'same-space' ? t('sama tila molemmin puolin', 'the same space on both sides') : t('epäselvä', 'ambiguous')}`
               : t('Ei seinää: aseta laite seinälle.', 'No wall: place the device on a wall.')}
           </p>
           {info.problem === 'ambiguous' && <p className="warn" role="alert">{t('Seinän puolet ovat epäselvät. Valitse ne alta.', 'The sides of the wall are ambiguous. Choose them below.')}</p>}

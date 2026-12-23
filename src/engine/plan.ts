@@ -22,9 +22,25 @@ export const roomHeightOf = (l: Layout, r: Room): number | null => r.height ?? l
 export interface Dims { area: number | null; volume: number | null; height: number | null }
 const none: Dims = { area: null, volume: null, height: null };
 
+/** Is room `b` drawn wholly inside room `a`? */
+export const containsRoom = (a: Room, b: Room): boolean => a !== b && b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h && b.w * b.h < a.w * a.h;
+/** Floor of a room in square world units, without the rooms drawn inside it. */
+export function floorUnits(l: Layout, r: Room): number {
+  const inner = l.rooms.filter((q) => containsRoom(r, q));
+  if (!inner.length) return r.w * r.h;
+  const line = (vs: number[]) => [...new Set(vs)].sort((a, b) => a - b);
+  const xs = line(inner.flatMap((q) => [q.x, q.x + q.w])), ys = line(inner.flatMap((q) => [q.y, q.y + q.h]));
+  let taken = 0;
+  for (let i = 0; i + 1 < xs.length; i++) for (let j = 0; j + 1 < ys.length; j++) {
+    const x = (xs[i] + xs[i + 1]) / 2, y = (ys[j] + ys[j + 1]) / 2;
+    if (inner.some((q) => x > q.x && x < q.x + q.w && y > q.y && y < q.y + q.h)) taken += (xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j]);
+  }
+  return r.w * r.h - taken;
+}
+
 export function roomDims(l: Layout, r: Room): Dims {
   const s = metresPerUnit(l); if (s === null) return none;
-  const area = r6(r.w * s * r.h * s);
+  const area = r6(floorUnits(l, r) * s * s);
   const h = roomHeightOf(l, r);
   return { area, height: h, volume: h === null ? null : r6(area * h) };
 }
@@ -71,7 +87,7 @@ export function calibrate(l: Layout, a: { x: number; y: number }, b: { x: number
 export const lengthM = (l: Layout, units: number): number | null => { const s = metresPerUnit(l); return s === null ? null : r6(units * s); };
 
 /* ---------------------------------------------------------------------------------------------- spaces */
-const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+export const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 /** Is this boundary removed over its whole length? (A partial removal does not join the two cells.) */
 export function fullyCut(l: Layout, s: Shared): boolean {
   return (l.cuts ?? []).some((c) => pairKey(c.rooms[0], c.rooms[1]) === s.key && c.a <= s.a && c.b >= s.b);
@@ -112,8 +128,8 @@ export function syncSpaces(l: Layout): Layout {
 export type PlanError = 'no-shared' | 'same-space' | 'missing' | 'too-small' | 'overlap' | 'not-spanning' | 'blocked';
 export type Result<T> = ({ ok: true; layout: Layout } & T) | { ok: false; error: PlanError };
 
-const nextId = (used: Set<string>, base: string): string => { let n = 1; while (used.has(`${base}${n}`)) n++; return `${base}${n}`; };
-const allIds = (l: Layout): Set<string> => new Set([...l.rooms, ...l.walls, ...l.openings, ...l.decor, ...l.controls, ...(l.spaces ?? []), ...(l.cuts ?? [])].map((x) => x.id));
+export const nextId = (used: Set<string>, base: string): string => { let n = 1; while (used.has(`${base}${n}`)) n++; return `${base}${n}`; };
+export const allIds = (l: Layout): Set<string> => new Set([...l.rooms, ...l.walls, ...l.openings, ...l.decor, ...l.controls, ...(l.spaces ?? []), ...(l.cuts ?? [])].map((x) => x.id));
 
 /** Remove the wall between two cells. The cells stay separate rooms. */
 export function removeWall(l: Layout, key: string): Layout {

@@ -129,7 +129,9 @@ export function snapToWall(l: Layout, p: { x: number; y: number }, opt: { axis?:
     if (pos < s.a + half - 0.5 || pos > s.b - half + 0.5) continue;
     if (!wallAt(l, s.dir, s.c, pos)) continue;
     const dd = Math.hypot(along - pos, d);
-    if (best && dd >= best.d) continue;
+    // On the common edge of a room and one drawn inside it, the inner room is the one that touches the wall.
+    const inner = best !== null && dd === best.d && best.dir === s.dir && best.edge === s.edge && !!s.edge && isInside(l, s.ref, best.ref);
+    if (best && dd >= best.d && !inner) continue;
     const toward = across >= s.c ? 1 : -1;
     // Pointer on the inner side keeps that side; a room edge prefers facing into its own room when the pointer is on the wall line.
     const side = (opt.flip ? -toward : toward) as 1 | -1;
@@ -137,6 +139,8 @@ export function snapToWall(l: Layout, p: { x: number; y: number }, opt: { axis?:
   }
   return best;
 }
+
+const isInside = (l: Layout, a: string, b: string): boolean => { const p = l.rooms.find((r) => r.id === a), q = l.rooms.find((r) => r.id === b); return !!p && !!q && p.x >= q.x && p.y >= q.y && p.x + p.w <= q.x + q.w && p.y + p.h <= q.y + q.h && p.w * p.h < q.w * q.h; };
 
 /** Object rotation for a wall of this direction and facing (the leaf of a door swings toward its inside). */
 export const rotFor = (dir: 'h' | 'v', side: 1 | -1): 0 | 90 | 180 | 270 => (dir === 'h' ? (side === 1 ? 180 : 0) : (side === 1 ? 90 : 270));
@@ -212,9 +216,17 @@ export function detach(l: Layout, ids: string[]): Layout {
   };
 }
 
+/** Corrected sides belong to one wall and one facing: turning the object swaps them, another wall starts afresh. */
+function carrySides(c: Control, to: Pick<WallSnap, 'ref' | 'edge' | 'side'>): Control {
+  if (!c.sides || !c.anchor || (c.anchor.ref === to.ref && c.anchor.edge === to.edge && c.anchor.side === to.side)) return c;
+  const { sides, ...rest } = c;
+  if (c.anchor.ref !== to.ref || c.anchor.edge !== to.edge) return rest;
+  return { ...rest, sides: { ...(sides.back !== undefined ? { front: sides.back } : {}), ...(sides.front !== undefined ? { back: sides.front } : {}) } };
+}
+
 /** Anchor a control to a wall snap and give it its opening. One undoable result. */
 export function mount(l: Layout, cid: string, snap: Pick<WallSnap, 'ref' | 'edge' | 'at' | 'side'>): Layout {
-  const controls = l.controls.map((c) => { if (c.id !== cid) return c; const { unresolved: _u, ...r } = c; return { ...r, anchor: { ref: snap.ref, ...(snap.edge ? { edge: snap.edge } : {}), at: snap.at, side: snap.side } }; });
+  const controls = l.controls.map((c) => { if (c.id !== cid) return c; const { unresolved: _u, ...r } = carrySides(c, snap); return { ...r, anchor: { ref: snap.ref, ...(snap.edge ? { edge: snap.edge } : {}), at: snap.at, side: snap.side } }; });
   return syncAnchors({ ...l, controls });
 }
 

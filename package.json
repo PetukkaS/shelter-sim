@@ -1,6 +1,6 @@
 {
   "name": "shelter-sim",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "private": true,
   "type": "module",
   "description": "Suoja (Väestönsuojasimulaattori): a fictional, Finnish-first browser game and shelter map editor.",
