@@ -9,17 +9,27 @@ interface Props {
   onPin: (id: string | null) => void;
 }
 const HOVER_DELAY_MS = 400;
+/** An unpinned panel stays this long after the pointer leaves the object, so that the pointer can reach its buttons. */
+const LEAVE_GRACE_MS = 500;
 
 /** Equipment information. Hover shows it after a short delay, a pin keeps it while the pointer moves. Docked to the edge
  *  away from the object so it never covers it. Pointer events pass through everywhere except its own buttons. */
 export function InfoPanel({ layout, run, lang, hover, pinned, cam, size, onPin }: Props) {
   const [ready, setReady] = useState<string | null>(null);
+  const [onButtons, setOnButtons] = useState(false);
   useEffect(() => {
-    if (!hover) { setReady(null); return; }
-    const t = window.setTimeout(() => setReady(hover), HOVER_DELAY_MS);
+    if (!hover && onButtons) return;
+    const t = window.setTimeout(() => setReady(hover), hover ? HOVER_DELAY_MS : LEAVE_GRACE_MS);
     return () => window.clearTimeout(t);
-  }, [hover]);
-  const id = pinned ?? (ready === hover ? ready : null);
+  }, [hover, onButtons]);
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setReady(null); setOnButtons(false); } };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, []);
+  // closing a pinned panel closes it at once
+  const close = () => { setReady(null); setOnButtons(false); onPin(null); };
+  const id = pinned ?? ready;
   const c: Control | undefined = id ? layout.controls.find((x) => x.id === id) : undefined;
   if (!c) return null;
   const tip = tipFor(c, stateLabel(c, run.states[c.id] ?? c.initial));
@@ -32,9 +42,9 @@ export function InfoPanel({ layout, run, lang, hover, pinned, cam, size, onPin }
       aria-label={T('Laitteen tiedot', 'Equipment information')}>
       <div className="ip-head">
         <b><span className="rid">{c.id}</span> {tip.title[lang]}</b>
-        <span className="ip-btns" style={{ pointerEvents: 'auto' }}>
-          <button data-testid="info-pin" aria-pressed={pinned === c.id} onClick={() => onPin(pinned === c.id ? null : c.id)}>{pinned === c.id ? T('Irrota', 'Unpin') : T('Kiinnitä', 'Pin')}</button>
-          {pinned === c.id && <button data-testid="info-close" aria-label={T('Sulje', 'Close')} onClick={() => onPin(null)}>✕</button>}
+        <span className="ip-btns" style={{ pointerEvents: 'auto' }} onPointerEnter={() => setOnButtons(true)} onPointerLeave={() => setOnButtons(false)}>
+          <button data-testid="info-pin" aria-pressed={pinned === c.id} onClick={() => { if (pinned === c.id) onPin(null); else { setReady(c.id); onPin(c.id); } }}>{pinned === c.id ? T('Irrota', 'Unpin') : T('Kiinnitä', 'Pin')}</button>
+          {pinned === c.id && <button data-testid="info-close" aria-label={T('Sulje', 'Close')} onClick={close}>✕</button>}
         </span>
       </div>
       {tip.lines.map((l, i) => <p key={i}>{l[lang]}</p>)}

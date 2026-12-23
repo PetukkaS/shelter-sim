@@ -430,7 +430,10 @@ await check('v1.3 info panel: pin keeps it while the pointer moves, Escape and u
   await hoverCtl(p, 'VA1');
   await p.waitForSelector('[data-testid=info-panel][data-for=VA1]');
   const before = await stateOf(p, 'VA1');
-  await p.locator('[data-testid=info-pin]').click();
+  // walk the pointer from the object to the button the way a mouse does, leaving the object on the way
+  const pin = await p.locator('[data-testid=info-pin]').boundingBox();
+  await p.mouse.move(pin.x + pin.width / 2, pin.y + pin.height / 2, { steps: 25 }); await p.waitForTimeout(100);
+  await p.mouse.down(); await p.mouse.up();
   await p.mouse.move(700, 500, { steps: 5 }); await p.waitForTimeout(600);
   assert.equal(await p.locator('[data-testid=info-panel][data-pinned="1"]').count(), 1, 'stays pinned');
   assert.equal(await stateOf(p, 'VA1'), before, 'pin does not toggle');
@@ -438,8 +441,8 @@ await check('v1.3 info panel: pin keeps it while the pointer moves, Escape and u
   assert.equal(await p.locator('[data-testid=info-panel]').count(), 0, 'Escape closes');
   await hoverCtl(p, 'VA1'); await p.waitForSelector('[data-testid=info-pin]'); await p.locator('[data-testid=info-pin]').click();
   await p.locator('[data-testid=info-pin]').click();
-  await p.mouse.move(700, 500, { steps: 5 }); await p.waitForTimeout(600);
-  assert.equal(await p.locator('[data-testid=info-panel]').count(), 0, 'unpinned panel follows the pointer');
+  await p.mouse.move(700, 500, { steps: 5 });
+  await p.locator('[data-testid=info-panel]').waitFor({ state: 'detached', timeout: 3000 }); // unpinned panel follows the pointer
 });
 
 await check('v1.3 touch: the info button shows information and never changes equipment (390 px)', async (_p, _c) => {
