@@ -9,6 +9,8 @@ export const LIMITS = {
   milestones: 8, lines: 12, lineMembers: 24, lights: 40, tag: 8,
   rules: 16,
   edges: 400, junctions: 200, bends: 40, cuts: 120,
+  /** People in one room, and the design capacity of a shelter. */
+  occupants: 5000, capacity: 100_000,
   fileBytes: 2_000_000,
   /** Largest world edge and room edge, in drawing units. */
   world: 6000,

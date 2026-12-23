@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { InfoPanel } from './InfoPanel';
 import type { Lang, Layout, Run } from '../engine/types';
-import { STEP_MS, activate, triggerEvent, cycleState, powerState, requestMode, restartRun, setOutage, setState, shuffleChallenges, startRun, tick, timeMoving } from '../engine/engine';
+import { activate, triggerEvent, cycleState, powerState, requestMode, restartRun, setOutage, setState, shuffleChallenges, startRun, tick } from '../engine/engine';
 import { Scene } from '../render/Scene';
 import { useCamera } from '../render/useCamera';
 import { contentBounds } from '../render/bounds';
@@ -23,7 +23,17 @@ import { LayerPanel, MapOverlay } from './MapLayers';
 import type { MapLayer } from './MapLayers';
 import { RoomCard } from './RoomCard';
 import { pulse as markerPulse } from '../engine/zones';
+import { initialOccupants, moveOccupants, setOccupants } from '../engine/occupancy';
+import { clearHistory } from '../engine/history';
+import { zoneGraph } from '../engine/zones';
+import { timeMoving } from '../engine/engine';
+import { SpeedControls } from './SpeedControls';
+import { PeoplePanel, SummaryBar } from './PeoplePanel';
+import type { Dock, OccAction } from './PeoplePanel';
+import { HistoryPanel } from './HistoryPanel';
 import { useGuide } from './useGuide';
+import { useSimClock } from './useSimClock';
+import type { SimClock } from './useSimClock';
 import { startGuideRun } from '../engine/guide';
 import type { NamesMode } from '../engine/names';
 import { loadNames, saveNames } from '../storage';
@@ -38,7 +48,13 @@ interface Props {
   guide?: { onExit: () => void };
 }
 
-declare global { interface Window { __suojasim?: { advance: (ms: number) => void; run: () => Run; manual: boolean; flush: () => void; renders: () => number; lit: () => string[] | null; layout: () => Layout } } }
+declare global { interface Window { __suojasim?: { advance: (ms: number) => void; run: () => Run; manual: boolean; flush: () => void; renders: () => number; lit: () => string[] | null; layout: () => Layout; clock: () => SimClock; occupy: (zone: string, n: number) => void } } }
+
+/** A callback whose identity never changes, so that the memoised scene is not redrawn for it. */
+function useStable<A extends unknown[], R>(fn: (...a: A) => R): (...a: A) => R {
+  const ref = useRef(fn); ref.current = fn;
+  return useCallback((...a: A) => ref.current(...a), []);
+}
 
 /** Upper bound on how stale the stored copy may be while the game is running. */
 export const SAVE_INTERVAL_MS = 250;
@@ -65,6 +81,8 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
   const [selected, setSelected] = useState<string | null>(null);
   const [layer, setLayer] = useState<MapLayer>('plan');
   const [roomSel, setRoomSel] = useState<string | null>(null);
+  const [dock, setDock] = useState<Dock>(null);
+  const [histRoom, setHistRoom] = useState('');
   const [pinned, setPinned] = useState<string | null>(null);
   const [infoMode, setInfoMode] = useState(false);
   // Nimet: the guide uses full names without touching the stored preference, so the previous choice is back afterwards.
@@ -115,30 +133,15 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
    * One fixed-step clock for whichever run is on screen, in free play and in challenges alike. The environment
    * (pressure, temperature) evolves whether or not Aktivoi has been pressed. It keeps running while the line card
    * is open and stops only when the player pauses it. Idle frames cost nothing: no state update unless something moves. */
-  const [clockPaused, setClockPaused] = useState(false);
-  const pausedRef = useRef(false); pausedRef.current = clockPaused || paused;
   const runRef = useRef(run); runRef.current = run;
   const effRef = useRef(effMode); effRef.current = effMode;
   const advance = useCallback((ms: number) => { if (effRef.current === 'challenge') setCh((r) => (r ? tick(layout, r, ms) : r)); else setFree((r) => tick(layout, r, ms)); }, [layout]);
-  useEffect(() => {
-    if (manual) return;
-    let raf = 0; let last = performance.now(); let pend = 0;
-    const loop = (t: number) => {
-      const dt = Math.min(250, t - last); last = t;
-      if (!document.hidden && !pausedRef.current) {
-        pend += dt;
-        if (pend >= STEP_MS) {
-          const n = pend - (pend % STEP_MS); pend -= n;
-          if (timeMoving(layout, runRef.current)) advance(n);
-        }
-      }
-      raf = requestAnimationFrame(loop);
-    };
-    const vis = () => { last = performance.now(); };
-    document.addEventListener('visibilitychange', vis);
-    raf = requestAnimationFrame(loop);
-    return () => { cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', vis); };
-  }, [layout, manual, advance]);
+  const clock = useSimClock({
+    layout, run, guided: !!guide, held: paused, manual,
+    // An action of the player that is still queued must not be overwritten by a step computed before it.
+    commit: (base, next, ms) => { const step = (r: Run) => (r === base ? next : tick(layout, r, ms)); if (effMode === 'challenge') setCh((r) => (r ? step(r) : r)); else setFree(step); },
+  });
+  const clockRef = useRef(clock); clockRef.current = clock;
 
   /* ---------------------------------------------------------------- persistence
    * Writes are scheduled once and never cancelled by later updates. The latest state is read at write time, and
@@ -179,9 +182,9 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
   const fl = useFlashlight({ stage: stageEl, layout, power, dark, camRef, sizeRef });
   const lit = fl.lit;
   useEffect(() => {
-    window.__suojasim = { manual, run: () => runRef.current, advance, flush, renders: () => renders.current, lit: () => (fl.lit ? [...fl.lit] : null), layout: () => layout };
+    window.__suojasim = { manual, run: () => runRef.current, advance, flush, renders: () => renders.current, lit: () => (fl.lit ? [...fl.lit] : null), layout: () => layout, clock: () => clockRef.current, occupy: (zone, n) => update((r) => setOccupants(layout, r, zone, n)) };
     return () => { delete window.__suojasim; };
-  }, [manual, advance, flush, fl.lit]);
+  }, [manual, advance, flush, fl.lit, update, layout]);
   // Nothing may stay hovered, selected or open once its object is no longer lit.
   useEffect(() => {
     if (!lit) return;
@@ -198,11 +201,23 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
 
   const startAt = (i: number, ord = order) => { setIdx(i); setCh(startRun(layout, ord[i])); setOpenSel(null); setSelected(null); };
   // With the info button on, a tap or click only shows information. It never changes equipment.
-  const onToggle = (cid: string) => { if (infoMode) { setPinned(cid); return; } update((r) => cycleState(layout, r, cid)); };
-  const onPick = (cid: string, sid: string) => { if (infoMode) return; update((r) => setState(layout, r, cid, sid)); };
-  const setOpenGuard = (id: string | null) => { if (infoMode && id) { setPinned(id); setOpenSel(null); return; } setOpenSel(id); };
+  const onToggle = useStable((cid: string) => { if (infoMode) { setPinned(cid); return; } update((r) => cycleState(layout, r, cid)); });
+  const onPick = useStable((cid: string, sid: string) => { if (infoMode) return; update((r) => setState(layout, r, cid, sid)); });
+  const setOpenGuard = useStable((id: string | null) => { if (infoMode && id) { setPinned(id); setOpenSel(null); return; } setOpenSel(id); });
+  const onSelect = useStable((id: string | null) => { setSelected(id); if (id) setRoomSel(null); if (infoMode && id) setPinned(id); });
+  const onOcc = useStable((a: OccAction) => update((r) => {
+    if (a.t === 'set') return setOccupants(layout, r, a.zone, a.n);
+    if (a.t === 'move') return moveOccupants(layout, r, a.from, a.to, a.n);
+    const target = a.t === 'example' ? initialOccupants(layout) : {};
+    return zoneGraph(layout).zones.reduce((acc, z) => setOccupants(layout, acc, z.id, target[z.id] ?? 0), r);
+  }));
+  /** A volume picked in a list: show its card and follow it in the history. */
+  const showRoom = useStable((zone: string) => {
+    const cell = zoneGraph(layout).zones.find((z) => z.id === zone)?.cells[0];
+    setSelected(null); setHistRoom(zone); if (cell) setRoomSel(cell);
+  });
   const returnFocus = useRef<string | null>(null);
-  const onCabinet = (id: string) => { g?.cabinetOpened(id); returnFocus.current = id; setDocCab(id); setSelected(null); setOpenSel(null); setDocOpen(true); };
+  const onCabinet = useStable((id: string) => { g?.cabinetOpened(id); returnFocus.current = id; setDocCab(id); setSelected(null); setOpenSel(null); setDocOpen(true); });
   const closeDoc = () => {
     // The pointer that closes the card must not also operate whatever lies underneath it.
     cam.dragged.current = true; window.setTimeout(() => { cam.dragged.current = false; }, 400);
@@ -211,12 +226,13 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
   };
   useEffect(() => { setSelected(null); setPinned(null); setHover(null); setRoomSel(null); }, [layout]);
   const total = order.length;
-  const onSceneFocus = (id: string | null) => { setHover(id); if (id && power !== 'normal') { const c = layout.controls.find((x) => x.id === id); if (c) fl.aimAtWorld(c.x, c.y); } };
+  const onSceneFocus = useStable((id: string | null) => { setHover(id); if (id && power !== 'normal') { const c = layout.controls.find((x) => x.id === id); if (c) fl.aimAtWorld(c.x, c.y); } });
+  const pickRoom = useStable((cell: string) => { setRoomSel(cell); setHistRoom(zoneGraph(layout).zoneOf[cell] ?? ''); });
 
   const solvedBefore = !!run.challengeId && done.includes(run.challengeId);
   const simControls = (hasPower || hasSim(layout)) ? (
     <>
-      <button onClick={() => setClockPaused(!clockPaused)} aria-pressed={clockPaused} data-testid="clock-btn">{clockPaused ? tr(lang, 'resume') : tr(lang, 'pause')}</button>
+      <SpeedControls clock={clock} simMs={run.simMs} resting={!timeMoving(layout, run)} lang={lang} />
       {hasPower && effMode === 'free' && !g && (
         <button className={power !== 'normal' ? 'on' : ''} aria-pressed={power !== 'normal'} data-testid="outage-btn" data-guide="blackout" onClick={() => update((r) => setOutage(r, !r.outage))}>{tr(lang, 'blackout')}</button>
       )}
@@ -282,23 +298,24 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
           ))}
         </div>
       )}
-      <div className="main">
+      {!g && <SummaryBar layout={layout} run={run} lang={lang} dock={dock} setDock={setDock} />}
+      <div className={`main ${dock && !g ? 'docked' : ''}`}>
         <div className="stage" ref={setStage} tabIndex={-1} data-testid="stage" data-power={power} data-aim={fl.aim ? '1' : undefined}>
           <Scene layout={layout} run={run} lang={lang} cam={cam.cam} size={cam.size} fitZ={cam.fitZ}
             hover={hover} setHover={onSceneFocus} onControl={onToggle} onPick={onPick}
             open={openSel} setOpen={setOpenGuard} dragged={cam.dragged}
-            view={view} reducedMotion={reduced} names={names} keepLabels={guideObjs} highlight={guideObjs} selected={selectedVisible} onSelect={(id) => { setSelected(id); if (id) setRoomSel(null); if (infoMode && id) setPinned(id); }}
-            onRoom={g ? undefined : setRoomSel} roomSelected={roomSel} onCabinet={onCabinet}
+            view={view} reducedMotion={reduced} names={names} keepLabels={guideObjs} highlight={guideObjs} selected={selectedVisible} onSelect={onSelect}
+            onRoom={g ? undefined : pickRoom} roomSelected={roomSel} onCabinet={onCabinet}
             power={power} dark={dark} camRef={camRef} sizeRef={sizeRef} beam={fl.beam} lit={lit} cabinetOpen={docOpen}
-            worldOverlay={g ? guideRings : layer !== 'plan' ? <MapOverlay layout={layout} run={run} lang={lang} z={cam.cam.z} layer={layer} /> : undefined} />
+            worldOverlay={g ? guideRings : layer !== 'plan' ? <MapOverlay layout={layout} run={run} lang={lang} z={cam.cam.z} layer={layer} selected={selectedVisible} /> : undefined} />
           {banner}
           {noEffect && <div className="noeffect" role="status" data-ui="1" data-testid="no-effect" key={noEffect.n}><b>{noEffect.id}</b> {noEffect.text}</div>}
           <InfoPanel layout={layout} run={run} lang={lang} hover={hover && (!lit || lit.has(hover)) ? hover : null} pinned={pinned && (!lit || lit.has(pinned)) ? pinned : null} cam={cam.cam} size={cam.size} onPin={setPinned} />
-          {roomSel && !selectedVisible && !lit && <RoomCard layout={layout} run={run} lang={lang} id={roomSel} onClose={() => setRoomSel(null)} />}
+          {roomSel && !selectedVisible && !lit && <RoomCard layout={layout} run={run} lang={lang} id={roomSel} onClose={() => setRoomSel(null)} onOcc={g ? undefined : onOcc} />}
           {selectedVisible && <Inspector layout={layout} lang={lang} run={run} id={selectedVisible} onClose={() => setSelected(null)} onSet={onPick} onCabinet={onCabinet} />}
           <ViewToggle lang={lang} view={view} onChange={(v) => { setView(v); saveView(v); }} />
           <NamesSelect lang={lang} value={names} onChange={setNames} />
-          {!g && <LayerPanel layout={layout} run={run} lang={lang} layer={layer} setLayer={(v) => { setLayer(v); setSelected(null); setRoomSel(null); }} pulseFn={(zn) => markerPulse(layout, zn)} onMarker={(fn) => update((r) => { const next = fn(r.marker); const { marker: _m, ...rest } = r; void _m; return next ? { ...rest, marker: next } : rest; })} />}
+          {!g && <LayerPanel layout={layout} run={run} lang={lang} layer={layer} setLayer={(v) => { setLayer(v); if (v !== 'zones') setSelected(null); setRoomSel(null); }} selected={selectedVisible} pulseFn={(zn) => markerPulse(layout, zn)} onMarker={(fn) => update((r) => { const next = fn(r.marker); const { marker: _m, ...rest } = r; void _m; return next ? { ...rest, marker: next } : rest; })} />}
           <button className="infotoggle" data-ui="1" data-testid="info-btn" data-guide="info" aria-pressed={infoMode} aria-label={lang === 'fi' ? 'Näytä tiedot' : 'Show info'} title={lang === 'fi' ? 'Näytä tiedot' : 'Show info'} onClick={() => { setInfoMode(!infoMode); setOpenSel(null); }}>ⓘ</button>
           <div className="zoombox" data-ui="1">
             <button onClick={() => cam.zoomAt(cam.size.w / 2, cam.size.h / 2, 1.3)} aria-label={tr(lang, 'zoomIn')} title={tr(lang, 'zoomIn')}>+</button>
@@ -306,6 +323,14 @@ export function Game({ layout, lang, persist, paused, mode: modeProp, onModeChan
             <button onClick={cam.fit} aria-label={tr(lang, 'fit')} title={`${tr(lang, 'fit')} (0)`}>⌂</button>
           </div>
         </div>
+        {dock && !g && (
+          <aside className="dock" data-ui="1" data-testid="dock">
+            <div className="dock-head"><b>{dock === 'people' ? (lang === 'fi' ? 'Henkilöt tiloittain' : 'People by space') : (lang === 'fi' ? 'Ympäristön historia' : 'Environment history')}</b><button className="icon" onClick={() => setDock(null)} aria-label={tr(lang, 'close')} title={tr(lang, 'close')}>×</button></div>
+            {dock === 'people'
+              ? <PeoplePanel layout={layout} run={run} lang={lang} on={onOcc} onRoom={showRoom} />
+              : <HistoryPanel layout={layout} run={run} lang={lang} room={histRoom} setRoom={setHistRoom} onReset={() => update((r) => clearHistory(layout, r))} />}
+          </aside>
+        )}
         <Instruments layout={layout} run={run} lang={lang} />
       </div>
       {docOpen && layout.lines?.length ? <LineCardDoc layout={layout} cabinet={docCab} lang={lang} refCol={refCol} setRefCol={setRefCol} onClose={closeDoc} /> : null}

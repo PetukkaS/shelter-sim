@@ -18,7 +18,13 @@ export const ctrl = (id: string, kind: ControlKind, group: string, fi: string, e
 export const mode = (id: string, fi: string, en: string, requires: Record<string, string>, more: Pick<Mode, 'permits' | 'temporary' | 'condition'> = {}): Mode => ({ id, name: L(fi, en), requires, ...more });
 
 export const base = (p: Pick<Layout, 'id' | 'name' | 'world'> & Partial<Layout>): Layout => ({
-  schema: 9, fictional: true, bundled: true, scale: 0.02, height: 2.5, rooms: [], walls: [], openings: [], decor: [], groups: [], controls: [], modes: [], challenges: [], ...p,
+  schema: 10, fictional: true, bundled: true, scale: 0.02, height: 2.5, rooms: [], walls: [], openings: [], decor: [], groups: [], controls: [], modes: [], challenges: [], ...p,
+});
+
+/** Example occupancy of a bundled shelter: a fictional design figure and people per room. */
+export const populate = (l: Layout, capacity: number, people: Record<string, number>): Layout => ({
+  ...l, capacity,
+  rooms: l.rooms.map((r) => (people[r.id] ? { ...r, occupants: people[r.id] } : r)),
 });
 
 export const ch = (c: Challenge): Challenge => c;

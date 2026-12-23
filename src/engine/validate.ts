@@ -128,6 +128,8 @@ export function validateLayout(l: Layout): Issue[] {
     if (seen.has(id)) out.push(E(id, `Tunniste "${id}" on jo käytössä (${seen.get(id)}).`, `ID "${id}" is already used (${seen.get(id)}).`));
     else seen.set(id, what);
   };
+  const people = l.rooms.reduce((s, r) => s + (r.occupants ?? 0), 0);
+  if (l.capacity !== undefined && people > l.capacity) out.push(W('', `Alkutilanteessa on ${people} henkilöä, mitoitus on ${l.capacity}.`, `${people} people at the start, the design capacity is ${l.capacity}.`));
   l.rooms.forEach((r) => reg(r.id, 'huone'));
   l.controls.forEach((c) => reg(c.id, 'kohde'));
   l.decor.forEach((d) => reg(d.id, 'sisustus'));
@@ -299,9 +301,8 @@ export function validateNet(l: Layout): Issue[] {
       if (!c.anchor) out.push(E(c.id, `${c.id}: seinälaite tarvitsee seinän. Aseta se seinälle tai valitse kanavaliitäntä.`, `${c.id}: a wall device needs a wall. Place it on a wall or choose a duct connection.`));
       else {
         const w = wallInfo(l, c);
-        if (w.problem === 'ambiguous') out.push(W(c.id, `${c.id}: seinän kaksi puolta ovat epäselvät. Valitse puolet käsin.`, `${c.id}: the two sides of the wall are ambiguous. Choose the sides by hand.`));
-        else if (w.problem === 'same-space') out.push(W(c.id, `${c.id}: seinän molemmin puolin on sama tila. Laite ei yhdistä mitään.`, `${c.id}: the same space lies on both sides of the wall. The device connects nothing.`));
-        else if (w.problem === 'internal') out.push(W(c.id, `${c.id}: sisäinen seinäyhteys. Pelin yksi paineylue ei erota sisätilojen paineita, joten ulkoista virtausta ei synny.`, `${c.id}: internal wall connection. The game has one pressure zone, so no exterior flow is produced.`));
+        if (w.problem === 'ambiguous') out.push(W(c.id, `${c.id}: seinän kaksi puolta ovat epäselvät. Siirrä laite pois seinien risteyksestä, korjaa päällekkäiset huoneet tai valitse puolet käsin.`, `${c.id}: the two sides of the wall are ambiguous. Move the device away from where walls meet, fix overlapping rooms or choose the sides by hand.`));
+        else if (w.problem === 'same-space') out.push(W(c.id, `${c.id}: seinän molemmin puolin on sama tila. Laite ei yhdistä mitään. Siirrä se kahden tilan väliselle seinälle tai jaa huone seinästä seinään ulottuvalla väliseinällä.`, `${c.id}: the same space lies on both sides of the wall. The device connects nothing. Move it to a wall between two spaces, or divide the room with a wall that reaches from side to side.`));
       }
     }
     if (ports.length && spec.equipment && !ports.some((p) => edgeAtPort(l, c.id, p.id))) out.push(W(c.id, `${c.id} ei ole liitetty mihinkään: se ei vaikuta simulaatioon.`, `${c.id} is not connected to anything: it does not affect the simulation.`));

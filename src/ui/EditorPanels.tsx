@@ -7,6 +7,9 @@ import type { ReactNode } from 'react';
 import type { Challenge, Control, Lang, Layout } from '../engine/types';
 import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, connOf, isInertKind, isReadonlyKind, isWallDevKind } from '../engine/kinds';
 import { OUT, defaultFlow, wallInfo } from '../engine/wallconn';
+import { connectionOf } from './connection';
+import { CO2_LIMITS, DEFAULT_CO2_PER_PERSON, DEFAULT_OUTDOOR_PPM, co2Settings } from '../engine/co2';
+import { initialOccupants, setInitialOccupants } from '../engine/occupancy';
 import { TERMS, TERM_IDS } from '../engine/terminology';
 import { KindPreview } from './Catalogue';
 import { addLight, addLine, addMember, clone, copyLine, defaultDrawing, deleteControl, duplicateItem, moveMember, pruneMode, removeLight, removeLine, removeMember, renameControl, renameLine, rotate90, seedLineFromGroup, setCabinet, setPos, setRequirement, setTag, uniqueId, updateLight } from '../engine/editorOps';
@@ -25,7 +28,7 @@ import { conflictsOf, fmtArea, fmtLen, fmtNum, fmtVolume, fullyCut, isCalibrated
 import { detachControl, dissolveJunction, mediumName, removeEdge, removeJunction } from '../engine/netOps';
 import { edgeFault } from '../engine/network';
 import type { Endpoint } from '../engine/types';
-import { AtmosphereCondition, LeakageSettings, ModeRulesEditor, extraParts, joinExtra } from './AtmosphereEditor';
+import { AtmosphereCondition, LeakageSettings, OptNum, ModeRulesEditor, extraParts, joinExtra } from './AtmosphereEditor';
 
 export type SelType = 'room' | 'control' | 'decor' | 'wall' | 'opening' | 'edge' | 'junction' | 'boundary';
 export interface Sel { type: SelType; id: string }
@@ -128,6 +131,33 @@ const IssueList = ({ issues, lang }: { issues: Issue[]; lang: Lang }) => (
   <ul className="issues inline">{issues.map((i, k) => <li key={k} className={i.sev}>{i.msg[lang]}</li>)}</ul>
 );
 
+/** Occupancy and CO2 values of the whole shelter. */
+function PeopleSettings({ draft, commit, lang }: { draft: Layout; commit: (l: Layout) => void; lang: Lang }) {
+  const t = tt(lang);
+  const set = co2Settings(draft);
+  const total = Object.values(initialOccupants(draft)).reduce((s, n) => s + n, 0);
+  const co2 = (key: 'outdoor' | 'initial' | 'perPerson') => (n: number | undefined) => {
+    const { co2: cur, ...rest } = draft; const next = { ...cur }; delete next[key];
+    if (n !== undefined) next[key] = n;
+    commit(Object.keys(next).length ? { ...rest, co2: next } : rest);
+  };
+  return (
+    <div className="form" data-testid="people-settings"><h3>{t('Henkilöt', 'People')}</h3>
+      <p className="muted" data-testid="initial-total">{t(`Alussa ${total} henkilöä. Määrä asetetaan huoneittain: valitse huone.`, `${total} people at the start. Set the number per room: select a room.`)}</p>
+      <Field label={t('Suojan mitoitus (henkilöä)', 'Shelter capacity (people)')}>
+        <OptNum v={draft.capacity} lang={lang} min={1} max={LIMITS.capacity} data-testid="capacity" placeholder="–" on={(n) => { const { capacity: _c, ...rest } = draft; void _c; commit(n === undefined ? rest : { ...rest, capacity: Math.round(n) }); }} />
+      </Field>
+      <details data-testid="co2-settings">
+        <summary>{t('Lisäasetukset: CO₂', 'Advanced: CO₂')}</summary>
+        <Field label={t('Ulkoilman CO₂ (ppm)', 'Outdoor CO₂ (ppm)')}><OptNum v={draft.co2?.outdoor} lang={lang} min={0} max={CO2_LIMITS.ppm} data-testid="co2-outdoor" placeholder={String(DEFAULT_OUTDOOR_PPM)} on={co2('outdoor')} /></Field>
+        <Field label={t('Sisäilman CO₂ alussa (ppm)', 'Indoor CO₂ at the start (ppm)')}><OptNum v={draft.co2?.initial} lang={lang} min={0} max={CO2_LIMITS.ppm} data-testid="co2-initial" placeholder={String(set.outdoorPpm)} on={co2('initial')} /></Field>
+        <Field label={t('CO₂-tuotto henkilöä kohden (l/s)', 'CO₂ per person (l/s)')}><OptNum v={draft.co2?.perPerson} lang={lang} min={0} max={CO2_LIMITS.perPerson} data-testid="co2-per-person" placeholder={fmtNum(DEFAULT_CO2_PER_PERSON, lang, 4)} on={co2('perPerson')} /></Field>
+        <p className="muted">{t('Tyhjä kenttä käyttää oletusta.', 'An empty field uses the default.')}</p>
+      </details>
+    </div>
+  );
+}
+
 /* ---------------------------------------------------------------- props */
 export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelProps) {
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
@@ -142,6 +172,7 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
         {isCalibrated(draft) && <div className="btnrow"><button className="t" data-testid="clear-scale" onClick={() => commit({ ...draft, scale: undefined })}>{t('Poista kalibrointi', 'Clear calibration')}</button></div>}
         <LeakageSettings draft={draft} commit={commit} lang={lang} />
       </div>
+      <PeopleSettings draft={draft} commit={commit} lang={lang} />
     </>
   );
   const mine = issues.filter((i) => i.target === sel.id);
@@ -183,6 +214,9 @@ export function PropsPanel({ lang, draft, commit, sel, setSel, issues }: PanelPr
           );
         })()}
         <Field label={t('Korkeus (m)', 'Height (m)')}><DecIn v={r.height} lang={lang} min={0.5} max={50} data-testid="room-height" on={(n) => up({ height: n })} /></Field>
+        <Field label={spaceOf(draft, r.id) ? t('Henkilöitä alussa (tämä osa)', 'Initial occupants (this part)') : t('Henkilöitä alussa', 'Initial occupants')}>
+          <OptNum v={r.occupants ?? 0} lang={lang} min={0} max={LIMITS.occupants} data-testid="room-occupants" on={(n) => commit(setInitialOccupants(draft, r.id, Math.round(n ?? 0)))} />
+        </Field>
         <div className="btnrow">{dupBtn('room')}<button className="t danger" onClick={() => { commit({ ...draft, rooms: draft.rooms.filter((x) => x.id !== r.id) }); setSel(null); }}>{t('Poista', 'Delete')}</button></div>
         <IssueList issues={mine} lang={lang} />
       </div>
@@ -834,12 +868,15 @@ function WallPanel({ c, draft, commit, lang }: { c: Control; draft: Layout; comm
       )}
       {conn === 'wall' && (
         <>
-          <p className="muted" data-testid="wall-summary">
-            {info.sides.valid
-              ? `${SPACE_NAME(draft, info.sides.front, lang)} ⇄ ${SPACE_NAME(draft, info.sides.back, lang)} · ${info.exterior ? t('ulkoseinä', 'exterior wall') : info.internal ? t('sisäseinä: ei ulkoista virtausta', 'interior wall: no exterior flow') : t('epäselvä', 'ambiguous')}`
-              : t('Ei seinää: aseta laite seinälle.', 'No wall: place the device on a wall.')}
-          </p>
-          {info.problem === 'ambiguous' && <p className="warn" role="alert">{t('Seinän puolet ovat epäselvät. Valitse ne alta.', 'The sides of the wall are ambiguous. Choose them below.')}</p>}
+          {(() => {
+            const cn = connectionOf(draft, c);
+            return (
+              <div className="connbox" data-testid="wall-connection" data-connects={cn.volumes.connects}>
+                <b>{cn.path[lang]}</b><br />{cn.status[lang]}
+                {cn.fix && <p className="warn" role="alert">{cn.fix[lang]}</p>}
+              </div>
+            );
+          })()}
           <Field label={t('Edessä (laitteen kasvot)', 'Front (the side it faces)')}>{sel('front')}</Field>
           <Field label={t('Takana', 'Behind')}>{sel('back')}</Field>
           <Field label={t('Sallittu suunta', 'Allowed direction')}>

@@ -99,6 +99,33 @@ export function zoneGraph(l: Layout): ZoneGraph {
   return g;
 }
 
+/** One side of a wall-mounted device: an enclosed air volume, or the outside air. */
+export interface VolumeSide {
+  kind: 'volume' | 'outside';
+  /** Id of the volume in every reading of the air model (`Zone.id`), or 'out'. */
+  id: string;
+  /** The rectangular room (cell) that touches the wall. Differs from `id` in a merged room. */
+  room: string | null;
+  name: L10n;
+}
+export interface DeviceVolumes {
+  /** `front` is the side the body faces. Null = the geometry does not tell. */
+  front: VolumeSide | null; back: VolumeSide | null;
+  /** 'internal' joins two volumes, 'exterior' a volume and the outside. The other values join nothing. */
+  connects: 'internal' | 'exterior' | 'same-space' | 'ambiguous' | 'no-wall';
+}
+/** The atmospheric volume on each side of any wall-mounted object, doors included. No duct is involved. */
+export function deviceVolumes(l: Layout, c: Control): DeviceVolumes {
+  const g = zoneGraph(l), i = wallInfo(l, { ...c, conn: 'wall' });
+  const side = (room: string | null): VolumeSide | null => {
+    if (room === null) return null;
+    if (room === OUT) return { kind: 'outside', id: OUT, room: null, name: { fi: 'Ulkoilma', en: 'Outside' } };
+    const z = g.zones.find((q) => q.id === g.zoneOf[room]); return z ? { kind: 'volume', id: z.id, room, name: z.name } : null;
+  };
+  const connects = i.problem === 'no-wall' || i.problem === 'ambiguous' || i.problem === 'same-space' ? i.problem : i.internal ? 'internal' : i.exterior ? 'exterior' : 'same-space';
+  return { front: side(i.sides.front), back: side(i.sides.back), connects };
+}
+
 /** Fraction of a link that passes in the given states, 0..1. */
 export function passage(l: Layout, k: Link, states: Record<string, string>): number {
   if (k.fixed) return 1;
@@ -124,7 +151,7 @@ export interface MarkerState {
   d?: Record<string, number>;
 }
 /** Air movement of one step, from the air model. Flows in m3/s, positive from a to b (-1 = outside); pressures in Pa. */
-export interface Transport { nodes: { id: string; zone: boolean; volume: number }[]; links: { id: string; a: number; b: number }[]; q: number[]; p0: number[]; p1: number[] }
+export interface Transport { nodes: { id: string; zone: boolean; volume: number }[]; links: { id: string; a: number; b: number; mix?: (states: Record<string, string>) => number }[]; q: number[]; p0: number[]; p1: number[] }
 export const emptyMarker = (l: Layout): MarkerState => ({ c: Object.fromEntries(zoneGraph(l).zones.map((z) => [z.id, 0])), zone: null, paused: false, t: 0 });
 export const markerEnabled = (l: Layout): boolean => zoneGraph(l).calibrated && zoneGraph(l).zones.length > 0;
 

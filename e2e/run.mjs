@@ -588,6 +588,8 @@ await (await import('./checks16.mjs')).default({ check, assert, goTo, ctl, state
 
 await (await import('./checks161.mjs')).default({ check, assert, fs, stage, ctl, stateOf, setTo, request, adv, run, activateBtn, openEditor, roomAt, noOverflow, out });
 await (await import('./checks17.mjs')).default({ check, assert, fs, stage, ctl, stateOf, setTo, request, adv, run, activateBtn, openEditor, roomAt, goTo, gotoChallenge, out });
+await (await import('./checks18.mjs')).default({ check, assert, goTo, gotoChallenge, setTo });
+await (await import('./checks19.mjs')).default({ check, assert, fs, stage, setTo, adv, run, openEditor, roomAt, goTo, gotoChallenge, out });
 
 await browser.close();
 for (const r of results) console.log(r.join('  '));

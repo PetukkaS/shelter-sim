@@ -54,6 +54,51 @@ Illustrative only: a ground-coupled 12 degrees C plus equipment heat, pulled tow
 
 A relative concentration 0..1 per room and duct run. It is carried by the calculated flows (upwind) and mixes through open passages at `g = 1 m/s x area` (invented). The step is implicit, so it stays within 0..1 and its inventory changes only by what crosses the exterior. Outside air holds none. The special filter does not remove marker. The air model never reads the marker.
 
+## Carbon dioxide (v1.8)
+
+`src/engine/co2.ts`. Every room and duct run holds a well-mixed volume fraction `x` (`run.co2`, m3 per m3; readings use ppm). One step `dt` solves, for all nodes together:
+
+`M1 x1 - M0 x0 = dt (sum(Qin x_from) - x1 sum(Qout) + N G)`, with `M = V (1 + p / P0)`
+
+`Q` are the flows the air model calculated for the same step: doors, openings, valves, ducts, fans and leakage. Air from outside brings the outdoor fraction. `N` is the number of people in the room, `G` the CO2 one person gives off. The step is implicit (upwind), so it is stable at any size, keeps every amount that passes between rooms, and leaves uniform air uniform while pressure changes.
+
+| Parameter | Default | Layout field | Source |
+|---|---|---|---|
+| CO2 from one person | 0.0052 l/s | `co2.perPerson` (l/s) | Published adult reference value [1]: sedentary adult at 1.2 met, 0.31 l/min, also associated with ASHRAE 62.1 and ASTM D6245 [2] |
+| Outdoor air | 425 ppm | `co2.outdoor` | Illustrative default. NOAA reports a 2025 global mean of 425.62 ppm [3] |
+| Indoor air at the start | outdoor level | `co2.initial` | assumption |
+
+Assumptions:
+
+* Rooms are perfectly mixed. CO2 has no weight or temperature effect.
+* All people are equal, sedentary adults. The real generation rate varies with age, sex, body mass and activity: children at rest give off less, and physical work can multiply the figure several times. About 0.003 to 0.006 l/s is usual for quiet people [1][4]. Set `co2.perPerson` for another group.
+* Breathing takes about as much oxygen as it gives off CO2, so it does not change the air volume or pressure. Oxygen is not modelled.
+* **Open doors and passages are simplified.** An open two-way passage also exchanges equal amounts both ways, `max(0, 1 m/s x area - |Q|)`, the same invented rate as the marker. Real exchange through a doorway depends on temperature difference, traffic, door size and turbulence, none of which is modelled. One-way devices, ducts and closed doors carry only their net flow, with no diffusion.
+* Particulate filters and recirculation pass CO2 on unchanged. There is no CO2 absorber. Modes and activation never touch it. The marker is separate.
+* No limit, health threshold or safe stay is stated or implied. A result such as 6000 ppm is a model value only.
+
+A layout without a drawn network is one shared volume. A layout without any air simulation has no CO2.
+
+Sources (the reference values above were checked against the original publications by the project owner): [1] [NIST-hosted paper on CO2 generation rates](https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=920870). [2] [ASHRAE 62.1-2016 addendum d](https://www.ashrae.org/File%20Library/Technical%20Resources/Standards%20and%20Guidelines/Standards%20Addenda/62.1-2016/62_1_2016_d_20180302.pdf). [3] [NOAA Annual Greenhouse Gas Index](https://gml.noaa.gov/aggi/aggi.html). [4] Persily and de Jonge 2017, Indoor Air, [doi:10.1111/ina.12383](https://doi.org/10.1111/ina.12383).
+
+## Simulation speed (v1.8)
+
+Pause, 1x, 5x, 30x and 60x (`src/engine/clock.ts`). Speed sets how many 50 ms steps run per real second and never changes the step, so equal simulated time gives bit-identical results at every speed. Each screen update computes for at most about 16 ms per 50 ms; what does not fit is dropped, and the simulation then runs slower than chosen. Challenges and the guide run at pause or 1x, because their meters and power cuts are meant to be met in real time. The clock stands still while nothing changes.
+
+## Environmental history (v1.8)
+
+`run.history` holds CO2 (ppm), pressure (Pa), incoming air (l/s) and people per room, and the outdoor air entering the shelter. Samples start at 1 s intervals of simulated time. When the record is full (240 samples, down to 60 in shelters with many rooms), every other sample is dropped and the interval doubles, so it always covers the whole run. It is saved with the run and restarts with it. `historySeries` returns one chart line.
+
+## Occupancy (v1.8)
+
+A whole number of people per air volume (`run.occupants`), from `Room.occupants` at the start. It affects CO2 only: no heat, moisture or movement. `Layout.capacity` is shown and compared, never enforced.
+
+The bundled shelters carry illustrative free-play numbers: apartment 24 of 48, school 40 of 80, rock shelter 160 of 250. The "capacity" figures are fictional and are not rated capacities.
+
+## Reading the views (v1.8)
+
+Density shading uses a fixed scale from 0 to 2 persons/m2 and CO2 shading a fixed scale from the outdoor level to 5000 ppm. Both saturate above the top. The scales are for comparison and mark no limit.
+
 ## Limits
 
 No buoyancy, wind, temperature-driven flow, momentum or CFD. Rooms are perfectly mixed. Filters do not clog.

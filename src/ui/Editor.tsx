@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PRESETS, presetById } from '../engine/drive';
 import type { ControlKind, DecorKind, Lang, Layout, Medium } from '../engine/types';
-import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, isInertKind } from '../engine/kinds';
+import { CONTROL_KINDS, DECOR_KINDS, FAMILIES, connOf, isInertKind, isWallDevKind } from '../engine/kinds';
 import { Catalogue, KindPreview } from './Catalogue';
 import {
-  GRID, assignLine, bestSuggestion, addControl, addDecor, blankLayout, clone, deleteControl, duplicateItem, edgeCoords, editableCopy, growWorld,
+  GRID, assignLine, bestSuggestion, addControl, addDecor, blankLayout, clone, deleteControl, duplicateItem, edgeCoords, editableCopy,
   newLayoutId, rotate90, snapVal, uniqueId,
 } from '../engine/editorOps';
 import { validateLayout } from '../engine/validate';
@@ -21,13 +21,16 @@ import { edgePoints, endpointPos } from '../engine/netgeo';
 import { apertureClash, detach, mount, orphans, rotFor, sharedBoundaries, sharedCut, snapToWall, syncAnchors } from '../engine/walls';
 import { OPENING_DEFAULT, OPENING_MAX, OPENING_MIN, WALL_SNAP_PX, addOpeningAt, followOpenings, placeOpening, snapOpening, spanOpening } from '../engine/aperture';
 import type { OpeningSnap } from '../engine/aperture';
+import { divideRooms, settleEdit } from '../engine/partition';
 import { DimLabels, ScaleBar } from './PlanOverlay';
-import { calibrate, fmtLen, lengthM, moveSharedWall, overlappingRooms, parseDecimal, partitionAt, sharedWith, splitRoom, syncSpaces, wallRange } from '../engine/plan';
+import { calibrate, fmtLen, lengthM, moveSharedWall, overlappingRooms, parseDecimal, partitionAt, sharedWith, splitRoom, wallRange } from '../engine/plan';
 import type { Partition } from '../engine/plan';
 import type { WallSnap } from '../engine/walls';
 import { SNAP_PX, useWiring } from './useWiring';
 import { ViewToggle } from './ViewToggle';
-import { loadView, saveView } from '../storage';
+import { backupDraft, loadView, saveView } from '../storage';
+import { ConnectionShade, VolumeShade } from './ZoneLayers';
+import { connectionOf, joinsSpaces } from './connection';
 import type { ViewPref } from '../storage';
 import { ChallengesPanel, CheckPanel, GroupsPanel, LinesPanel, ModesPanel, PropsPanel, tt } from './EditorPanels';
 import type { Sel, Tab } from './EditorPanels';
@@ -47,10 +50,17 @@ interface Props {
 
 export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const t = tt(lang);
+  /** Said when opening a layout divided its rooms, so that nothing changes unnoticed. */
+  function divided(from: Layout) {
+    backupDraft(from);
+    return { kind: 'ok' as const, text: t('Seinät jakavat nyt huoneet omiksi tiloikseen. Kumoa palauttaa aiemman pohjan.', 'Walls now divide rooms into separate spaces. Undo restores the earlier drawing.'), action: { label: t('Lataa alkuperäinen', 'Download the original'), run: () => downloadText(exportJson(from), 'alkuperainen.suoja.json') } };
+  }
   const initial = useRef<ReturnType<typeof loadDraft> | null>(null);
   if (!initial.current) initial.current = loadDraft();
-  const [draft, setDraft] = useState<Layout>(() => initial.current!.layout ?? blankLayout());
-  const [past, setPast] = useState<Layout[]>([]);
+  /** A stored draft of an earlier version whose walls divide rooms: the original stays one Undo away and is backed up. */
+  const [opened] = useState(() => { const from = initial.current!.layout ?? blankLayout(); return { from, layout: divideRooms(from) }; });
+  const [draft, setDraft] = useState<Layout>(opened.layout);
+  const [past, setPast] = useState<Layout[]>(() => (opened.layout === opened.from ? [] : [opened.from]));
   const [future, setFuture] = useState<Layout[]>([]);
   const [live, setLive] = useState<Layout | null>(null);
   const [tool, setTool] = useState<Tool>('select');
@@ -72,7 +82,9 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const [calDlg, setCalDlg] = useState<{ a: { x: number; y: number }; b: { x: number; y: number } } | null>(null);
   const [calText, setCalText] = useState('');
   const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string; action?: { label: string; run: () => void } } | null>(() => initial.current?.recovered
-    ? { kind: 'err', text: tt(lang)('Tallennettua luonnosta ei voitu lukea. Alkuperäinen teksti on säilytetty.', 'The stored draft could not be read. The original text has been kept.'), action: { label: tt(lang)('Lataa tiedostona', 'Download'), run: () => downloadText(initial.current?.recovered ?? getUnreadableDraft() ?? '', 'luonnos-palautus.json') } } : null);
+    ? { kind: 'err', text: tt(lang)('Tallennettua luonnosta ei voitu lukea. Alkuperäinen teksti on säilytetty.', 'The stored draft could not be read. The original text has been kept.'), action: { label: tt(lang)('Lataa tiedostona', 'Download'), run: () => downloadText(initial.current?.recovered ?? getUnreadableDraft() ?? '', 'luonnos-palautus.json') } }
+    : opened.layout !== opened.from ? divided(opened.from) : null);
+  const [volumes, setVolumes] = useState(false);
   const [dialog, setDialog] = useState<null | 'saveas' | 'new'>(null);
   const [showCat, setShowCat] = useState(false);
   const [saveName, setSaveName] = useState('');
@@ -90,7 +102,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   const apply = useCallback((next: Layout) => {
     setPast((p) => [...p.slice(-79), draft]);
     setFuture([]);
-    setDraft(growWorld(syncSpaces(syncAnchors(followNet(draft, followOpenings(draft, next))))));
+    setDraft(settleEdit(draft, next));
   }, [draft]);
   /** Every edit goes through here. Wall-mounted objects that would lose their wall stop the edit until the user decides. */
   const commit = useCallback((next: Layout) => {
@@ -120,14 +132,21 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
     const r = saveDraft(draftRef.current);
     if (r.ok) draftDirty.current = false; else setMsg({ kind: 'err', text: `${t('Luonnoksen automaattinen tallennus epäonnistui', 'Draft autosave failed')}: ${r.error}` });
   }, [t]);
-  const firstDraft = useRef(true);
-  useEffect(() => { if (firstDraft.current) { firstDraft.current = false; return; } draftDirty.current = true; const h = window.setTimeout(flushDraft, 400); return () => window.clearTimeout(h); }, [draft, flushDraft]);
+  // Only a changed draft is written: opening the editor alone never replaces the stored one.
+  const seenDraft = useRef(opened.layout);
+  useEffect(() => {
+    if (draft !== seenDraft.current) { seenDraft.current = draft; draftDirty.current = true; }
+    if (!draftDirty.current) return;
+    const h = window.setTimeout(flushDraft, 400); return () => window.clearTimeout(h);
+  }, [draft, flushDraft]);
   useEffect(() => { window.addEventListener('pagehide', flushDraft); return () => { window.removeEventListener('pagehide', flushDraft); flushDraft(); }; }, [flushDraft]);
   // Duplicate seed from the Shelters menu
   const lastSeed = useRef(0); // 0, not seed.n: a duplicate requested before the editor first mounted must still apply
   useEffect(() => {
     if (seed.n !== lastSeed.current && seed.layout) {
-      lastSeed.current = seed.n; setDraft(editableCopy(seed.layout)); setPast([]); setFuture([]); setSel(null); setMsg({ kind: 'ok', text: t('Kopio luotu. Alkuperäinen pysyy ennallaan.', 'Copy created. The original is untouched.') });
+      const from = editableCopy(seed.layout), next = divideRooms(from);
+      lastSeed.current = seed.n; setDraft(next); setPast(next === from ? [] : [from]); setFuture([]); setSel(null);
+      setMsg(next === from ? { kind: 'ok', text: t('Kopio luotu. Alkuperäinen pysyy ennallaan.', 'Copy created. The original is untouched.') } : divided(from));
     }
   }, [seed]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -484,7 +503,10 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
       const w = cur.walls.find((x) => x.id === '_new');
       if (w && Math.hypot(w.x2 - w.x1, w.y2 - w.y1) >= 20) {
         const id = uniqueId(draft, 'seina');
-        commit({ ...draft, walls: [...draft.walls, { ...w, id }] }); setSel({ type: 'wall', id });
+        const next = { ...draft, walls: [...draft.walls, { ...w, id }] }, settled = settleEdit(draft, next);
+        commit(next);
+        if (settled.walls.some((x) => x.id === id)) setSel({ type: 'wall', id });
+        else { setSel(null); setMsg({ kind: 'ok', text: t('Seinä jakaa huoneen: molemmilla puolilla on nyt oma tila. Kumoa palauttaa yhden huoneen.', 'The wall divides the room: each side is now a space of its own. Undo restores one room.') }); }
       }
     } else if (JSON.stringify(cur) !== JSON.stringify(d.base)) commit(cur);
   };
@@ -492,6 +514,17 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
   /* ----------------------------------- overlay ----------------------------------- */
   const z = cam.cam.z;
   const handleR = 6 / z;
+  const s = Math.max(0.6, z < 0.5 ? 0.75 / z : 1 / z);
+  /** The object whose two sides are shown: the one being placed, else the selected one. */
+  const placed = useMemo(() => {
+    if (!placingWall || place?.type !== 'control' || !wallGhost?.snap || !wallGhost.ok) return null;
+    const g = wallGhost.snap, r = addControl(draft, place.kind, g.x, g.y, rotFor(g.dir, g.side));
+    const next = mount(r.layout, r.id, g), c = next.controls.find((q) => q.id === r.id)!;
+    return joinsSpaces(c) ? { layout: next, id: r.id } : null;
+  }, [draft, placingWall, place, wallGhost?.ok, wallGhost?.snap?.x, wallGhost?.snap?.y, wallGhost?.snap?.dir, wallGhost?.snap?.side]); // eslint-disable-line react-hooks/exhaustive-deps
+  const picked = sel?.type === 'control' && tool === 'select' ? shown.controls.find((c) => c.id === sel.id) : undefined;
+  const linked = placed ?? (picked && (joinsSpaces(picked) || (isWallDevKind(picked.kind) && connOf(picked) === 'wall')) ? { layout: shown, id: picked.id } : null);
+  const link = linked ? connectionOf(linked.layout, linked.layout.controls.find((c) => c.id === linked.id)!) : null;
   const issueTargets = useMemo(() => new Set(issues.map((i) => i.target)), [issues]);
   const overlay = (
     <g>
@@ -513,6 +546,10 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
         const k = DECOR_KINDS[d.kind]; const sw = d.rot === 90 || d.rot === 270; const w = d.w ?? k.w, h = d.h ?? k.h;
         return <rect key={d.id} data-hit="decor" data-id={d.id} x={d.x - (sw ? h : w) / 2} y={d.y - (sw ? w : h) / 2} width={sw ? h : w} height={sw ? w : h} fill="transparent" pointerEvents={tool === 'select' ? 'all' : 'none'} style={{ cursor: 'move' }} />;
       })}
+      {/* Below the objects, so that a device mounted on a shared wall can be picked. */}
+      {tool === 'select' && sharedBoundaries(shown).map((sb) => (
+        <line key={sb.key} data-hit="boundary" data-id={sb.key} x1={sb.dir === 'v' ? sb.c : sb.a} y1={sb.dir === 'v' ? sb.a : sb.c} x2={sb.dir === 'v' ? sb.c : sb.b} y2={sb.dir === 'v' ? sb.b : sb.c} stroke={sel?.type === 'boundary' && sel.id === sb.key ? AMBER : 'transparent'} strokeOpacity={0.55}  strokeWidth={sel?.type === 'boundary' && sel.id === sb.key ? 14 : 16} pointerEvents={sel?.type === 'boundary' && sel.id === sb.key ? 'none' : 'stroke'} style={{ cursor: 'pointer' }} strokeDasharray={sharedCut(shown, sb.key) ? '8 6' : undefined} />
+      ))}
       {shown.controls.map((c) => {
         const b = controlBox(c);
         return (
@@ -539,9 +576,6 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
           </g>
         );
       })()}
-      {tool === 'select' && sharedBoundaries(shown).map((sb) => (
-        <line key={sb.key} data-hit="boundary" data-id={sb.key} x1={sb.dir === 'v' ? sb.c : sb.a} y1={sb.dir === 'v' ? sb.a : sb.c} x2={sb.dir === 'v' ? sb.c : sb.b} y2={sb.dir === 'v' ? sb.b : sb.c} stroke={sel?.type === 'boundary' && sel.id === sb.key ? AMBER : 'transparent'} strokeOpacity={0.55}  strokeWidth={sel?.type === 'boundary' && sel.id === sb.key ? 14 : 16} pointerEvents={sel?.type === 'boundary' && sel.id === sb.key ? 'none' : 'stroke'} style={{ cursor: 'pointer' }} strokeDasharray={sharedCut(shown, sb.key) ? '8 6' : undefined} />
-      ))}
       {shown.openings.filter((o) => !o.owner).map((o) => <rect key={o.id} data-hit="opening" data-id={o.id} x={o.dir === 'h' ? o.x : o.x - 8} y={o.dir === 'h' ? o.y - 8 : o.y} width={o.dir === 'h' ? o.len : 16} height={o.dir === 'h' ? 16 : o.len} fill="rgba(217,154,54,.18)" stroke={AMBER} strokeWidth={1 / z} pointerEvents={tool === 'select' ? 'all' : 'none'} style={{ cursor: 'move' }} />)}
       {openGhost && (tool === 'opening' || tool === 'select') && (() => {
         const o = openGhost; const col = o.conflict ? '#B4452F' : '#2f7d4f'; const h = o.dir === 'h';
@@ -601,6 +635,8 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
       {tool === 'calibrate' && calPts.map((q, i) => <circle key={i} cx={q.x} cy={q.y} r={6 / z} fill={AMBER} stroke={INK} strokeWidth={1.5 / z} style={{ pointerEvents: 'none' }} />)}
       {tool === 'calibrate' && calPts.length === 1 && ghost && <line x1={calPts[0].x} y1={calPts[0].y} x2={ghost.x} y2={ghost.y} stroke={AMBER} strokeWidth={2 / z} strokeDasharray={`${6 / z} ${4 / z}`} style={{ pointerEvents: 'none' }} />}
       {wiring.overlay}
+      {volumes && <VolumeShade layout={shown} s={s} lang={lang} dim={!!linked} />}
+      {linked && <ConnectionShade layout={linked.layout} id={linked.id} s={s} lang={lang} />}
       {sel && tool === 'select' && <SelectionMarks sel={sel} layout={shown} z={z} hr={handleR} />}
       {ghost && tool === 'place' && place && (
         <g transform={`translate(${ghost.x} ${ghost.y})`} opacity={0.55} style={{ pointerEvents: 'none' }}>
@@ -671,6 +707,7 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
         </div>
         <div className="grp">
           <button className={`tool ${grid ? 'on' : ''}`} aria-pressed={grid} onClick={() => setGrid(!grid)}>▦ {t('Ruudukko', 'Grid')}</button>
+          <button className={`tool ${volumes ? 'on' : ''}`} aria-pressed={volumes} data-testid="volumes-toggle" onClick={() => setVolumes(!volumes)}>▨ {t('Tilajako', 'Volumes')}</button>
           <button className={`tool ${dims ? 'on' : ''}`} aria-pressed={dims} data-testid="dims-toggle" onClick={() => setDims(!dims)}>㎡ {t('Mitat', 'Dimensions')}</button>
           {toolBtn('calibrate', 'Kalibroi', 'Calibrate', '⟷')}
           <button className="tool" onClick={undo} disabled={!past.length} title="Ctrl+Z">↶ {t('Kumoa', 'Undo')}</button>
@@ -780,6 +817,12 @@ export function Editor({ lang, active, seed, onPlay, onSaved }: Props) {
           )}
           {wiring.hoverMsg && <div className="status err" role="status" data-ui="1" data-testid="wire-why">{wiring.hoverMsg}</div>}
           {msg && <div className={`status ${msg.kind}`} role="status" data-ui="1" data-testid="status">{msg.text}{msg.action && <button className="link" onClick={msg.action.run}>{msg.action.label}</button>}<button className="link" onClick={() => setMsg(null)} aria-label="x">✕</button></div>}
+          {link && linked && (
+            <div className="conncard" data-ui="1" role="status" data-testid="conn-card" data-connects={link.volumes.connects}>
+              <b>{linked.id}</b> <span data-testid="conn-path">{link.path[lang]}</span><br /><span className={link.ok ? '' : 'warn'}>{link.status[lang]}</span>
+              {link.fix && !placed && <p>{link.fix[lang]}</p>}
+            </div>
+          )}
           <div className="hintbar" data-ui="1">{tool === 'partition' ? t('Napsauta tai vedä huoneen sisällä: väliseinä kulkee huoneen läpi. R vaihtaa suunnan.', 'Click or drag inside a room: the partition runs right across it. R switches direction.')
             : tool === 'calibrate' ? t('Napsauta kaksi pistettä, joiden todellinen etäisyys tiedät.', 'Click two points whose real distance you know.')
             : tool === 'room' ? t('Vedä suorakulmio huoneeksi. Reunat tarttuvat viereisiin huoneisiin.', 'Drag a rectangle to draw a room. Edges snap to neighbouring rooms.')

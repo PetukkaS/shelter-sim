@@ -8,13 +8,13 @@ import { fmtNum, parseDecimal } from '../engine/plan';
 const T = (lang: Lang) => (fi: string, en: string) => (lang === 'fi' ? fi : en);
 
 /** Optional number: accepts a decimal comma, empty removes the value, commits on blur or Enter. */
-function OptNum({ v, on, lang, min, max, ...rest }: { v: number | undefined; on: (n: number | undefined) => void; lang: Lang; min: number; max: number } & Record<string, unknown>) {
+export function OptNum({ v, on, lang, min, max, ...rest }: { v: number | undefined; on: (n: number | undefined) => void; lang: Lang; min: number; max: number } & Record<string, unknown>) {
   const [local, setLocal] = useState<string | null>(null);
   const parsed = local === null ? null : local.trim() === '' ? undefined : parseDecimal(local.replace(/^-/, ''));
   const value = typeof parsed === 'number' && local!.trim().startsWith('-') ? -parsed : parsed;
   const bad = local !== null && (value === null || (typeof value === 'number' && (value < min || value > max)));
   const done = () => { if (local !== null && !bad && value !== null) on(value); setLocal(null); };
-  return <input {...rest} type="text" inputMode="decimal" value={local ?? (v === undefined ? '' : fmtNum(v, lang, 3))} aria-invalid={bad} className={bad ? 'bad' : undefined}
+  return <input {...rest} type="text" inputMode="decimal" value={local ?? (v === undefined ? '' : fmtNum(v, lang, 4))} aria-invalid={bad} className={bad ? 'bad' : undefined}
     onChange={(e) => setLocal(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setLocal(null); }} />;
 }
 

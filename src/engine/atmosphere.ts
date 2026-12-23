@@ -20,11 +20,11 @@ import { connOf, isDoorLike, isWallDevKind, portsFor } from './kinds';
 import { solveDense } from './linalg';
 import { analyse, edgeNodes, isDriverKind, nodeOfPort, passages } from './network';
 import type { Analysis, Reason } from './network';
-import { BUNDLED_HEIGHT, BUNDLED_SCALE } from './plan';
+import { BUNDLED_HEIGHT, BUNDLED_SCALE, floorUnits } from './plan';
 import { powerAvailable } from './power';
-import { OUT, passOf, roomsAt, wallInfo, wallSides } from './wallconn';
+import { OUT, exteriorUnits, passOf, roomsAt, wallInfo, wallSides } from './wallconn';
 import { sharedBoundaries } from './walls';
-import { DEFAULT_OPEN_H, passage, zoneGraph } from './zones';
+import { DEFAULT_OPEN_H, MIX_VEL, passage, zoneGraph } from './zones';
 import type { Link, LinkKind, Transport } from './zones';
 import type { AirState, Control, Layout, Run } from './types';
 
@@ -76,6 +76,8 @@ export interface AirLink {
   cond: (x: Ctx) => Cond;
   /** Equipment ports at the a and b end, for drawing the direction of a flow. One entry for a terminal. */
   ports?: string[];
+  /** Two-way exchange an open passage allows when no net flow runs through it, m3/s. Absent on one-way and ducted parts. */
+  mix?: (states: Record<string, string>) => number;
   /** The opening depends on time or pressure, so it is evaluated every step. */
   device?: Control;
 }
@@ -116,7 +118,11 @@ function build(l0: Layout): Topology {
   const doorWidth = (c: Control) => { const op = l.openings.find((o) => o.owner === c.id); return { w: (op?.len ?? DEFAULT_WIDTH) * scale, h: op?.h ?? DEFAULT_OPEN_H }; };
   const doorArea = (c: Control | undefined, sid: string | undefined): number => { if (!c) return 0; if (sid !== 'open') return CLOSED[c.kind] ?? 0.3 * CM2; const d = doorWidth(c); return d.w * d.h; };
   const leakPerM2 = Math.max(0, l.leakage ?? DEFAULT_LEAKAGE) * CM2;
-  const entrance = (id: string, zone: number, ids: string[]) => add(id, 'entrance', zone, EXT, (x) => area(series(ids.map((i) => doorArea(ctl.get(i), x.states[i])))), ids.length === 1 ? { control: ids[0] } : {});
+  const entrance = (id: string, zone: number, ids: string[]) => {
+    const through = (s: Record<string, string>) => series(ids.map((i) => doorArea(ctl.get(i), s[i])));
+    // Doors in series let air in both ways only while every one of them is open.
+    add(id, 'entrance', zone, EXT, (x) => area(through(x.states)), { mix: (s) => (ids.every((i) => s[i] === 'open') ? MIX_VEL * through(s) : 0), ...(ids.length === 1 ? { control: ids[0] } : {}) });
+  };
 
   if (!l.net) { legacy(); return topo; }
 
@@ -133,7 +139,7 @@ function build(l0: Layout): Topology {
     add(k.id, k.kind, zi(k.a), zi(k.b), k.kind === 'door'
       ? (x) => area(doorArea(c, x.states[c!.id]))
       : (x) => { const f = passage(l, k, x.states) * open; return k.oneWay ? area(0, f) : area(f); },
-    { ...(c ? { control: c.id } : {}), gust: k.kind === 'vent' });
+    { ...(c ? { control: c.id } : {}), gust: k.kind === 'vent', ...(k.oneWay ? {} : { mix: (s: Record<string, string>) => MIX_VEL * open * passage(l, k, s) }) });
   }
   for (const c of l.controls) {
     if (!isDevice(c.kind) || !isWallDevKind(c.kind) || connOf(c) !== 'wall') continue;
@@ -147,13 +153,11 @@ function build(l0: Layout): Topology {
   }
 
   /* shell leakage: only where a wall really faces the outside */
-  const shared = sharedBoundaries(l);
   g.zones.forEach((z, i) => {
     let wall = 0, metres = 0;
     for (const id of z.cells) {
       const r = l.rooms.find((q) => q.id === id)!;
-      const inner = shared.filter((s) => s.rooms.includes(id)).reduce((s, q) => s + (q.b - q.a), 0);
-      const m = Math.max(0, 2 * (r.w + r.h) - inner) * scale;
+      const m = exteriorUnits(l, r) * scale;
       metres += m; wall += m * (r.height ?? (l.height as number));
     }
     topo.exterior[i] = metres;
@@ -429,17 +433,21 @@ export interface RoomReading {
   inflowLps: number; outflowLps: number;
   /** Relative marker concentration 0..1, or null when no marker is in use. */
   marker: number | null;
+  /** People in the room. */
+  occupants: number;
+  /** CO2 in ppm, or null when the run has none. */
+  co2Ppm: number | null;
   /** Boundary with the outside: length of outer wall in m and the air passing it now. */
   exterior: { wallM: number; inLps: number; outLps: number };
 }
 /** One reading per enclosed room (merged cells are one room). */
-export function roomReadings(l: Layout, run: Pick<Run, 'states' | 'outage' | 'air' | 'marker' | 'simMs' | 'reverseAt'>): RoomReading[] {
+export function roomReadings(l: Layout, run: Pick<Run, 'states' | 'outage' | 'air' | 'marker' | 'simMs' | 'reverseAt' | 'occupants' | 'co2'>): RoomReading[] {
   if (!l.net) return [];
   const { topo, p, q } = now(l, run);
   const g = zoneGraph(l), s = l.scale && l.scale > 0 ? l.scale : BUNDLED_SCALE;
   return g.zones.map((z) => {
     const i = topo.index.get(z.id)!;
-    const a = z.cells.reduce((m, id) => { const r = l.rooms.find((x) => x.id === id)!; return m + r.w * r.h * s * s; }, 0);
+    const a = z.cells.reduce((m, id) => { const r = l.rooms.find((x) => x.id === id)!; return m + floorUnits(l, r) * s * s; }, 0);
     let inn = 0, out = 0, ein = 0, eout = 0;
     topo.links.forEach((k, n) => {
       if (k.a !== i && k.b !== i) return;
@@ -447,7 +455,7 @@ export function roomReadings(l: Layout, run: Pick<Run, 'states' | 'outage' | 'ai
       if (v > 0) { inn += v; if (ext) ein += v; } else { out -= v; if (ext) eout -= v; }
     });
     const volume = topo.nodes[i].volume;
-    return { id: z.id, name: z.name, area: a, height: volume / a, volume, calibrated: g.calibrated, pressurePa: p[i], inflowLps: lps(inn), outflowLps: lps(out), marker: run.marker ? run.marker.c[z.id] ?? 0 : null, exterior: { wallM: topo.exterior[i], inLps: lps(ein), outLps: lps(eout) } };
+    return { id: z.id, name: z.name, area: a, height: volume / a, volume, calibrated: g.calibrated, pressurePa: p[i], inflowLps: lps(inn), outflowLps: lps(out), marker: run.marker ? run.marker.c[z.id] ?? 0 : null, occupants: run.occupants?.[z.id] ?? 0, co2Ppm: run.co2?.[z.id] !== undefined ? run.co2[z.id] * 1e6 : null, exterior: { wallM: topo.exterior[i], inLps: lps(ein), outLps: lps(eout) } };
   });
 }
 

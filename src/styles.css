@@ -456,3 +456,87 @@ rect.roomhit:focus-visible { stroke: var(--amber); stroke-width: 3; }
 }
 /* On a phone an open object or room panel takes the place of the layer's legend and controls. */
 @media (max-width: 560px) { .stage:has(.inspector) .airbody { display: none; } }
+
+/* ---- v1.8: speed controls, shelter summary, side dock, layers ---- */
+.speedbox { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.modebar .speeds { display: inline-flex; }
+.modebar .speeds button { border-radius: 0; margin-left: -1.3px; box-shadow: none; padding: 0 9px; }
+.modebar .speeds button:first-child { border-radius: 3px 0 0 3px; margin-left: 0; min-width: 62px; }
+.modebar .speeds button:last-child { border-radius: 0 3px 3px 0; }
+.modebar .speeds button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.simtime { font-family: var(--mono); font-size: 13px; min-width: 4.6em; font-variant-numeric: tabular-nums; }
+.simslow { font-size: 12px; color: #8a3a22; } .simrest { font-size: 12px; font-style: italic; opacity: .65; }
+
+.summary { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 18px; padding: 3px 12px; background: var(--paper2); border-bottom: 1.2px solid var(--ink); font-size: 13px; z-index: 7; }
+.summary .sm-item { display: inline-flex; gap: 6px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.summary small { opacity: .75; }
+.summary .sm-btns { margin-left: auto; display: inline-flex; gap: 5px; }
+.summary button, .dock button, .roomcard .occbox button { background: var(--paper); border: 1.2px solid var(--ink); border-radius: 3px; padding: 2px 10px; min-height: 28px; font-size: 12.5px; }
+.summary button[aria-pressed="true"], .dock .seggroup button.on { background: var(--ink); color: var(--paper); }
+.dock button:disabled, .roomcard button:disabled { opacity: .4; cursor: not-allowed; }
+.dock { width: 320px; flex: none; min-height: 0; overflow: auto; padding: 8px 10px 14px; background: var(--paper2); border-left: 1.5px solid var(--ink); z-index: 4; font-size: 13px; }
+.dock-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; text-transform: uppercase; letter-spacing: .1em; font-size: 11.5px; }
+.dock button.icon { width: 28px; height: 28px; padding: 0; font-size: 16px; }
+.dnote { margin: 4px 0; font-size: 12px; opacity: .75; }
+.roomlist { list-style: none; margin: 6px 0; padding: 0; }
+.roomlist li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: center; padding: 4px 0; border-top: 1px dotted var(--line); }
+.roomlist .rname { background: none; border: 0; padding: 0; text-align: left; text-decoration: underline; text-underline-offset: 2px; min-height: 28px; font-size: 13px; }
+.roomlist small { grid-column: 1 / -1; font-size: 11.5px; opacity: .75; font-variant-numeric: tabular-nums; }
+.stepper { display: inline-flex; align-items: stretch; }
+.stepper button { width: 30px; min-height: 28px; padding: 0 !important; font-size: 16px !important; }
+.stepper input, .moveform input { font: inherit; font-size: 13px; width: 3.8em; text-align: center; border: 1.2px solid var(--ink); background: #fffaf0; color: var(--ink); min-width: 0; }
+.stepper input { border-left: 0; border-right: 0; border-radius: 0; }
+.stepper button:first-child { border-radius: 3px 0 0 3px; } .stepper button:last-child { border-radius: 0 3px 3px 0; }
+.moveform { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin: 8px 0; font-size: 12.5px; }
+.moveform input { min-height: 28px; border-radius: 3px; }
+.moveform select, .histroom { font: inherit; font-size: 12.5px; max-width: 160px; min-height: 28px; border: 1.2px solid var(--ink); border-radius: 3px; background: #fffaf0; color: var(--ink); }
+.histroom { width: 100%; max-width: none; margin-top: 6px; }
+.dbtns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.seggroup { display: flex; }
+.dock .seggroup button { flex: 1; border-radius: 0; margin-left: -1.2px; padding: 2px 4px; }
+.dock .seggroup button:first-child { border-radius: 3px 0 0 3px; margin-left: 0; } .dock .seggroup button:last-child { border-radius: 0 3px 3px 0; }
+.now { margin: 8px 0 4px; } .now b { font-size: 18px; font-variant-numeric: tabular-nums; } .now span { font-size: 12px; margin-left: 8px; opacity: .8; }
+.chart { margin: 0; }
+.chart svg { display: block; width: 100%; height: auto; background: #FBF6E8; border: 1px solid var(--line); touch-action: pan-y; cursor: crosshair; }
+.chart .tick { font-family: var(--mono); font-size: 10px; fill: var(--ink); } .chart .tick.unit { font-size: 9px; opacity: .7; }
+.chart figcaption { font-size: 12px; min-height: 18px; font-variant-numeric: tabular-nums; opacity: .85; }
+.roomcard { width: min(330px, calc(100% - 70px)); }
+.roomcard button { pointer-events: auto; }
+.roomcard .occbox { pointer-events: auto; border-bottom: 1px dotted var(--line); padding-bottom: 4px; }
+.occrow { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+.zonelist { list-style: none; margin: 4px 0 0; padding: 0; }
+.zonelist li { display: flex; gap: 6px; align-items: center; margin: 2px 0; }
+.airpanel .zonelist i { width: 12px; height: 12px; border: 1px solid var(--ink); opacity: .7; flex: none; }
+.airpanel .ticks { display: flex; justify-content: space-between; gap: 6px; font-family: var(--mono); font-size: 10.5px; margin: 0; }
+.airpanel .airlegend > .ticks { margin: 0 0 3px; }
+.airpanel .airlegend > svg { display: block; border: 1px solid var(--line); margin-top: 4px; }
+.airpanel .airlegend { min-width: 230px; }
+.connline { margin: 6px 0 0; }
+/* The selector may be wider than the legend above it. */
+.airpanel { max-width: calc(100% - 20px); pointer-events: none; }
+.airpanel > * { pointer-events: auto; }
+.airpanel .airbody { max-width: 360px; }
+.layersel button { margin: 0; }
+
+@media (max-width: 1100px) { .stage .airpanel { left: 52px; } .stage .layersel button { padding: 4px 6px; font-size: 11.5px; } }
+@media (max-width: 820px) {
+  .summary { gap: 0 10px; padding: 2px 8px; font-size: 12px; }
+  .summary .sm-item .k { display: none; }
+  .summary .sm-item:nth-child(2)::before { content: "CO₂ "; }
+  .summary .sm-item:nth-child(3)::before { content: "max "; }
+  .summary small { display: none; }
+  .dock { width: auto; height: 44%; border-left: 0; border-top: 1.5px solid var(--ink); }
+  .main.docked .instr { display: none; }
+}
+@media (max-width: 560px) {
+  .stage .airpanel { left: 6px; right: 6px; max-width: none; }
+  .stage .layersel { display: grid; grid-template-columns: repeat(4, 1fr); align-self: stretch; }
+  .stage .layersel button { border-width: .6px; border-style: solid; border-radius: 0; min-height: 30px; padding: 2px; }
+  .airpanel .airlegend { min-width: 0; }
+  .roomcard { width: calc(100% - 20px); }
+  .stage .zoombox button { width: 28px; height: 28px; }
+}
+.conncard { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); z-index: 5; width: max-content; max-width: min(440px, calc(100% - 24px)); background: var(--paper2); border: 1.3px solid var(--ink); border-radius: 4px; padding: 5px 10px; font-size: 13px; pointer-events: none; }
+.conncard p { margin: 4px 0 0; font-size: 12px; }
+.conncard .warn, .connbox .warn { color: #8a3a22; }
+.connbox { margin: 4px 0 6px; font-size: 13px; }

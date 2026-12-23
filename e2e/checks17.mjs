@@ -170,7 +170,7 @@ export default async function checks17(h) {
     const [dl] = await Promise.all([p.waitForEvent('download'), p.locator('.tool', { hasText: /^Vie$/ }).click()]);
     const doc = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
     const l = doc.layout;
-    assert.equal(l.schema, 9);
+    assert.equal(l.schema, 10);
     assert.equal(l.leakage, 0.5);
     const sulku = l.modes.find((m) => m.id === 'sulku');
     assert.deepEqual(sulku.temporary.VV1, ['open']);

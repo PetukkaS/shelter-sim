@@ -22,8 +22,9 @@ sequence, each with a separate commit. No rewrite.
 | v1.1 gameplay realism: darkness, line card document, instruments, simulation | implemented, see CHANGELOG |
 | v1.2 to v1.6 ducts, equipment, guided exercise, editor, air zones | released, see CHANGELOG |
 | v1.7 room air simulation, map layers, readings, editor settings | released (2026-12-23) |
+| v1.8 occupancy, CO2, simulation speed, history, connection readouts (includes 1.7.1 geometry corrections) | released (2026-12-23) |
 
-Open items: semantic zoom (Codex visual note), editor panel files are large, real-device touch testing, and the release decision itself.
+Open items: semantic zoom (Codex visual note), editor panel files are large, real-device touch and performance testing, and the release decision itself. Not planned here: temperature and humidity, individuals, events such as fire or flooding, instructor tools.
 
 ## Release objective
 

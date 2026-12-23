@@ -97,7 +97,7 @@ Open **Piirrä**. Start blank, or duplicate any bundled example from **Uusi** (t
 
 ## Data model
 
-One JSON-serialisable `Layout` (src/engine/types.ts) holds rooms, walls, openings, decor, groups, controls, modes and challenges with stable IDs. The plain TypeScript engine (src/engine/engine.ts) has no dependency on React, rendering, storage or the clock: all functions take a layout and a run and return a new run, and time is injected through `tick(layout, run, dtMs)` with a fixed 50 ms step. Layouts are `schema: 9` (files `version: 9`; older versions still import, see `docs/MIGRATION.md`). Optional `lines` (each with a cabinet, ordered members and per-line tags), `lights` and `power` describe the technical gameplay; a challenge may set `blackoutAt`. Read-only instruments derive their state from `observe` rules. `src/engine/terminology.ts` holds the four section 5.3 names with their page references, `src/engine/physics.ts` holds the deterministic, illustrative pressure and temperature model (`sim` block of the layout) and `src/engine/lighting.ts` the visibility rules. Neither is a validated physical model. Challenge conditions use a tiny typed predicate vocabulary (`is`, `mode`, `and`, `or`, `not`, `visited`, `milestone`, `meter`, `count`, `same`, `env`); there is no `eval` and no scripting.
+One JSON-serialisable `Layout` (src/engine/types.ts) holds rooms, walls, openings, decor, groups, controls, modes and challenges with stable IDs. The plain TypeScript engine (src/engine/engine.ts) has no dependency on React, rendering, storage or the clock: all functions take a layout and a run and return a new run, and time is injected through `tick(layout, run, dtMs)` with a fixed 50 ms step. Layouts are `schema: 10` (files `version: 10`; older versions still import, see `docs/MIGRATION.md`). Optional `lines` (each with a cabinet, ordered members and per-line tags), `lights` and `power` describe the technical gameplay; a challenge may set `blackoutAt`. Read-only instruments derive their state from `observe` rules. `src/engine/terminology.ts` holds the four section 5.3 names with their page references, `src/engine/physics.ts` holds the deterministic, illustrative pressure and temperature model (`sim` block of the layout) and `src/engine/lighting.ts` the visibility rules. Neither is a validated physical model. Challenge conditions use a tiny typed predicate vocabulary (`is`, `mode`, `and`, `or`, `not`, `visited`, `milestone`, `meter`, `count`, `same`, `env`); there is no `eval` and no scripting.
 
 Known winning sequences for every bundled challenge live in `src/data/proofs.ts`. They are used by the unit tests only and are never shown to players.
 
@@ -126,6 +126,22 @@ Rooms are separate air zones unless a wall is removed or a door, transfer grille
 Every room has its own pressure and airflow. The map layer selector shows Pohjakuva, Ilmavirtaus (flow arrows), Paine-ero (Pa per room) and Merkkiaine (a harmless virtual marker). Selecting a room or a device shows its readings, and a requested mode lists what is still unmet. The editor sets leakage, permitted and temporary positions and measured challenge conditions. Figures are illustrative game values. Screenshots: `docs/screenshots/v1.7/`.
 
 Saves from 1.6.1: completed challenges stay marked, but the active mode and a running challenge in the bundled shelters restart because the mode rules changed. See `docs/MIGRATION.md`.
+
+## v1.8
+
+Rooms hold people, whose CO2 follows the calculated airflow. Free play lets you set and move people, follow the shelter summary and history charts, and run the simulation at 1x, 5x, 30x or 60x. The map layers add air volumes (Tilajako), occupant density and CO2. The editor shows what every wall device connects. All figures are illustrative and state no health or shelter limits (`docs/SIMULATION.md`).
+
+| CO2 layer | Airflow | History |
+|---|---|---|
+| ![CO2](docs/screenshots/v18-co2.png) | ![Airflow](docs/screenshots/v18-airflow.png) | ![History](docs/screenshots/v18-history.png) |
+
+| People | Editor: air volumes | Editor: valve connection |
+|---|---|---|
+| ![People](docs/screenshots/v18-occupancy.png) | ![Volumes](docs/screenshots/v18-editor-volumes.png) | ![Valve](docs/screenshots/v18-editor-valve.png) |
+
+<img src="docs/screenshots/v18-mobile.png" alt="Phone view" width="260"> <img src="docs/screenshots/v18-mobile-people.png" alt="People panel on a phone" width="260">
+
+Screenshots: `npm run build && node e2e/shots18.mjs`.
 
 `reference/` and `private/` are ignored by git on purpose.
 

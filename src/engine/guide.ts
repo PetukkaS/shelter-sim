@@ -51,6 +51,9 @@ export const startGuideRun = (l: Layout): Run => ({ ...startRun(l), activeMode: 
 /** A copy of the bundled apartment shelter with its current ids. It never shares state with a saved run or a custom layout. */
 export function guideLayoutOf(apartment: Layout): Layout {
   const copy = JSON.parse(JSON.stringify(apartment)) as Layout;
+  // The exercise is about equipment: nobody is inside.
+  copy.rooms = copy.rooms.map(({ occupants: _o, ...r }) => r);
+  delete copy.capacity;
   return { ...copy, id: GUIDE_LAYOUT_ID, bundled: false, name: { fi: `Opastus: ${apartment.name.fi}`, en: `Guide: ${apartment.name.en}` } };
 }
 
