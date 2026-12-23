@@ -54,6 +54,37 @@ Illustrative only: a ground-coupled 12 degrees C plus equipment heat, pulled tow
 
 A relative concentration 0..1 per room and duct run. It is carried by the calculated flows (upwind) and mixes through open passages at `g = 1 m/s x area` (invented). The step is implicit, so it stays within 0..1 and its inventory changes only by what crosses the exterior. Outside air holds none. The special filter does not remove marker. The air model never reads the marker.
 
+## Carbon dioxide (v1.8)
+
+`src/engine/co2.ts`. Every room and duct run holds a well-mixed volume fraction `x` (`run.co2`, m3 per m3; readings use ppm). One step `dt` solves, for all nodes together:
+
+`M1 x1 - M0 x0 = dt (sum(Qin x_from) - x1 sum(Qout) + N G)`, with `M = V (1 + p / P0)`
+
+`Q` are the flows the air model calculated for the same step: doors, openings, valves, ducts, fans and leakage. Air from outside brings the outdoor fraction. `N` is the number of people in the room, `G` the CO2 one person gives off. The step is implicit (upwind), so it is stable at any size, keeps every amount that passes between rooms, and leaves uniform air uniform while pressure changes.
+
+| Parameter | Default | Layout field | Source |
+|---|---|---|---|
+| CO2 from one person | 0.0052 l/s | `co2.perPerson` (l/s) | Sedentary adult at 1.2 met, 0.31 l/min, the figure associated with ASHRAE 62.1 and ASTM D6245 [1][2] |
+| Outdoor air | 425 ppm | `co2.outdoor` | NOAA global mean of 2025, 425.6 ppm, rounded [3] |
+| Indoor air at the start | outdoor level | `co2.initial` | assumption |
+
+Assumptions:
+
+* Rooms are perfectly mixed. CO2 has no weight or temperature effect.
+* All people are equal, sedentary adults. The real rate depends on age, sex, body size and activity; about 0.003 to 0.006 l/s is usual for quiet people [1][4]. Set `co2.perPerson` for another group.
+* Breathing takes about as much oxygen as it gives off CO2, so it does not change the air volume or pressure. Oxygen is not modelled.
+* An open two-way passage also exchanges equal amounts both ways, `max(0, 1 m/s x area - |Q|)`, the same invented rate as the marker. One-way devices, ducts and closed doors carry only their net flow.
+* Particulate filters and recirculation pass CO2 on unchanged. There is no CO2 absorber. Modes and activation never touch it. The marker is separate.
+* No limit, health threshold or safe stay is stated or implied. A result such as 6000 ppm is a model value only.
+
+A layout without a drawn network is one shared volume. A layout without any air simulation has no CO2.
+
+Sources (figures taken from search extracts of these documents, which were not opened in full): [1] [NIST-hosted paper on CO2 generation rates](https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=920870). [2] [ASHRAE 62.1-2016 addendum d](https://www.ashrae.org/File%20Library/Technical%20Resources/Standards%20and%20Guidelines/Standards%20Addenda/62.1-2016/62_1_2016_d_20180302.pdf). [3] [NOAA Annual Greenhouse Gas Index](https://gml.noaa.gov/aggi/aggi.html). [4] Persily and de Jonge 2017, Indoor Air, [doi:10.1111/ina.12383](https://doi.org/10.1111/ina.12383).
+
+## Occupancy (v1.8)
+
+A whole number of people per air volume (`run.occupants`), from `Room.occupants` at the start. It affects CO2 only: no heat, moisture or movement. `Layout.capacity` is shown and compared, never enforced.
+
 ## Limits
 
 No buoyancy, wind, temperature-driven flow, momentum or CFD. Rooms are perfectly mixed. Filters do not clog.

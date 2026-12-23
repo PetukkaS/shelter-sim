@@ -4,6 +4,7 @@ import { canon, challengeFingerprint, hash53, layoutFingerprint } from './engine
 import { activeModeHolds, startRun, withDerived } from './engine/engine';
 import { sanitiseAir } from './engine/atmosphere';
 import { initialOccupants, sanitiseOccupants } from './engine/occupancy';
+import { sanitiseCo2 } from './engine/co2';
 import { dialOf, hasSim, sanitiseEnv, steadyState } from './engine/physics';
 import type { Challenge, Layout, Run } from './engine/types';
 
@@ -21,7 +22,7 @@ function del(k: string) { try { localStorage.removeItem(NS + k); } catch { /* ig
 /* ----------------------------------------------------------------------------- run saves */
 
 /**
- * v4 (v1.8): a run also stores the people in every room. They are reused only while the occupancy settings of the layout
+ * v4 (v1.8): a run also stores the people and the CO2 of every room. They are reused only while the occupancy and CO2 settings of the layout
  * (`people`) are the ones the run was saved under. Pressures of a v3 save stay valid.
  * v3 (v1.7): a run stores the pressure of every room (`air`). v2 stored one shelter-level value from another model, so its
  * environment is not reused. Positions, history and completion of a v2 save stay valid when the rules are unchanged.
@@ -30,7 +31,7 @@ export const SAVE_VERSION = 4;
 const RULES_COMPATIBLE = [2, 3, SAVE_VERSION];
 /** Versions whose stored pressures come from the present air model. */
 const SAME_AIR = [3, SAVE_VERSION];
-const peopleFingerprint = (l: Layout): string => hash53(canon(initialOccupants(l)));
+const peopleFingerprint = (l: Layout): string => hash53(canon({ people: initialOccupants(l), co2: l.co2 }));
 /** Does the goal of a challenge measure pressure or temperature? Then progress made under the old air model means nothing. */
 const measuresEnv = (c: Challenge): boolean => JSON.stringify([c.extra, c.milestones]).includes('"t":"env"');
 
@@ -86,7 +87,9 @@ export function reconcileRun(layout: Layout, r0: unknown, trustedFp: boolean, ke
     const now = steadyState(layout, run), env = sanitiseEnv(r.env);
     const air = keepAir && env ? sanitiseAir(layout, r.air, now.air) : null;
     run = { ...run, ...(air && env ? { air, env: { p: dialOf(layout, air), T: env.T } } : now) };
-  } else { delete run.env; delete run.air; }
+    const co2 = keepPeople ? sanitiseCo2(layout, r.co2) : null;
+    if (co2) run = { ...run, co2 };
+  } else { delete run.env; delete run.air; delete run.co2; }
   // The synthetic event clock only survives when it lies inside the stored simulated time.
   run = { ...run, reverseAt: typeof r.reverseAt === 'number' && Number.isFinite(r.reverseAt) && r.reverseAt >= 0 && r.reverseAt <= run.simMs ? r.reverseAt : null };
   // Even with a matching fingerprint an active mode must still hold; recompute rather than trust.

@@ -151,7 +151,7 @@ export interface MarkerState {
   d?: Record<string, number>;
 }
 /** Air movement of one step, from the air model. Flows in m3/s, positive from a to b (-1 = outside); pressures in Pa. */
-export interface Transport { nodes: { id: string; zone: boolean; volume: number }[]; links: { id: string; a: number; b: number }[]; q: number[]; p0: number[]; p1: number[] }
+export interface Transport { nodes: { id: string; zone: boolean; volume: number }[]; links: { id: string; a: number; b: number; mix?: (states: Record<string, string>) => number }[]; q: number[]; p0: number[]; p1: number[] }
 export const emptyMarker = (l: Layout): MarkerState => ({ c: Object.fromEntries(zoneGraph(l).zones.map((z) => [z.id, 0])), zone: null, paused: false, t: 0 });
 export const markerEnabled = (l: Layout): boolean => zoneGraph(l).calibrated && zoneGraph(l).zones.length > 0;
 

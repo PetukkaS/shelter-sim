@@ -1,4 +1,5 @@
 import { CONTROL_KINDS, DECOR_KINDS } from './kinds';
+import { CO2_LIMITS } from './co2';
 import { ID_RE, LIMITS } from './limits';
 import { canon } from './fingerprint';
 import type { Anchor, BoundaryCut, DeviceParams, Endpoint, Junction, Medium, NetEdge, Network, SimDef, Line, Light, Observation, TermId, Challenge, Control, Decor, Group, L10n, Layout, MeterDef, Milestone, Mode, Opening, Pred, Room, Space, StateDef, Wall } from './types';
@@ -86,6 +87,14 @@ function network(x: unknown): Network {
     return { id: id(q.id, 'yhteys'), medium: medium(q.medium), a: endpoint(q.a), b: endpoint(q.b), bends: arr(q.bends ?? [], 'mutkat', MAX.bends).map((b) => { const bo = isObj(b) ? b : bad('mutka'); return { x: num(bo.x, 'mutka'), y: num(bo.y, 'mutka') }; }) };
   });
   return { edges, junctions };
+}
+
+function co2Of(x: unknown): NonNullable<Layout['co2']> {
+  const o = isObj(x) ? x : bad('hiilidioksidi');
+  return {
+    ...(o.outdoor !== undefined ? { outdoor: num(o.outdoor, 'hiilidioksidi', 0, CO2_LIMITS.ppm) } : {}), ...(o.initial !== undefined ? { initial: num(o.initial, 'hiilidioksidi', 0, CO2_LIMITS.ppm) } : {}),
+    ...(o.perPerson !== undefined ? { perPerson: num(o.perPerson, 'hiilidioksidi', 0, CO2_LIMITS.perPerson) } : {}),
+  };
 }
 
 const POSITION_PREDS = ['is', 'and', 'or', 'not', 'count', 'same'];
@@ -209,13 +218,14 @@ export function parseLayout(raw: unknown): Layout {
   const scale = raw.scale !== undefined ? num(raw.scale, 'mittakaava', 0.0001, 10) : undefined;
   const height = raw.height !== undefined ? num(raw.height, 'korkeus', 0.5, 50) : undefined;
   const leakage = raw.leakage !== undefined ? num(raw.leakage, 'vuoto', 0, 1000) : undefined;
+  const co2 = raw.co2 !== undefined ? co2Of(raw.co2) : undefined;
   const capacity = raw.capacity !== undefined ? whole(raw.capacity, 'mitoitus', 1, LIMITS.capacity) : undefined;
   return {
     schema: 10, id: id(raw.id, 'suoja'), name: l10n(raw.name, 'suoja'), fictional: true,
     ...(isObj(raw.blurb) ? { blurb: l10n(raw.blurb, 'kuvaus') } : {}), world, ...(raw.rock === true ? { rock: true } : {}), ...(raw.overview === true ? { overview: true } : {}),
     rooms, walls, openings, decor, groups, controls: withConn, modes, challenges,
     ...(lines.length ? { lines } : {}), ...(lights.length ? { lights } : {}), ...(power ? { power } : {}), ...(sim ? { sim } : {}), ...(net ? { net } : {}), ...(cuts.length ? { cuts } : {}),
-    ...(spaces.length ? { spaces } : {}), ...(scale !== undefined ? { scale } : {}), ...(height !== undefined ? { height } : {}), ...(leakage !== undefined ? { leakage } : {}), ...(capacity !== undefined ? { capacity } : {}),
+    ...(spaces.length ? { spaces } : {}), ...(scale !== undefined ? { scale } : {}), ...(height !== undefined ? { height } : {}), ...(leakage !== undefined ? { leakage } : {}), ...(capacity !== undefined ? { capacity } : {}), ...(co2 ? { co2 } : {}),
   };
 }
 

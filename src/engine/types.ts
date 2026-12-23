@@ -252,6 +252,8 @@ export interface Layout {
   leakage?: number;
   /** Number of people the shelter is planned for (schema 10). Shown and compared only, never enforced. */
   capacity?: number;
+  /** Carbon dioxide settings (schema 10): outdoor and initial indoor level in ppm, and litres per second from one person. See co2.ts for the defaults. */
+  co2?: { outdoor?: number; initial?: number; perPerson?: number };
   /** Logical rooms made of merged cells (schema 8). */
   spaces?: Space[];
 }
@@ -267,6 +269,8 @@ export interface Run {
   env?: EnvState;
   /** People by air volume id (`Zone.id`). Volumes without people are left out. See occupancy.ts. */
   occupants?: Record<string, number>;
+  /** CO2 as a volume fraction (1e-6 = 1 ppm) by room id and duct node. Present with `air`. See co2.ts. */
+  co2?: Record<string, number>;
   /** Pressure of every room and duct. Changes only through calculated flows, never through a mode. */
   air?: AirState;
   activeMode: string | null;

@@ -5,6 +5,7 @@ import { envMoving, hasSim, powerAvailable, stepEnv, steadyState } from './physi
 import { PA_PER_UNIT } from './atmosphere';
 import { eventPending, hasEventResponse } from './devices';
 import { analyse } from './network';
+import { initialCo2, stepCo2 } from './co2';
 import { initialOccupants } from './occupancy';
 import type { Action, Challenge, Control, Failure, L10n, Layout, Mode, Pred, Run } from './types';
 
@@ -56,7 +57,7 @@ export function startRun(l: Layout, challengeId: string | null = null): Run {
     status: 'playing', broken: false, lastChanged: null, failures: null, attempts: 0, reverseAt: null, occupants: initialOccupants(l),
   };
   // The environment starts in the steady state of the starting configuration, so a scenario begins consistently.
-  if (hasSim(l)) Object.assign(run, steadyState(l, run));
+  if (hasSim(l)) Object.assign(run, steadyState(l, run), { co2: initialCo2(l) });
   return refresh(l, run);
 }
 
@@ -253,12 +254,13 @@ export function tick(l: Layout, run: Run, dtMs: number): Run {
   let latched = r.latched; let outage = r.outage;
   let marker = run.marker;
   let air = run.air;
+  let co2 = run.co2;
   while (acc >= STEP_MS) {
     acc -= STEP_MS; simMs += STEP_MS;
     // The scheduled interruption is applied inside the step so the environment sees power vanish at the exact tick.
     if (ch?.blackoutAt !== undefined && !latched.blackout && simMs >= ch.blackoutAt * 1000) { latched = { ...latched, blackout: true }; outage = true; }
     let moved: Transport | undefined;
-    if (env) { const s = stepEnv(l, { states: r.states, outage, reverseAt: r.reverseAt, simMs }, env, air, STEP_MS); env = s.env; air = s.air; moved = s.transport; }
+    if (env) { const s = stepEnv(l, { states: r.states, outage, reverseAt: r.reverseAt, simMs }, env, air, STEP_MS); env = s.env; air = s.air; moved = s.transport; if (co2) co2 = stepCo2(l, r.states, co2, r.occupants, STEP_MS / 1000, s.transport); }
     if (marker) marker = stepMarker(l, r.states, marker, STEP_MS / 1000, l.net ? moved : undefined);
     r = { ...r, outage, latched, ...(env ? { env, air } : {}) };
     if (ch?.meter) {
@@ -270,7 +272,7 @@ export function tick(l: Layout, run: Run, dtMs: number): Run {
       r = { ...r, meters };
     }
   }
-  return refresh(l, { ...r, acc, simMs, meters, latched, outage, ...(env ? { env, air } : {}), ...(marker ? { marker } : {}) });
+  return refresh(l, { ...r, acc, simMs, meters, latched, outage, ...(env ? { env, air } : {}), ...(co2 ? { co2 } : {}), ...(marker ? { marker } : {}) });
 }
 
 export interface ActivateResult { run: Run; ok: boolean }

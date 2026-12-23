@@ -2,8 +2,8 @@
 
 ## v1.7 to v1.8 (schema 10, saves v4)
 
-* New optional fields: `Room.occupants` (whole number, 0 to 5000) and `Layout.capacity` (whole number from 1). Schema 9 files load unchanged with nobody inside and come out as `schema: 10`; `version` above 10 is rejected. The fields are outside the rules fingerprint, so progress is kept.
-* Saves move to v4, which stores the people in every room. A v3 save keeps its positions, pressures and progress and takes the occupancy of the layout. If the initial occupancy of a layout is edited, its stored run starts again with the new numbers.
+* New optional fields: `Room.occupants` (whole number, 0 to 5000) and `Layout.capacity` (whole number from 1), `Layout.co2` (`outdoor` and `initial` in ppm, `perPerson` in l/s). Schema 9 files load unchanged with nobody inside and come out as `schema: 10`; `version` above 10 is rejected. The fields are outside the rules fingerprint, so progress is kept.
+* Saves move to v4, which stores the people and CO2 of every room. A v3 save keeps its positions, pressures and progress and takes the occupancy and initial CO2 of the layout. If the occupancy or CO2 settings of a layout are edited, its stored run takes the new numbers and starts from the initial CO2.
 * v1.7.1 divides a room that free walls or an inner room separate into closed parts. This happens when the layout is opened or changed in the editor, never on import or in play.
 
 ## v1.5 to v1.6 (still schema 8)

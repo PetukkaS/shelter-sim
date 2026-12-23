@@ -11,6 +11,8 @@
  * STATUS: a game-design model, NOT a validated engineering model. See docs/SIMULATION.md.
  */
 import { FAN_Q, PA_PER_UNIT, referencePa, steadyAir, stepAir, topology, uniformAir } from './atmosphere';
+import { co2Moving } from './co2';
+import { totalOccupants } from './occupancy';
 import { eventPending } from './devices';
 import { speedOf } from './drive';
 import { analyse } from './network';
@@ -68,19 +70,20 @@ export function stepEnv(l: Layout, run: EqRun, env: EnvState, air: AirState | un
 }
 
 /** How the present state would change over the next second. */
-function outlook(l: Layout, run: Run): { rates: number[]; ref: number; T: number } {
+function outlook(l: Layout, run: Run): { rates: number[]; ref: number; T: number; transport: Transport } {
   const air = run.air ?? uniformAir(l, run.env!.p * PA_PER_UNIT);
   const s = stepAir(l, run, air, 1), topo = topology(l);
   const rates = topo.nodes.map((n) => (n.zone ? s.air.p[n.id] - (air.p[n.id] ?? 0) : 0));
-  return { rates, ref: topo.ref < 0 ? 0 : rates[topo.ref], T: targetT(l, run, s.exchange) - run.env!.T };
+  return { rates, ref: topo.ref < 0 ? 0 : rates[topo.ref], T: targetT(l, run, s.exchange) - run.env!.T, transport: s.transport };
 }
 
-/** True while pressure, temperature or a device timeline is still moving (lets callers skip idle frames). */
+/** True while people breathe, or while pressure, temperature, CO2 or a device timeline is still moving (lets callers skip idle frames). */
 export function envMoving(l: Layout, run: Run): boolean {
   if (!hasSim(l) || !run.env) return false;
   if (eventPending(l.controls, run.simMs, run.reverseAt)) return true;
+  if (run.co2 && totalOccupants(run) > 0) return true;
   const o = outlook(l, run);
-  return Math.abs(o.T) > 2e-3 || o.rates.some((r) => Math.abs(r) > STILL);
+  return Math.abs(o.T) > 2e-3 || o.rates.some((r) => Math.abs(r) > STILL) || co2Moving(l, run, o.transport);
 }
 
 export type Trend = -1 | 0 | 1;
